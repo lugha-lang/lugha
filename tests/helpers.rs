@@ -8,7 +8,7 @@ mod cli;
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cli::{TempDir, lughac, text};
 
@@ -157,7 +157,7 @@ fn a_task_waiting_on_a_helper_is_cancelled_at_its_deadline() {
 }
 ";
     let dir = built(source, &[]);
-    let started = Instant::now();
+    let started = std::time::Instant::now();
     let out = ran(&dir);
     assert!(out.status.success(), "{}", text(&out.stderr));
     assert_eq!(text(&out.stdout), "false\n");
