@@ -152,6 +152,32 @@ fn a_garbled_entry_is_a_miss_and_installing_replaces_it() {
 }
 
 #[test]
+fn an_entry_still_hit_is_kept_not_replaced() {
+    // Another build may have just found it and be about to link its
+    // object: replacing the folder would pull the object from under it.
+    let dir = Dir::new();
+    let root = dir.0.join("objects");
+    let object = dir.0.join("in.o");
+    std::fs::write(&object, b"OBJ").unwrap();
+    let entry = Entry {
+        compiler: "cc".into(),
+        source: b"s".to_vec(),
+        flags: Vec::new(),
+    };
+    let none = (&[][..], &Fingerprints::default());
+    entry.install(&root, "k", &object, none).expect("installs");
+    std::fs::write(&object, b"NEW").unwrap();
+    entry.install(&root, "k", &object, none).expect("keeps");
+    assert_eq!(
+        std::fs::read(root.join("k").join("object.o")).unwrap(),
+        b"OBJ"
+    );
+    // No temporary folder is left behind.
+    let left: Vec<_> = std::fs::read_dir(&root).unwrap().collect();
+    assert_eq!(left.len(), 1, "{left:?}");
+}
+
+#[test]
 fn a_damaged_object_is_a_miss() {
     let dir = Dir::new();
     let root = dir.0.join("objects");

@@ -179,7 +179,8 @@ impl Entry {
 
     /// Stores `object` and this entry as `<objects>/<key>`, through a
     /// temporary folder renamed into place, so a concurrent build sees a
-    /// whole entry or none. An older entry for `key` is replaced.
+    /// whole entry or none. An entry for `key` that still matches is kept,
+    /// as another build may be linking its object; a stale one is replaced.
     pub(super) fn install(
         &self,
         objects: &Path,
@@ -212,16 +213,21 @@ impl Entry {
             std::fs::write(tmp.join("flags"), flags)?;
             std::fs::write(tmp.join("headers"), lines)?;
             let target = objects.join(key);
+            if self.hit(&target, prints).is_some() {
+                // Another build made the same object meanwhile: keep its.
+                return Ok(false);
+            }
             if target.exists() {
                 std::fs::remove_dir_all(&target)?;
             }
-            std::fs::rename(&tmp, &target)
+            std::fs::rename(&tmp, &target).map(|()| true)
         })();
-        if written.is_err() {
-            // Best effort: a leftover temporary folder only takes space.
+        if !matches!(written, Ok(true)) {
+            // Not renamed into place (kept, or failed): best effort, as a
+            // leftover temporary folder only takes space.
             let _ = std::fs::remove_dir_all(&tmp);
         }
-        written
+        written.map(|_| ())
     }
 }
 
