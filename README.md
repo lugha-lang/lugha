@@ -235,8 +235,9 @@ cargo install --path . && cargo test
 
 Programs built there run on Windows 10 and newer. A program using `std.tls` or `std.crypto` links
 the OpenSSL that `LUGHA_OPENSSL_X86_64_PC_WINDOWS_GNU` (or `…_AARCH64_…`) names, built on Linux
-with `sh tests/openssl.sh x86_64-pc-windows-gnu <folder>`. A program holding `Dir` or `Proc` without `Fs` runs at Low integrity, so
-it can't write its own folder, and Git Bash's tools can't start from it.
+with `sh tests/openssl.sh x86_64-pc-windows-gnu <folder>`. A program without `Fs` runs at Low
+integrity, writing only its test's own folder, and so do the programs it starts: Git Bash's tools
+can't start there.
 
 The test programs live in [`tests/programs/`](tests/programs), one folder for each feature. A
 test is a `.la` file with the output it should print next to it. To add one, add the files.

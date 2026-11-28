@@ -48,7 +48,6 @@ Done: portable x86-64 binaries (`--cpu`), `$LUGHA_CC`, Linux on ARM64 with AAPCS
 - [ ] **`[build]` in `lugha.toml`** (`cpu`, target): not in the Draft's Part 9 yet.
 - Step 3 (C1) is done: the OS layer and the runtime's folders (milestone 249), sockets at the operation level (milestone 250).
 - [ ] **C2 — Mac runtime, the rest** (hello world runs: milestone 251; helper threads, pipes, signals and limits checked against XNU: milestone 253; folders confined: milestone 254; lockdown, sockets and processes: milestone 255; the program suite on CI's Mac: milestone 256): lughac itself on a Mac: milestone 287, on Windows: milestone 288. No Intel Macs (decision 228). TLS and crypto for a Mac build: milestone 257; certificates checked by the Mac's own verifier: milestone 258.
-- [ ] **Windows, a test's own folder:** lockdown should label the folder a `Dir`-only program (a plain `@test`) writes as Low integrity, as Linux lets it write `LUGHA_TEST_DIR`; and programs started by one holding `Proc` without `Fs` can't start Git Bash's tools. Next PRP.
 - [ ] **Prebuilt lughac downloads** for Linux, Mac and Windows.
 - [ ] **C3 — Mac calling rules and linking:** Apple's AArch64 differences (variadics), Mach-O, signing; built and tested on a Mac runner.
 - [ ] **Across JNI, more types:** extern structs as Kotlin data classes, arrays, and Lugha calling back into Kotlin (decision 229; milestone 286 has numbers, strings and handles).

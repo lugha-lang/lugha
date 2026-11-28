@@ -241,14 +241,10 @@ fn wrong(block: &Block, next: Option<&Block>, files: &mut Files) -> Option<Strin
 }
 
 /// Examples that can't pass where the tests run: on Windows, a program
-/// holding `Proc` or `Dir` without `Fs` runs at Low integrity, where the
-/// programs it starts (Git Bash's tools) can't start and its test folder
-/// can't be written.
+/// holding `Proc` without `Fs` runs at Low integrity, and so do the
+/// programs it starts, where Git Bash's tools can't start.
 fn not_here(path: &str, block: &Block) -> bool {
-    const WINDOWS: &[(&str, &str)] = &[
-        ("library/env-and-processes.md", "proc.run(\"echo\""),
-        ("tasks/testing.md", "counts_lines_in_a_fresh_folder"),
-    ];
+    const WINDOWS: &[(&str, &str)] = &[("library/env-and-processes.md", "proc.run(\"echo\"")];
     cfg!(windows)
         && WINDOWS
             .iter()

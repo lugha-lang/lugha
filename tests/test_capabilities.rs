@@ -45,7 +45,6 @@ fn text(bytes: &[u8]) -> String {
 }
 
 /// Plain tests with each stand-in, and one integration test.
-#[cfg(unix)]
 const TESTS: &str = r#"import std.time;
 
 fun stamp(clock: Clock): string {
@@ -90,9 +89,6 @@ fun the_real_world(fs: Fs, proc: Proc) {
 fun main() {}
 "#;
 
-// Unix only for now: on Windows a program holding `Dir` without `Fs` runs at
-// Low integrity, which can't write even its own folder.
-#[cfg(unix)]
 #[test]
 fn plain_tests_get_stand_ins_and_integration_tests_wait_for_the_flag() {
     let t = Temp::with(&[("t.la", TESTS)]);
@@ -126,9 +122,6 @@ fn plain_tests_get_stand_ins_and_integration_tests_wait_for_the_flag() {
     assert!(!t.0.join("note.txt").exists());
 }
 
-// Unix only for now: on Windows a program holding `Dir` without `Fs` runs at
-// Low integrity, which can't write even its own folder.
-#[cfg(unix)]
 #[test]
 fn each_test_gets_its_own_folder_removed_afterwards_even_on_failure() {
     let src = "@test\n\
@@ -153,7 +146,8 @@ fn each_test_gets_its_own_folder_removed_afterwards_even_on_failure() {
     );
     let folder = stdout
         .lines()
-        .find_map(|l| l.trim().strip_prefix("/").map(|p| format!("/{p}")))
+        .map(str::trim)
+        .find(|l| Path::new(l).is_absolute())
         .unwrap_or_else(|| panic!("the failed test's output names its folder: {stdout}"));
     assert!(!Path::new(&folder).exists(), "{folder} was left behind");
 }
@@ -182,6 +176,32 @@ fn a_test_folder_is_confined_by_the_kernel_even_against_its_own_links() {
         "{}{}",
         text(&out.stdout),
         text(&out.stderr)
+    );
+}
+
+// Windows only: there a test without `Fs` runs at Low integrity, and its
+// folder is labelled Low first so it can write there.
+#[cfg(windows)]
+#[test]
+fn on_windows_the_report_says_the_test_folder_is_writable() {
+    let src = "@test\n\
+               fun writes(dir: Dir) {\n\
+                   dir.write_file(\"a.txt\", \"x\").unwrap();\n\
+                   assert(false);\n\
+               }\n\
+               fun main() {}\n";
+    let t = Temp::with(&[("r.la", src)]);
+    let out = Command::new(env!("CARGO_BIN_EXE_lughac"))
+        .args(["test", "r.la"])
+        .current_dir(&t.0)
+        .env("LUGHA_LOCKDOWN", "report")
+        .output()
+        .expect("lughac runs");
+    let stdout = text(&out.stdout);
+    // It wrote, then failed on purpose, so its report is shown.
+    assert!(
+        stdout.contains("files read-only, test folder writable") && stdout.contains("assert"),
+        "{stdout}"
     );
 }
 
