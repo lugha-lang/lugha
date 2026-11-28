@@ -137,6 +137,17 @@ static int lock_seccomp(int64_t kinds) {
  * and the kernel limits sockets and processes only. */
 #if !defined(__ANDROID__)
 
+/* Rights the kernel's own headers name only from Linux 5.19 (`REFER`) and
+ * 6.2 (`TRUNCATE`), at values the kernel fixed for good: given here when a
+ * system's headers are older, so the runtime compiles there and still
+ * limits both wherever the running kernel knows them. */
+#ifndef LANDLOCK_ACCESS_FS_REFER
+#define LANDLOCK_ACCESS_FS_REFER (1ULL << 13)
+#endif
+#ifndef LANDLOCK_ACCESS_FS_TRUNCATE
+#define LANDLOCK_ACCESS_FS_TRUNCATE (1ULL << 14)
+#endif
+
 /* Every file right Landlock ABI `abi` knows. */
 static uint64_t lock_fs_rights(int abi) {
     uint64_t rights = (LANDLOCK_ACCESS_FS_MAKE_SYM << 1) - 1; /* ABI 1: bits 0 to 12 */

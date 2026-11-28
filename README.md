@@ -161,6 +161,39 @@ If you are new to Lugha, the [lessons](https://lugha-lang.org/learn) go one smal
 and the [examples](https://lugha-lang.org/examples) show whole programs you can open in the
 playground.
 
+## Download
+
+Each [release](https://github.com/lugha-lang/lugha/releases) has `lughac` ready to run, one archive
+per system, with nothing else to install for it:
+
+| System | Archive |
+|---|---|
+| Linux, x86-64 (glibc 2.35+: Ubuntu 22.04, Debian 12, Fedora 36 or newer) | `lughac-<version>-x86_64-unknown-linux-gnu.tar.gz` |
+| Linux, ARM64 | `lughac-<version>-aarch64-unknown-linux-gnu.tar.gz` |
+| Mac, Apple Silicon (macOS 14.4+) | `lughac-<version>-aarch64-apple-darwin.tar.gz` |
+| Windows 10+, x64 | `lughac-<version>-x86_64-pc-windows-msvc.zip` |
+| Windows 11, ARM64 | `lughac-<version>-aarch64-pc-windows-msvc.zip` |
+
+```sh
+# Linux and Mac: check the download against SHA256SUMS, unpack, put the folder on PATH
+sha256sum --ignore-missing -c SHA256SUMS            # on a Mac: shasum -a 256 --ignore-missing -c SHA256SUMS
+tar xzf lughac-<version>-<system>.tar.gz
+export PATH="$PWD/lughac-<version>-<system>:$PATH"
+lughac run hello.la
+```
+
+On Windows, unzip it and add the folder to `PATH`. `gh attestation verify <file> -R lugha-lang/lugha`
+proves a download was built by this repository's release workflow.
+
+lughac still needs a C compiler to build your programs: `cc` on Linux (`build-essential`, and
+`libssl-dev` for `std.tls` and `std.crypto`), Xcode's command-line tools on a Mac (and
+`brew install openssl@3` for TLS), and [zig](https://ziglang.org) 0.17 on Windows (`winget install
+zig.zig`). The Windows download carries its own OpenSSL, so TLS works there with nothing more.
+
+The downloads aren't signed yet. A Mac stops a downloaded `lughac` the first time: allow it in
+System Settings → Privacy & Security, or run `xattr -d com.apple.quarantine lughac`. Windows'
+SmartScreen may warn of an unknown publisher: "More info", then "Run anyway".
+
 ## The `lughac` command
 
 | Command | What it does |

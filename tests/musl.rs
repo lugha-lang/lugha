@@ -213,6 +213,46 @@ fn an_openssl_folder_missing_a_library_is_refused_at_the_import() {
 }
 
 #[test]
+fn an_openssl_folder_beside_lughac_is_used_and_checked() {
+    let program = "import std.crypto;\n\nfun main(console: Console) {\n    console.println(crypto.sha256([]).len);\n}\n";
+    let t = project(program, "");
+    // A copy of lughac with `openssl/<target>` beside it, as a download has.
+    let bin = t.0.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_lughac"), bin.join("lughac")).unwrap();
+    let openssl = bin.join("openssl").join(ARM);
+    std::fs::create_dir_all(openssl.join("include/openssl")).unwrap();
+    std::fs::create_dir_all(openssl.join("lib")).unwrap();
+    std::fs::write(openssl.join("include/openssl/ssl.h"), "").unwrap();
+    let build = || {
+        Command::new(bin.join("lughac"))
+            .args(["build", "main.la", "--target", ARM, "-o", "prog"])
+            .current_dir(&t.0)
+            .env_remove("LUGHA_OPENSSL_AARCH64_UNKNOWN_LINUX_MUSL")
+            .output()
+            .expect("lughac runs")
+    };
+    let out = build();
+    let stderr = text(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("error[E0336]")
+            && stderr.contains(&format!("`openssl/{ARM}` folder beside lughac"))
+            && stderr.contains("has no `lib/libssl.a`"),
+        "{stderr}"
+    );
+    // Whole, it is taken: no refusal at the import (the empty libraries
+    // fail later, at the link).
+    std::fs::write(openssl.join("lib/libssl.a"), "").unwrap();
+    std::fs::write(openssl.join("lib/libcrypto.a"), "").unwrap();
+    let stderr = text(&build().stderr);
+    assert!(
+        !stderr.contains("E0334") && !stderr.contains("E0336"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn pkg_config_is_refused_for_a_foreign_target_at_its_line() {
     let program = "fun main(console: Console) {\n    console.println(\"hi\");\n}\n";
     let t = project(program, "[link]\npkg-config = [\"sqlite3\"]\n");

@@ -2327,7 +2327,7 @@ Printing sites and `==` reach a type's own plain `show`/`eq` too (`show_instance
 
 **Why:** `lughac --version` should say which language the compiler speaks; the spec, the skill and the error pages are all per language version.
 
-**Not now:** bumping `P` at every milestone automatically; a release process.
+**Not now:** bumping `P` at every milestone automatically; a release process (decision 231 since).
 
 ---
 
@@ -2368,6 +2368,16 @@ Printing sites and `==` reach a type's own plain `show`/`eq` too (`show_instance
 **Why:** one word for one idea, visible at the declaration; most of the machinery (C's calling rules both ways, threads C made, panics stopped at the boundary) already existed for callbacks.
 
 **Not now:** capabilities for exports (`[library] allow`); arrays, views and `out` across an export; an in-place form for hot calls; unloading a library.
+
+---
+
+### 231. How lughac is released — milestone 292 (PRP-308)
+
+**Decision:** the user's choices (2026-11-28): pushing a tag `v<version>` (or `v<version>-<label>`, a pre-release) runs `.github/workflows/release.yml`, which builds lughac for Linux (x86-64, ARM64; glibc 2.35), the Mac (Apple Silicon) and Windows (x64, ARM64) with LLVM static (DECISION-005 as amended), checks each needs only its system's own libraries and runs a program (Linux's in a bare Ubuntu 22.04), and makes a **draft** release of one archive per system, `SHA256SUMS` and build attestations, for a person to publish. The Windows archives carry OpenSSL for both Windows targets in `openssl/<target>/`, which lughac uses when `LUGHA_OPENSSL_<TARGET>` is unset. The tag must match `Cargo.toml`'s version.
+
+**Why:** installing lughac took Rust, LLVM and (on Windows) vcpkg; now it takes an unzip. Drafts keep publishing a person's step; attestations prove where a file came from without signing keys.
+
+**Not now:** signing and notarization (they need paid accounts); an install script; package managers (Homebrew, winget, apt); zig in the downloads.
 
 ---
 
@@ -2444,6 +2454,8 @@ None.
 **Outcome:** LLVM 21 via `inkwell` 0.10 with the `llvm21-1-prefer-dynamic` feature (links `libLLVM.so`). Install with `apt install llvm-21-dev`.
 
 **Amended 2026-10-09 — Session 3:** the plain `llvm21-1` feature links LLVM statically and fails on Ubuntu with `could not find native static library Polly` (the dev package ships no static Polly). `-prefer-dynamic` links the shared library instead; verified by building and verifying an LLVM module.
+
+**Amended 2026-11-29 — milestone 292:** the downloads (decision 231) link LLVM statically on every system, from LLVM's official archives, so they need no LLVM installed; Linux's archives hold LLVM bitcode, so those are linked with the archive's own clang and lld. Building from source is unchanged: shared on Linux and Mac, static on Windows.
 
 **Amended 2026-11-28 — milestone 288:** on Windows, LLVM is linked statically, from LLVM's official archive (`clang+llvm-21.1.8-<cpu>-pc-windows-msvc`, found through `LLVM_SYS_211_PREFIX`), since LLVM ships no shared library Rust can link there; the same inkwell feature falls back to static. lughac uses the static C runtime too (`.cargo/config.toml`), as the archive does. Everywhere else, shared as before.
 

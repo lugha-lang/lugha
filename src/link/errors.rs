@@ -125,9 +125,10 @@ impl LinkError {
 
 /// What a build for `target` (its triple, and whether it is the machine
 /// lughac runs on) with these `links` and the imports bringing in
-/// `std.tls` and `std.crypto` can't link: E0334 for OpenSSL when `env`
-/// names none built for it, E0336 when what it names isn't one, E0335 for
-/// `pkg-config`. Otherwise the OpenSSL to link: `None` for a native build
+/// `std.tls` and `std.crypto` can't link: E0334 for OpenSSL when neither
+/// `env` nor `lughac_dir` (the folder holding lughac, where a download
+/// keeps `openssl/<target>`) has one built for it, E0336 when what is
+/// there isn't one, E0335 for `pkg-config`. Otherwise the OpenSSL to link: `None` for a native build
 /// (this machine's) or one without TLS or crypto.
 ///
 /// # Errors
@@ -138,12 +139,13 @@ pub fn foreign_refusals(
     links: &[crate::modules::link_table::PackageLink],
     (tls, crypto): (Option<Span>, Option<Span>),
     env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+    lughac_dir: Option<&std::path::Path>,
 ) -> Result<Option<Folder>, Vec<Diagnostic>> {
     if native {
         // A Mac has no OpenSSL of its own to link: the one the variable
         // names, as for a foreign build, else Homebrew's.
         if let (true, Some(first)) = (target.contains("-apple-"), tls.or(crypto)) {
-            return match super::openssl::find(target, env) {
+            return match super::openssl::find_any(target, env, lughac_dir) {
                 Ok(Some(found)) => Ok(Some(found)),
                 Ok(None) => Ok(super::openssl::first_at(&super::openssl::HOMEBREW)),
                 Err(bad) => Err(vec![bad_openssl(&bad, first, target)]),
@@ -154,7 +156,7 @@ pub fn foreign_refusals(
     let mut refused = Vec::new();
     let mut folder = None;
     if let Some(first) = tls.or(crypto) {
-        match super::openssl::find(target, env) {
+        match super::openssl::find_any(target, env, lughac_dir) {
             Ok(Some(found)) => folder = Some(found),
             Ok(None) => {
                 let ssl = [("std.tls", tls), ("std.crypto", crypto)];
@@ -184,7 +186,8 @@ fn foreign_openssl(module: &str, span: Span, target: &str) -> Diagnostic {
     .with_help(format!(
         "it needs OpenSSL 3.2 or newer built for {target}, and this machine's only fits \
          builds for this machine; set `{}` to a folder holding one (`include/`, \
-         `lib/libssl.a` and `lib/libcrypto.a`), or build without `--target`",
+         `lib/libssl.a` and `lib/libcrypto.a`), or put it in `openssl/{target}` beside \
+         lughac, or build without `--target`",
         super::openssl::variable(target)
     ))
 }
@@ -193,12 +196,13 @@ fn foreign_openssl(module: &str, span: Span, target: &str) -> Diagnostic {
 /// the import at `span`.
 fn bad_openssl(bad: &super::openssl::Bad, span: Span, target: &str) -> Diagnostic {
     let variable = super::openssl::variable(target);
-    Diagnostic::error(
-        "E0336",
-        format!("`{variable}` doesn't name an OpenSSL for {target}"),
-        span,
-    )
-    .with_help(format!(
+    let message = match bad {
+        super::openssl::Bad::Beside(_) => {
+            format!("the `openssl/{target}` folder beside lughac isn't an OpenSSL for {target}")
+        }
+        _ => format!("`{variable}` doesn't name an OpenSSL for {target}"),
+    };
+    Diagnostic::error("E0336", message, span).with_help(format!(
         "{}; it must be an absolute path to a folder holding `include/openssl/ssl.h`, \
          `lib/libssl.a` and `lib/libcrypto.a`, built for {target}",
         bad.explain()
@@ -254,7 +258,7 @@ mod tests {
     fn a_native_build_never_reads_the_variable() {
         let env = |_: &str| -> Option<OsString> { panic!("read") };
         assert_eq!(
-            foreign_refusals(("x", true), &[], (Some(at()), Some(at())), &env),
+            foreign_refusals(("x", true), &[], (Some(at()), Some(at())), &env, None),
             Ok(None)
         );
     }
@@ -263,14 +267,14 @@ mod tests {
     fn a_program_without_openssl_never_reads_the_variable() {
         let env = |_: &str| -> Option<OsString> { panic!("read") };
         assert_eq!(
-            foreign_refusals((MAC, false), &[], (None, None), &env),
+            foreign_refusals((MAC, false), &[], (None, None), &env, None),
             Ok(None)
         );
     }
 
     #[test]
     fn no_folder_is_e0334_per_import_naming_the_variable() {
-        let found = foreign_refusals((MAC, false), &[], (Some(at()), Some(at())), &|_| None);
+        let found = foreign_refusals((MAC, false), &[], (Some(at()), Some(at())), &|_| None, None);
         assert_eq!(codes(&found), ["E0334", "E0334"]);
         let text = format!("{:?}", found.unwrap_err()[0]);
         assert!(
@@ -282,7 +286,7 @@ mod tests {
     #[test]
     fn a_bad_folder_is_e0336_once() {
         let env = |_: &str| Some(OsString::from("relative"));
-        let found = foreign_refusals((MAC, false), &[], (Some(at()), Some(at())), &env);
+        let found = foreign_refusals((MAC, false), &[], (Some(at()), Some(at())), &env, None);
         assert_eq!(codes(&found), ["E0336"]);
         let text = format!("{:?}", found.unwrap_err()[0]);
         assert!(text.contains("`relative` isn't an absolute path"), "{text}");

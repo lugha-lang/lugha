@@ -1,6 +1,7 @@
 //! An OpenSSL built for a foreign target, for programs loading `std.tls`
-//! or `std.crypto`: a folder named by `LUGHA_OPENSSL_<TARGET>` holding its
-//! headers and static libraries.
+//! or `std.crypto`: a folder named by `LUGHA_OPENSSL_<TARGET>`, else
+//! `openssl/<target>` beside lughac's own executable (where a download
+//! ships one), holding its headers and static libraries.
 //!
 //! This machine's OpenSSL fits builds for this machine only; a build for
 //! another platform links the one built for it, by path, so a shared
@@ -25,6 +26,8 @@ pub enum Bad {
     NotAFolder(PathBuf),
     /// The folder lacks this file (one of [`NEEDED`]).
     Missing(PathBuf, &'static str),
+    /// What's wrong with the `openssl/<target>` folder beside lughac.
+    Beside(Box<Bad>),
 }
 
 impl Bad {
@@ -34,6 +37,7 @@ impl Bad {
             Bad::Relative(p) => format!("`{}` isn't an absolute path", p.display()),
             Bad::NotAFolder(p) => format!("`{}` isn't a folder", p.display()),
             Bad::Missing(p, file) => format!("`{}` has no `{file}`", p.display()),
+            Bad::Beside(bad) => bad.explain(),
         }
     }
 }
@@ -66,6 +70,62 @@ pub fn find(target: &str, env: &dyn Fn(&str) -> Option<OsString>) -> Result<Opti
         return Err(Bad::Missing(root, file));
     }
     Ok(Some(Folder(root)))
+}
+
+/// The OpenSSL for `target`: the one `env`'s variable names, else, when
+/// it is unset, `openssl/<target>` in `lughac_dir` (the folder holding
+/// lughac's executable) if anything is there; `None` when neither is.
+///
+/// # Errors
+///
+/// [`Bad`] when the variable names something other than an OpenSSL, or
+/// the folder beside lughac exists but isn't one ([`Bad::Beside`]).
+pub fn find_any(
+    target: &str,
+    env: &dyn Fn(&str) -> Option<OsString>,
+    lughac_dir: Option<&Path>,
+) -> Result<Option<Folder>, Bad> {
+    if let Some(found) = find(target, env)? {
+        return Ok(Some(found));
+    }
+    let Some(root) = lughac_dir.map(|d| d.join("openssl").join(target)) else {
+        return Ok(None);
+    };
+    // Nothing there is no OpenSSL; something there must be a whole one.
+    if std::fs::symlink_metadata(&root).is_err() {
+        return Ok(None);
+    }
+    let whole = |root: PathBuf| -> Result<Folder, Bad> {
+        if !root.is_dir() {
+            return Err(Bad::NotAFolder(root));
+        }
+        match NEEDED.into_iter().find(|f| !root.join(f).is_file()) {
+            Some(file) => Err(Bad::Missing(root, file)),
+            None => Ok(Folder(root)),
+        }
+    };
+    whole(root)
+        .map(Some)
+        .map_err(|bad| Bad::Beside(Box::new(bad)))
+}
+
+/// The folder holding the running lughac, links resolved: where a
+/// download keeps what it ships beside it. `None` if the system won't say.
+pub fn lughac_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let exe = exe.canonicalize().unwrap_or(exe);
+    exe.parent().map(|dir| without_verbatim(dir.to_path_buf()))
+}
+
+/// `path` without Windows' `\\?\` prefix when a drive follows it: what
+/// resolving links gives there, which C compilers can't take headers
+/// from. Anything else is returned as it is.
+fn without_verbatim(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => path,
+    }
 }
 
 /// Where Homebrew keeps OpenSSL 3 on a Mac (Apple Silicon's prefix, then
@@ -224,6 +284,62 @@ mod tests {
             assert_eq!(found, Err(Bad::Missing(t.0.clone(), file)));
             assert!(found.unwrap_err().explain().contains(file));
         }
+    }
+
+    #[test]
+    fn the_folder_beside_lughac_is_used_when_the_variable_is_unset() {
+        let files: Vec<String> = NEEDED
+            .iter()
+            .map(|f| format!("openssl/{MAC}/{f}"))
+            .collect();
+        let dir = Temp::with(&files.iter().map(String::as_str).collect::<Vec<_>>());
+        let beside = dir.0.join("openssl").join(MAC);
+        assert_eq!(
+            find_any(MAC, &|_| None, Some(&dir.0)),
+            Ok(Some(Folder(beside)))
+        );
+        // The variable wins.
+        let named = Temp::with(&NEEDED);
+        assert_eq!(
+            find_any(MAC, &env_naming(&named.0), Some(&dir.0)),
+            Ok(Some(Folder(named.0.clone())))
+        );
+    }
+
+    #[test]
+    fn a_verbatim_drive_path_loses_its_prefix() {
+        assert_eq!(
+            without_verbatim(PathBuf::from(r"\\?\D:\a\lughac")),
+            PathBuf::from(r"D:\a\lughac")
+        );
+        // A share or anything else keeps its form.
+        for kept in [r"\\?\UNC\host\share", "/usr/local/bin"] {
+            assert_eq!(without_verbatim(PathBuf::from(kept)), PathBuf::from(kept));
+        }
+    }
+
+    #[test]
+    fn no_folder_beside_lughac_is_none() {
+        let dir = Temp::with(&[]);
+        assert_eq!(find_any(MAC, &|_| None, Some(&dir.0)), Ok(None));
+        assert_eq!(find_any(MAC, &|_| None, None), Ok(None));
+    }
+
+    #[test]
+    fn an_incomplete_folder_beside_lughac_is_refused() {
+        let dir = Temp::with(&[&format!("openssl/{MAC}/include/openssl/ssl.h")]);
+        let beside = dir.0.join("openssl").join(MAC);
+        let found = find_any(MAC, &|_| None, Some(&dir.0));
+        assert_eq!(
+            found,
+            Err(Bad::Beside(Box::new(Bad::Missing(beside, "lib/libssl.a"))))
+        );
+        assert!(found.unwrap_err().explain().contains("lib/libssl.a"));
+        let file = Temp::with(&[&format!("openssl/{MAC}")]);
+        assert!(matches!(
+            find_any(MAC, &|_| None, Some(&file.0)),
+            Err(Bad::Beside(b)) if matches!(*b, Bad::NotAFolder(_))
+        ));
     }
 
     #[test]

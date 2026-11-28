@@ -1,0 +1,423 @@
+# A ready lughac for each system it runs on, one archive each, made when a
+# version tag (`v0.18.23`) is pushed: built with LLVM linked statically, so
+# it needs nothing installed but what every machine of its system has;
+# checked to run before it is packed; then a draft release holding the
+# archives, SHA256SUMS and build attestations, for a person to publish.
+# By hand (`gh workflow run Release --ref <branch>`) it builds and checks
+# everything and publishes nothing.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  LLVM_VERSION: 21.1.8
+
+jobs:
+  version:
+    name: The version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Read it, and match it to the tag
+        # A release can't claim a version its binaries don't print: the tag
+        # is `v<version>`, or `v<version>-<label>` for a pre-release.
+        id: read
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            case "$GITHUB_REF_NAME" in
+              "v$version" | "v$version"-?*) ;;
+              *)
+                echo "::error::the tag $GITHUB_REF_NAME doesn't match Cargo.toml's version $version"
+                exit 1
+                ;;
+            esac
+          fi
+
+  openssl:
+    name: OpenSSL for Windows
+    # Shipped beside lughac.exe, so its TLS and crypto programs build. The
+    # same pinned build CI makes, for both Windows CPUs.
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/system
+
+      - name: Build
+        run: |
+          sh tests/openssl.sh x86_64-pc-windows-gnu "$PWD/openssl/x86_64-pc-windows-gnu"
+          sh tests/openssl.sh aarch64-pc-windows-gnu "$PWD/openssl/aarch64-pc-windows-gnu"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openssl-windows
+          path: openssl
+
+  linux:
+    name: Linux (${{ matrix.cpu }})
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cpu: x86-64
+            runner: ubuntu-latest
+            triple: x86_64-unknown-linux-gnu
+            llvm: LLVM-21.1.8-Linux-X64
+            llvm_sha256: b3b7f2801d15d50736acea3c73982994d025b01c2f035b91ae3b49d1b575732b
+            gnu: x86_64-linux-gnu
+          - cpu: ARM64
+            runner: ubuntu-24.04-arm
+            triple: aarch64-unknown-linux-gnu
+            llvm: LLVM-21.1.8-Linux-ARM64
+            llvm_sha256: 65ce0b329514e5643407db2d02a5bd34bf33d159055dafa82825c8385bd01993
+            gnu: aarch64-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    # glibc 2.35: the binary runs on Ubuntu 22.04, Debian 12, Fedora 36 and
+    # anything newer.
+    container: ubuntu:22.04
+    env:
+      LLVM_SYS_211_PREFIX: /opt/llvm
+      # Only static copies of these, found first: libstdc++ and what LLVM
+      # names among its system libraries, linked into lughac. LLVM's own
+      # clang and lld link it: its archive's libraries are LLVM bitcode,
+      # optimised at the link, which the system's linker can't read.
+      RUSTFLAGS: -L native=/opt/static -C linker=/opt/llvm/bin/clang -C link-arg=-fuse-ld=lld
+    steps:
+      - name: Install system packages
+        # libxml2 for LLVM's own lld, which links lughac; lughac needs none.
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential curl ca-certificates \
+            xz-utils git zlib1g-dev libzstd-dev libffi-dev libxml2
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install LLVM
+        # Only what linking needs: llvm-config, the headers and the static
+        # libraries; with no shared libLLVM there, lughac links it static.
+        # The archive is checked against the SHA-256 it had when pinned.
+        run: |
+          curl -sSfL -o llvm.tar.xz "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VERSION/${{ matrix.llvm }}.tar.xz"
+          echo "${{ matrix.llvm_sha256 }}  llvm.tar.xz" | sha256sum -c -
+          mkdir -p /opt/llvm
+          tar -xJf llvm.tar.xz -C /opt/llvm --strip-components=1 --wildcards \
+            "${{ matrix.llvm }}/bin/llvm-config" "${{ matrix.llvm }}/bin/clang*" "${{ matrix.llvm }}/bin/lld" \
+            "${{ matrix.llvm }}/bin/ld.lld" "${{ matrix.llvm }}/include/*" "${{ matrix.llvm }}/lib/*.a"
+          rm llvm.tar.xz
+          echo "system libraries: $(/opt/llvm/bin/llvm-config --link-static --system-libs)"
+
+      - name: Gather the static libraries
+        # libxml2 serves only LLVM's reader of Windows manifests, which
+        # lughac never calls, so nothing pulls it in: an empty archive
+        # answers its `-lxml2`.
+        run: |
+          mkdir -p /opt/static
+          cp "$(g++ -print-file-name=libstdc++.a)" /opt/static/
+          for lib in z zstd ffi; do cp "/usr/lib/${{ matrix.gnu }}/lib$lib.a" /opt/static/; done
+          ar rc /opt/static/libxml2.a
+          ls -la /opt/static
+
+      - name: Install Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" toolchain install
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Check what it needs
+        # Only glibc's own libraries, which every Linux of its age has.
+        run: |
+          ldd target/release/lughac
+          bad=$(ldd target/release/lughac | grep -vE 'linux-vdso|libc\.so|libm\.so|libdl\.so|libpthread\.so|librt\.so|libgcc_s\.so|ld-linux' || true)
+          if [ -n "$bad" ]; then echo "::error::lughac needs more than glibc: $bad"; exit 1; fi
+
+      - name: Pack
+        run: |
+          name=lughac-${{ needs.version.outputs.version }}-${{ matrix.triple }}
+          mkdir "$name"
+          cp target/release/lughac LICENSE README.md "$name/"
+          tar -czf "$name.tar.gz" "$name"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-${{ matrix.cpu }}
+          path: lughac-*.tar.gz
+
+  linux-check:
+    name: Linux (${{ matrix.cpu }}), run on a bare system
+    needs: [version, linux]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cpu: x86-64
+            runner: ubuntu-latest
+            triple: x86_64-unknown-linux-gnu
+          - cpu: ARM64
+            runner: ubuntu-24.04-arm
+            triple: aarch64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    # Not where it was built: a fresh Ubuntu 22.04 with only a C compiler.
+    container: ubuntu:22.04
+    steps:
+      - name: Install a C compiler
+        run: apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-${{ matrix.cpu }}
+
+      - name: Run hello
+        run: |
+          name=lughac-${{ needs.version.outputs.version }}-${{ matrix.triple }}
+          tar -xzf "$name.tar.gz"
+          test "$("$name/lughac" --version)" = "lughac ${{ needs.version.outputs.version }}"
+          printf 'fun main(console: Console) {\n    console.println("hello");\n}\n' > hello.la
+          test "$("$name/lughac" run hello.la)" = hello
+
+  mac:
+    name: Mac (Apple Silicon)
+    needs: version
+    runs-on: macos-latest
+    env:
+      LLVM: LLVM-21.1.8-macOS-ARM64
+      LLVM_SYS_211_PREFIX: /tmp/llvm
+      MACOSX_DEPLOYMENT_TARGET: "14.4"
+      # zstd, which a Mac lacks, from a static copy found first.
+      RUSTFLAGS: -L native=/tmp/static
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install LLVM
+        # The static libraries only, as on Linux, but not the archive's own
+        # C++ library and unwinder: lughac links the Mac's.
+        run: |
+          curl -sSfL -o llvm.tar.xz "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VERSION/$LLVM.tar.xz"
+          echo "b95bdd32a33a81ee4d40363aaeb26728a26783fcef26a4d80f65457433ea4669  llvm.tar.xz" | shasum -a 256 -c -
+          mkdir -p /tmp/llvm
+          tar -xJf llvm.tar.xz -C /tmp/llvm --strip-components=1 \
+            "$LLVM/bin/llvm-config" "$LLVM/include" \
+            $(tar -tJf llvm.tar.xz | grep "^$LLVM/lib/[^/]*\.a$" | grep -vE '/lib(c\+\+|c\+\+abi|c\+\+experimental|unwind)\.a$')
+          rm llvm.tar.xz
+          echo "system libraries: $(/tmp/llvm/bin/llvm-config --link-static --system-libs)"
+
+      - name: Gather the static libraries
+        run: |
+          mkdir -p /tmp/static
+          cp "$(brew --prefix zstd)/lib/libzstd.a" /tmp/static/
+
+      - name: Install Rust
+        run: rustup toolchain install
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Check what it needs
+        # Only libraries every Mac has, under /usr/lib and /System.
+        run: |
+          otool -L target/release/lughac
+          bad=$(otool -L target/release/lughac | tail -n +2 | grep -vE '^\s+(/usr/lib/|/System/Library/)' || true)
+          if [ -n "$bad" ]; then echo "::error::lughac needs more than macOS: $bad"; exit 1; fi
+
+      - name: Run hello
+        run: |
+          test "$(target/release/lughac --version)" = "lughac ${{ needs.version.outputs.version }}"
+          printf 'fun main(console: Console) {\n    console.println("hello");\n}\n' > hello.la
+          test "$(target/release/lughac run hello.la)" = hello
+
+      - name: Pack
+        run: |
+          name=lughac-${{ needs.version.outputs.version }}-aarch64-apple-darwin
+          mkdir "$name"
+          cp target/release/lughac LICENSE README.md "$name/"
+          tar -czf "$name.tar.gz" "$name"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac
+          path: lughac-*.tar.gz
+
+  windows:
+    name: Windows (${{ matrix.cpu }})
+    needs: [version, openssl]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cpu: x64
+            runner: windows-latest
+            llvm: x86_64-pc-windows-msvc
+            llvm_sha256: 749d22f565fcd5718dbed06512572d0e5353b502c03fe1f7f17ee8b8aca21a47
+            vcpkg: x64-windows-static
+            rust: x86_64-pc-windows-msvc
+            triple: x86_64-pc-windows-gnu
+            zig: zig-x86_64-windows-0.17.1
+            zig_sha256: b03f477a1943673e02aca0f570e8030dffd536ce1f45cbc4d3326ec31159562e
+          - cpu: ARM64
+            runner: windows-11-arm
+            llvm: aarch64-pc-windows-msvc
+            llvm_sha256: f214b1226d8de005b5f691dd29d9dfea2b49e22d0de445429916173dbb626f7f
+            vcpkg: arm64-windows-static
+            rust: aarch64-pc-windows-msvc
+            triple: aarch64-pc-windows-gnu
+            zig: zig-aarch64-windows-0.17.1
+            zig_sha256: 4789895bdb1e312a2ea73b2a7c0a0cc8d2ab62ba6976e834a7c54cf443377c15
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      LLVM: clang+llvm-21.1.8-${{ matrix.llvm }}
+      # Named, so the static C runtime (.cargo/config.toml) reaches lughac
+      # only, not llvm-sys's build script.
+      CARGO_BUILD_TARGET: ${{ matrix.rust }}
+      LLVM_SYS_211_PREFIX: C:/llvm-21
+    steps:
+      - name: Keep line ends as committed
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: llvm
+        with:
+          path: C:/llvm-21
+          key: ${{ env.LLVM }}-libxml2-2
+
+      - name: Install LLVM
+        # As CI's Windows jobs: the archive's libraries, and libxml2, which
+        # it names but doesn't ship, built static under both its names.
+        if: steps.llvm.outputs.cache-hit != 'true'
+        run: |
+          curl -sSfL -o llvm.tar.xz "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VERSION/$LLVM.tar.xz"
+          echo "${{ matrix.llvm_sha256 }}  llvm.tar.xz" | sha256sum -c -
+          mkdir -p /c/llvm-21
+          tar -xJf llvm.tar.xz -C /c/llvm-21 --strip-components=1 --wildcards "$LLVM/bin/llvm-config.exe" "$LLVM/include/*" "$LLVM/lib/*.lib"
+          rm llvm.tar.xz
+          if [ -z "$VCPKG_INSTALLATION_ROOT" ]; then
+            git clone -q https://github.com/microsoft/vcpkg /c/vcpkg
+            /c/vcpkg/bootstrap-vcpkg.bat -disableMetrics
+            VCPKG_INSTALLATION_ROOT=C:/vcpkg
+          fi
+          "$VCPKG_INSTALLATION_ROOT/vcpkg" install "libxml2[core]:${{ matrix.vcpkg }}"
+          cp "$VCPKG_INSTALLATION_ROOT/installed/${{ matrix.vcpkg }}/lib/libxml2.lib" /c/llvm-21/lib/libxml2s.lib
+          cp /c/llvm-21/lib/libxml2s.lib /c/llvm-21/lib/xml2s.lib
+
+      - name: Install Rust
+        run: rustup toolchain install
+
+      - name: Install zig
+        # To check the binary builds and runs a program; not shipped.
+        run: |
+          curl -sSfL -o zig.zip "https://ziglang.org/download/0.17.1/${{ matrix.zig }}.zip"
+          echo "${{ matrix.zig_sha256 }}  zig.zip" | sha256sum -c -
+          unzip -q zig.zip -d /c/
+          rm zig.zip
+          echo "C:\\${{ matrix.zig }}" >> "$GITHUB_PATH"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: openssl-windows
+          path: openssl
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Pack
+        run: |
+          name=lughac-${{ needs.version.outputs.version }}-${{ matrix.rust }}
+          mkdir "$name"
+          cp "target/${{ matrix.rust }}/release/lughac.exe" LICENSE README.md "$name/"
+          cp -r openssl "$name/openssl"
+          7z a -tzip "$name.zip" "$name" > /dev/null
+          echo "NAME=$name" >> "$GITHUB_ENV"
+
+      - name: Check what it needs
+        # Windows' own libraries only: no Visual C++ runtime, nothing else.
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1
+          $deps = & $dumpbin.FullName /nologo /dependents "$env:NAME\lughac.exe" | Where-Object { $_ -match '\.dll' } | ForEach-Object { $_.Trim() }
+          $deps
+          $bad = $deps | Where-Object { $_ -match '^(vcruntime|msvcp|ucrtbase|libssl|libcrypto|LLVM)' }
+          if ($bad) { Write-Error "lughac needs more than Windows: $bad"; exit 1 }
+
+      - name: Run hello, and crypto through the OpenSSL beside it
+        # From the unpacked folder, with no LUGHA_OPENSSL_* set.
+        run: |
+          L="$NAME/lughac.exe"
+          test "$("$L" --version)" = "lughac ${{ needs.version.outputs.version }}"
+          printf 'fun main(console: Console) {\n    console.println("hello");\n}\n' > hello.la
+          test "$("$L" run hello.la | tr -d '\r')" = hello
+          printf 'import std.crypto;\n\nfun main(console: Console) {\n    console.println(crypto.sha256([]).len);\n}\n' > sum.la
+          test "$("$L" run sum.la | tr -d '\r')" = 32
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-${{ matrix.cpu }}
+          path: lughac-*.zip
+
+  publish:
+    name: A draft release
+    needs: [version, linux-check, mac, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{linux-*,mac,windows-*}"
+          merge-multiple: true
+          path: out
+
+      - name: Checksums
+        working-directory: out
+        run: |
+          sha256sum lughac-* > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Attest
+        if: github.ref_type == 'tag'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/lughac-*
+
+      - name: Draft the release
+        # A draft: a person reads it and publishes it.
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          cat > notes.md <<EOF
+          lughac $VERSION, ready to run: no Rust or LLVM needed. What changed is in
+          [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md);
+          how to install, in the README's Download section.
+
+          Check a download with \`sha256sum --ignore-missing -c SHA256SUMS\`, and that
+          it was built here with \`gh attestation verify <file> -R $GITHUB_REPOSITORY\`.
+          EOF
+          pre=
+          [ "$GITHUB_REF_NAME" = "v$VERSION" ] || pre=--prerelease
+          gh release create "$GITHUB_REF_NAME" --draft $pre --title "lughac ${GITHUB_REF_NAME#v}" \
+            --notes-file notes.md -R "$GITHUB_REPOSITORY" out/lughac-* out/SHA256SUMS

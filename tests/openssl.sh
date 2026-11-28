@@ -111,4 +111,6 @@ else
     make -j"$jobs" build_libs
 fi
 make install_dev
+# Its licence travels with it (Apache-2.0 asks that it does).
+cp LICENSE.txt "$out/LICENSE.txt"
 echo "OpenSSL $VERSION for $target is in $out"

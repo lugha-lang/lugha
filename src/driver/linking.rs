@@ -127,6 +127,7 @@ fn build_with(
         &front.links,
         (tls, crypto),
         &|name| std::env::var_os(name),
+        link::openssl::lughac_dir().as_deref(),
     )
     .map_err(|refused| Failure::Program(front.source.clone(), refused))?;
     let cc = link::compiler::Compiler::for_target(target.triple(), target.uses_system_cc())
