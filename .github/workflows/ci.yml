@@ -14,6 +14,9 @@ on:
     branches: [main]
   # By hand: `gh workflow run CI --ref <branch>` or the Actions tab.
   workflow_dispatch:
+  # Nightly, for the jobs too slow for every push (lughac on Windows).
+  schedule:
+    - cron: "0 2 * * *"
 
 # A newer push to main replaces the run still going.
 concurrency:
@@ -487,6 +490,9 @@ jobs:
     name: lughac on Windows (${{ matrix.cpu }})
     # The OpenSSL the build job made for Windows, for TLS and crypto.
     needs: build
+    # Nightly and by hand, not on every push: building and testing lughac
+    # on Windows takes most of an hour.
+    if: github.event_name != 'push'
     # lughac itself built and tested on Windows, from source: LLVM 21
     # linked statically from LLVM's own archive, zig for Windows' own
     # programs.
@@ -597,8 +603,15 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Tests
-        # Every test, the program suite among them.
-        run: cargo-nextest nextest run --profile ci
+        # What differs on Windows: lughac's own tests, the program suite
+        # through `lughac run`, the spec's programs. Not the sweeps checking
+        # the runtime's memory (leaks, owner check, cycles), -O0 against
+        # -O2, or the skill's examples: the runtime's behaviour there is
+        # the Windows job's and Linux's to show, run from builds made once.
+        run: >-
+          cargo-nextest nextest run --profile ci -E 'not (binary(leaks) | binary(rc_check)
+          | binary(rc_cycles) | test(=run_programs_agree_at_o0_and_o2)
+          | test(=every_example_compiles_and_prints_what_the_page_says))'
 
   windows:
     name: Windows (${{ matrix.cpu }})
