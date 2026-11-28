@@ -35,6 +35,25 @@ pub use self::runtime_parts::{
 };
 pub use self::runtime_symbols::RUNTIME_SYMBOLS;
 
+/// The folder holding the running lughac, links resolved: where a
+/// download keeps what it ships beside it. `None` if the system won't say.
+pub fn lughac_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let exe = exe.canonicalize().unwrap_or(exe);
+    exe.parent().map(|dir| without_verbatim(dir.to_path_buf()))
+}
+
+/// `path` without Windows' `\\?\` prefix when a drive follows it: what
+/// resolving links gives there, which C compilers can't take headers
+/// from. Anything else is returned as it is.
+fn without_verbatim(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => path,
+    }
+}
+
 /// Links `objects` and the runtime into the executable `output`.
 ///
 /// # Errors

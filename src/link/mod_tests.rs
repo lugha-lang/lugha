@@ -370,3 +370,19 @@ fn the_runtime_never_parses_or_checks_utf8() {
         );
     }
 }
+
+#[test]
+fn a_verbatim_drive_path_loses_its_prefix() {
+    use std::path::PathBuf;
+    assert_eq!(
+        super::without_verbatim(PathBuf::from(r"\\?\D:\a\lughac")),
+        PathBuf::from(r"D:\a\lughac")
+    );
+    // A share or anything else keeps its form.
+    for kept in [r"\\?\UNC\host\share", "/usr/local/bin"] {
+        assert_eq!(
+            super::without_verbatim(PathBuf::from(kept)),
+            PathBuf::from(kept)
+        );
+    }
+}

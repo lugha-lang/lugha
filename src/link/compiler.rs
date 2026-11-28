@@ -99,7 +99,7 @@ impl Compiler {
                 .to_vec()
         });
         Compiler {
-            program: OsString::from("zig"),
+            program: zig::program().into_os_string(),
             args: args.map(OsString::from).to_vec(),
             from_env: false,
             link_args: zig::link_args(target),

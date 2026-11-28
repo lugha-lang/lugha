@@ -20,12 +20,16 @@ pub enum LinkError {
         download = super::zig::DOWNLOAD
     )]
     ZigNotFound(String),
-    /// The `zig` on `PATH` is older than 0.17.0, or `zig version` printed `found`, which isn't a version.
+    /// The zig lughac ran (`zig`, or the one beside lughac) is older than 0.17.0, or `zig version` printed `found`, which isn't a version.
     #[error(
-        "building for {target} needs zig 0.17.0 or newer, but `zig version` says {found:?}; update it ({download}), or set $LUGHA_CC",
+        "building for {target} needs zig 0.17.0 or newer, but `{zig} version` says {found:?}; update it ({download}), or set $LUGHA_CC",
         download = super::zig::DOWNLOAD
     )]
-    ZigTooOld { found: String, target: String },
+    ZigTooOld {
+        zig: String,
+        found: String,
+        target: String,
+    },
     /// A build for the Android target named found no NDK: neither variable
     /// names a folder holding the NDK's `clang`.
     #[error(

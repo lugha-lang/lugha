@@ -1,12 +1,14 @@
 //! zig as the C compiler for foreign
 //! targets: a build for any machine but the one lughac runs on compiles
 //! the runtime and links with `zig cc -target <zig triple>`, since zig
-//! carries a C library and a linker for every platform. zig is a program
-//! found on `PATH`, run from an argument list, never through a shell.
+//! carries a C library and a linker for every platform. zig is the one in
+//! `zig/` beside lughac's own executable when there is one (the Windows
+//! downloads ship it), else the one on `PATH`, run from an argument list,
+//! never through a shell.
 
 use std::ffi::OsString;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::LinkError;
@@ -81,8 +83,26 @@ pub fn parse_version(text: &str) -> Option<(u32, u32, u32)> {
     parts.next().is_none().then_some(version)
 }
 
-/// Runs `zig version` from `PATH` for a build for `target`, and returns
-/// what it printed.
+/// The zig lughac runs: `zig/zig` (`zig.exe` on Windows) in the folder
+/// holding lughac when that file is there, the version a download was
+/// built and checked with; else `zig`, found on `PATH`.
+pub fn program() -> PathBuf {
+    program_in(super::lughac_dir().as_deref())
+}
+
+/// [`program`], beside lughac's folder `dir`.
+fn program_in(dir: Option<&Path>) -> PathBuf {
+    let beside = dir.map(|d| {
+        d.join("zig")
+            .join(format!("zig{}", std::env::consts::EXE_SUFFIX))
+    });
+    beside
+        .filter(|zig| zig.is_file())
+        .unwrap_or_else(|| PathBuf::from("zig"))
+}
+
+/// Runs `zig version` with [`program`]'s zig for a build for `target`,
+/// and returns what it printed.
 ///
 /// # Errors
 ///
@@ -90,7 +110,7 @@ pub fn parse_version(text: &str) -> Option<(u32, u32, u32)> {
 /// [`LinkError::ZigTooOld`] when it is older than [`MINIMUM`] or says
 /// something that isn't a version, [`LinkError::Io`] when it can't start.
 pub fn check(target: &str) -> Result<String, LinkError> {
-    check_with(Path::new("zig"), target)
+    check_with(&program(), target)
 }
 
 /// [`check`] with the program `zig`.
@@ -109,6 +129,7 @@ fn check_with(zig: &Path, target: &str) -> Result<String, LinkError> {
     // What it said is shown, cut short: a broken `zig` could print anything.
     let found: String = text.chars().take(80).collect();
     Err(LinkError::ZigTooOld {
+        zig: zig.display().to_string(),
         found,
         target: target.to_string(),
     })
@@ -189,6 +210,26 @@ mod tests {
         for bad in ["", "garbage", "0.17", "0.17.0.1", "v0.17.0", "0.x.0"] {
             assert_eq!(parse_version(bad), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn the_zig_beside_lughac_is_chosen_when_it_is_there() {
+        let dir = std::env::temp_dir().join(format!("lugha-zig-beside-{}", std::process::id()));
+        let zig = dir
+            .join("zig")
+            .join(format!("zig{}", std::env::consts::EXE_SUFFIX));
+        // A leftover from an earlier run would change what the test sees.
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            super::program_in(Some(&dir)),
+            std::path::PathBuf::from("zig")
+        );
+        assert_eq!(super::program_in(None), std::path::PathBuf::from("zig"));
+        std::fs::create_dir_all(zig.parent().unwrap()).unwrap();
+        std::fs::write(&zig, "").unwrap();
+        assert_eq!(super::program_in(Some(&dir)), zig);
+        // Best effort: a leftover temp folder is harmless.
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

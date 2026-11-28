@@ -185,10 +185,12 @@ lughac run hello.la
 On Windows, unzip it and add the folder to `PATH`. `gh attestation verify <file> -R lugha-lang/lugha`
 proves a download was built by this repository's release workflow.
 
-lughac still needs a C compiler to build your programs: `cc` on Linux (`build-essential`, and
-`libssl-dev` for `std.tls` and `std.crypto`), Xcode's command-line tools on a Mac (and
-`brew install openssl@3` for TLS), and [zig](https://ziglang.org) 0.17 on Windows (`winget install
-zig.zig`). The Windows download carries its own OpenSSL, so TLS works there with nothing more.
+On Linux and a Mac, lughac still needs a C compiler to build your programs: `cc` on Linux
+(`build-essential`, and `libssl-dev` for `std.tls` and `std.crypto`), Xcode's command-line tools
+on a Mac (and `brew install openssl@3` for TLS). The Windows download needs nothing more: it
+carries its own [zig](https://ziglang.org), which builds the programs, and its own OpenSSL, in
+`zig/` and `openssl/` beside `lughac.exe`. To build with another zig, delete that `zig/` folder and
+put yours on `PATH`.
 
 The downloads aren't signed yet. On a Mac, one downloaded with a browser is stopped the first time
 it runs: clear the mark once with `xattr -dr com.apple.quarantine lughac-<version>-aarch64-apple-darwin`,

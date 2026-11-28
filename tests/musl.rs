@@ -319,6 +319,36 @@ fn an_old_zig_is_named_and_refused() {
 }
 
 #[test]
+fn the_zig_beside_lughac_is_run_before_the_one_on_path() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = project(
+        "fun main(console: Console) {\n    console.println(\"hi\");\n}\n",
+        "",
+    );
+    // A copy of lughac with `zig/zig` beside it, as a download has: an old
+    // one, so it is refused, naming that zig, whatever zig `PATH` holds.
+    let dist = t.0.join("dist");
+    std::fs::create_dir_all(dist.join("zig")).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_lughac"), dist.join("lughac")).unwrap();
+    let zig = dist.join("zig").join("zig");
+    std::fs::write(&zig, "#!/bin/sh\necho 0.15.0\n").unwrap();
+    std::fs::set_permissions(&zig, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let out = Command::new(dist.join("lughac"))
+        .args(["build", "main.la", "--target", ARM, "-o", "prog"])
+        .current_dir(&t.0)
+        .env_remove("LUGHA_CC")
+        .output()
+        .expect("lughac runs");
+    let stderr = text(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains(&format!("`{} version` says", zig.display()))
+            && stderr.contains("\"0.15.0\""),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn lugha_cc_is_used_for_a_foreign_target_without_asking_zig() {
     let t = project(
         "fun main(console: Console) {\n    console.println(\"hi\");\n}\n",

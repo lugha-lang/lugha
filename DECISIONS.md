@@ -2377,7 +2377,9 @@ Printing sites and `==` reach a type's own plain `show`/`eq` too (`show_instance
 
 **Why:** installing lughac took Rust, LLVM and (on Windows) vcpkg; now it takes an unzip. Drafts keep publishing a person's step; attestations prove where a file came from without signing keys.
 
-**Not now:** signing and notarization (they need paid accounts); an install script; package managers (Homebrew, winget, apt); zig in the downloads.
+**Not now:** signing and notarization (they need paid accounts); an install script; package managers (Homebrew, winget, apt); zig in the Linux and Mac downloads.
+
+**Amended 2026-11-29 — milestone 293 (PRP-309):** the user's choice: the Windows archives carry zig 0.17.1 for their CPU, whole, in `zig/` beside `lughac.exe`, so a Windows user installs nothing. lughac runs `zig/zig(.exe)` beside its own executable when it is there, else `zig` from `PATH`; `$LUGHA_CC` still overrides both. Each Windows archive grows to about 140 MB.
 
 ---
 

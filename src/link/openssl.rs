@@ -109,25 +109,6 @@ pub fn find_any(
         .map_err(|bad| Bad::Beside(Box::new(bad)))
 }
 
-/// The folder holding the running lughac, links resolved: where a
-/// download keeps what it ships beside it. `None` if the system won't say.
-pub fn lughac_dir() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let exe = exe.canonicalize().unwrap_or(exe);
-    exe.parent().map(|dir| without_verbatim(dir.to_path_buf()))
-}
-
-/// `path` without Windows' `\\?\` prefix when a drive follows it: what
-/// resolving links gives there, which C compilers can't take headers
-/// from. Anything else is returned as it is.
-fn without_verbatim(path: PathBuf) -> PathBuf {
-    let text = path.to_string_lossy();
-    match text.strip_prefix(r"\\?\") {
-        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
-        _ => path,
-    }
-}
-
 /// Where Homebrew keeps OpenSSL 3 on a Mac (Apple Silicon's prefix, then
 /// Intel's), off the compiler's default paths: a Mac has no OpenSSL of its
 /// own for programs to link.
@@ -304,18 +285,6 @@ mod tests {
             find_any(MAC, &env_naming(&named.0), Some(&dir.0)),
             Ok(Some(Folder(named.0.clone())))
         );
-    }
-
-    #[test]
-    fn a_verbatim_drive_path_loses_its_prefix() {
-        assert_eq!(
-            without_verbatim(PathBuf::from(r"\\?\D:\a\lughac")),
-            PathBuf::from(r"D:\a\lughac")
-        );
-        // A share or anything else keeps its form.
-        for kept in [r"\\?\UNC\host\share", "/usr/local/bin"] {
-            assert_eq!(without_verbatim(PathBuf::from(kept)), PathBuf::from(kept));
-        }
     }
 
     #[test]

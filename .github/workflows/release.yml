@@ -323,14 +323,14 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install
 
-      - name: Install zig
-        # To check the binary builds and runs a program; not shipped.
+      - name: Fetch zig
+        # Shipped in `zig/` beside lughac.exe, which builds programs with
+        # it; not put on PATH, so the checks below use the shipped one.
         run: |
           curl -sSfL -o zig.zip "https://ziglang.org/download/0.17.1/${{ matrix.zig }}.zip"
           echo "${{ matrix.zig_sha256 }}  zig.zip" | sha256sum -c -
-          unzip -q zig.zip -d /c/
+          unzip -q zig.zip -d /c/zig-unpacked
           rm zig.zip
-          echo "C:\\${{ matrix.zig }}" >> "$GITHUB_PATH"
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -346,6 +346,7 @@ jobs:
           mkdir "$name"
           cp "target/${{ matrix.rust }}/release/lughac.exe" LICENSE README.md "$name/"
           cp -r openssl "$name/openssl"
+          cp -r "/c/zig-unpacked/${{ matrix.zig }}" "$name/zig"
           7z a -tzip "$name.zip" "$name" > /dev/null
           echo "NAME=$name" >> "$GITHUB_ENV"
 
@@ -361,8 +362,10 @@ jobs:
           if ($bad) { Write-Error "lughac needs more than Windows: $bad"; exit 1 }
 
       - name: Run hello, and crypto through the OpenSSL beside it
-        # From the unpacked folder, with no LUGHA_OPENSSL_* set.
+        # From the packed folder, with no LUGHA_OPENSSL_* set and no zig on
+        # PATH: the zig and OpenSSL beside lughac.exe build both.
         run: |
+          if command -v zig > /dev/null; then echo "::error::a zig is on PATH: $(command -v zig)"; exit 1; fi
           L="$NAME/lughac.exe"
           test "$("$L" --version)" = "lughac ${{ needs.version.outputs.version }}"
           printf 'fun main(console: Console) {\n    console.println("hello");\n}\n' > hello.la
