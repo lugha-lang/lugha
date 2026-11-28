@@ -190,9 +190,12 @@ lughac still needs a C compiler to build your programs: `cc` on Linux (`build-es
 `brew install openssl@3` for TLS), and [zig](https://ziglang.org) 0.17 on Windows (`winget install
 zig.zig`). The Windows download carries its own OpenSSL, so TLS works there with nothing more.
 
-The downloads aren't signed yet. A Mac stops a downloaded `lughac` the first time: allow it in
-System Settings → Privacy & Security, or run `xattr -d com.apple.quarantine lughac`. Windows'
-SmartScreen may warn of an unknown publisher: "More info", then "Run anyway".
+The downloads aren't signed yet. On a Mac, one downloaded with a browser is stopped the first time
+it runs: clear the mark once with `xattr -dr com.apple.quarantine lughac-<version>-aarch64-apple-darwin`,
+or allow it in System Settings → Privacy & Security (one fetched with `curl` isn't marked). On
+Windows, run `Get-ChildItem -Recurse | Unblock-File` in the unpacked folder; started from a terminal
+it then runs without a prompt. Windows 11's Smart App Control, where it is on, refuses unsigned
+programs outright: lughac can't run there until the downloads are signed.
 
 ## The `lughac` command
 
