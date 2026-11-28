@@ -79,3 +79,49 @@ Only channels need it: every other shared value is built once and never changed 
 - A channel whose buffered receiver is also held by a running task: not freed, and still usable.
 - With option 1: a program that never goes idle keeps the cycle until exit, where the report's collection frees it.
 - `tests/scheduler_stress.rs` with ThreadSanitizer: collections racing direct callbacks from a thread C made.
+
+---
+
+## Two writers on one ring hang on Windows instead of panicking
+
+**Status:** open, found 2026-11-28 on CI's Windows runners (x64 and ARM64).
+
+### What happens
+
+`tests/rings.rs`'s `two_writers_at_once_panic` starts four C threads that each call `try_send` on one `Ring` through a `direct` callback. On Linux and macOS the first time two meet, the ring's one-writer check panics and the program ends within a quarter of a second. On Windows the program never ends: the test runs out its ten minutes. It is ignored on Windows.
+
+### Why
+
+Not yet known. Either the check never fires (the threads never meet inside `try_send`, which would take far more than 200 million calls), or it fires and the panic, raised on a thread C made rather than a worker, doesn't end the process: the exit path waiting on something those threads or the workers hold.
+
+### Ways to fix it
+
+1. **Find which, first:** run the case on a Windows runner with `LUGHA_WORKERS=1` and a count of calls made printed from C, and with a debugger's thread dump once it hangs.
+2. If the panic doesn't end the process: end it from the panicking thread as an unhandled exception would (`TerminateProcess` after the message), as the runtime does for a Windows exception it can't recover from.
+
+### Tests a fix needs
+
+- `two_writers_at_once_panic` passing on Windows, no longer ignored.
+
+---
+
+## ARM64 Windows prints the smallest subnormal `f64` wrongly
+
+**Status:** open, found 2026-11-28 on CI's ARM64 Windows runner. A C library bug, not ours.
+
+### What happens
+
+A Windows ARM64 build prints `5.0e-324` (the smallest subnormal `f64`) as `3.3621031431120935e-4932`, a `long double`'s smallest normal, and reads it back as a different number. x64 Windows, Linux and macOS print it right. `tests/json.rs` swaps the wrong text for the right one on ARM64 Windows only.
+
+### Why
+
+Not confirmed. The number is formatted by the C library zig links for `aarch64-windows-gnu`, and the wrong value is exactly a `long double`'s smallest normal, so its `long double` path most likely mishandles subnormals there.
+
+### Ways to fix it
+
+1. **Print floats with our own shortest-digits algorithm** (Ryū or similar) in the runtime, as Rust and Go do, so no C library's `printf` is on the path. Exact everywhere; larger change.
+2. **Wait for zig's MinGW** to fix it, and drop the swap in `tests/json.rs` then.
+
+### Tests a fix needs
+
+- `tests/json.rs`'s round trip on ARM64 Windows without the swap.

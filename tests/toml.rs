@@ -376,7 +376,13 @@ fun main(console: Console) {{
 "
     ));
     assert_eq!(out, "70000\n80000\n");
-    assert!(start.elapsed().as_secs() < 20, "took {:?}", start.elapsed());
+    // Building is in the time too, slower on Windows.
+    let limit = if cfg!(windows) { 60 } else { 20 };
+    assert!(
+        start.elapsed().as_secs() < limit,
+        "took {:?}",
+        start.elapsed()
+    );
 }
 
 #[test]

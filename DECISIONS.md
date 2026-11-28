@@ -105,7 +105,7 @@ Questions about the *language* are answered by `docs/specs/Language v17 Specific
 
 ### 10. Toolchain (DECISION-003, DECISION-005)
 
-**Decision:** Rust edition 2024, toolchain pinned to 1.99.0 in `rust-toolchain.toml` and mirrored as `rust-version = "1.99"`. LLVM 21 via `inkwell` 0.10, feature `llvm21-1-prefer-dynamic` (shared `libLLVM.so`; static linking fails on Ubuntu for lack of a static Polly library).
+**Decision:** Rust edition 2024, toolchain pinned to 1.99.0 in `rust-toolchain.toml` and mirrored as `rust-version = "1.99"`. LLVM 21 via `inkwell` 0.10, feature `llvm21-1-prefer-dynamic` (shared `libLLVM.so`; static linking fails on Ubuntu for lack of a static Polly library), except on Windows, where it is linked statically from LLVM's archive.
 
 **Why:** LLVM 21 is Ubuntu 26.04's default `llvm-dev` and supported by inkwell 0.8–0.10.
 
@@ -2444,6 +2444,8 @@ None.
 **Outcome:** LLVM 21 via `inkwell` 0.10 with the `llvm21-1-prefer-dynamic` feature (links `libLLVM.so`). Install with `apt install llvm-21-dev`.
 
 **Amended 2026-10-09 — Session 3:** the plain `llvm21-1` feature links LLVM statically and fails on Ubuntu with `could not find native static library Polly` (the dev package ships no static Polly). `-prefer-dynamic` links the shared library instead; verified by building and verifying an LLVM module.
+
+**Amended 2026-11-28 — milestone 288:** on Windows, LLVM is linked statically, from LLVM's official archive (`clang+llvm-21.1.8-<cpu>-pc-windows-msvc`, found through `LLVM_SYS_211_PREFIX`), since LLVM ships no shared library Rust can link there; the same inkwell feature falls back to static. lughac uses the static C runtime too (`.cargo/config.toml`), as the archive does. Everywhere else, shared as before.
 
 **Rationale:** LLVM 21 is Ubuntu 26.04's default `llvm-dev`, so contributors get it with one package, and it is supported by inkwell 0.8–0.10 (checked on crates.io 2026-10-09). It meets the spec's needs: opaque pointers, the new pass manager, `llvm.fptosi.sat`.
 

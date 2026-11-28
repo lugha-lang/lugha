@@ -15,3 +15,22 @@ failure-output = "immediate-final"
 [[profile.ci.overrides]]
 filter = 'test(=run_programs_agree_at_o0_and_o2)'
 slow-timeout = { period = "60s", terminate-after = 30 }
+
+# The sweeps of every program: on Windows, where starting and linking a
+# program is slow, they run a case per CPU and still take longer, so one
+# sweep at a time: two at once would each starve the other's cases.
+[[profile.ci.overrides]]
+platform = 'cfg(windows)'
+filter = 'test(=programs) | test(=programs_free_everything_they_make) | test(=concurrency_programs_pass_the_owner_check)'
+slow-timeout = { period = "60s", terminate-after = 30 }
+test-group = 'sweeps'
+
+# Every spec program and skill example, built and run: on Windows past ten
+# minutes.
+[[profile.ci.overrides]]
+platform = 'cfg(windows)'
+filter = 'test(=every_section_10_program_runs_as_stated) | test(=every_example_compiles_and_prints_what_the_page_says)'
+slow-timeout = { period = "60s", terminate-after = 30 }
+
+[test-groups]
+sweeps = { max-threads = 1 }

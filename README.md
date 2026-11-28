@@ -202,8 +202,8 @@ vim.lsp.enable("lugha")
 
 ## Working on lughac
 
-To build `lughac` on your own computer, you need Linux or a Mac with Apple Silicon (macOS 14.4 or
-newer), Rust, LLVM 21 and a C compiler.
+To build `lughac` on your own computer, you need Linux, a Mac with Apple Silicon (macOS 14.4 or
+newer) or Windows on x86-64 or ARM64, Rust, LLVM 21 and a C compiler (zig on Windows).
 
 ```sh
 # Linux: llvm-21-dev, a C compiler and libssl-dev
@@ -217,6 +217,26 @@ On a Mac, programs build with Apple's `cc` and run on any Mac with macOS 14.4 or
 using `std.tls` or `std.crypto` links Homebrew's `openssl@3`, or the one
 `LUGHA_OPENSSL_AARCH64_APPLE_DARWIN` names. Builds for other systems go through zig, as on Linux,
 but only a Mac's own builds run there.
+
+On Windows, lughac links LLVM statically from LLVM's own archive, and builds programs with zig
+0.17 (there is no `cc`). In Git Bash, with Rust and Visual Studio's C++ build tools installed:
+
+```sh
+# LLVM 21.1.8's archive for your CPU (x86_64 or aarch64), unpacked to C:\llvm-21
+curl -LO https://github.com/llvm/llvm-project/releases/download/llvmorg-21.1.8/clang+llvm-21.1.8-x86_64-pc-windows-msvc.tar.xz
+mkdir -p /c/llvm-21 && tar -xJf clang+llvm-21.1.8-x86_64-pc-windows-msvc.tar.xz -C /c/llvm-21 --strip-components=1
+# The archive names a static libxml2 it doesn't ship: build it with vcpkg, under both names
+vcpkg install "libxml2[core]:x64-windows-static"     # arm64-windows-static on ARM64
+cp "$VCPKG_ROOT/installed/x64-windows-static/lib/libxml2.lib" /c/llvm-21/lib/libxml2s.lib
+cp /c/llvm-21/lib/libxml2s.lib /c/llvm-21/lib/xml2s.lib
+export LLVM_SYS_211_PREFIX=C:/llvm-21 CARGO_BUILD_TARGET=x86_64-pc-windows-msvc   # aarch64-… on ARM64
+cargo install --path . && cargo test
+```
+
+Programs built there run on Windows 10 and newer. A program using `std.tls` or `std.crypto` links
+the OpenSSL that `LUGHA_OPENSSL_X86_64_PC_WINDOWS_GNU` (or `…_AARCH64_…`) names, built on Linux
+with `sh tests/openssl.sh x86_64-pc-windows-gnu <folder>`. A program holding `Dir` or `Proc` without `Fs` runs at Low integrity, so
+it can't write its own folder, and Git Bash's tools can't start from it.
 
 The test programs live in [`tests/programs/`](tests/programs), one folder for each feature. A
 test is a `.la` file with the output it should print next to it. To add one, add the files.

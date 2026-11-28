@@ -129,6 +129,15 @@ jobs:
       - name: Name ARM64 Windows' OpenSSL
         run: echo "LUGHA_OPENSSL_AARCH64_PC_WINDOWS_GNU=$PWD/openssl-win-arm64" >> "$GITHUB_ENV"
 
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # For lughac on Windows: its own TLS and crypto builds link these.
+        with:
+          name: openssl-windows
+          path: |
+            openssl-win
+            openssl-win-arm64
+          retention-days: 1
+
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         # Android's NDK, the release tests/ndk.sh pins (its SHA-256 checked),
         # kept until the script changes.
@@ -459,6 +468,123 @@ jobs:
         run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: ${{ env.NEXTEST }}
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Lint
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Tests
+        # Every test, the program suite among them.
+        run: cargo-nextest nextest run --profile ci
+
+  lughac-windows:
+    name: lughac on Windows (${{ matrix.cpu }})
+    # The OpenSSL the build job made for Windows, for TLS and crypto.
+    needs: build
+    # lughac itself built and tested on Windows, from source: LLVM 21
+    # linked statically from LLVM's own archive, zig for Windows' own
+    # programs.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cpu: x64
+            runner: windows-latest
+            llvm: x86_64-pc-windows-msvc
+            llvm_sha256: 749d22f565fcd5718dbed06512572d0e5353b502c03fe1f7f17ee8b8aca21a47
+            vcpkg: x64-windows-static
+            openssl: openssl-win
+            rust: x86_64-pc-windows-msvc
+            openssl_var: LUGHA_OPENSSL_X86_64_PC_WINDOWS_GNU
+            zig: zig-x86_64-windows-0.17.1
+            zig_sha256: b03f477a1943673e02aca0f570e8030dffd536ce1f45cbc4d3326ec31159562e
+          - cpu: ARM64
+            runner: windows-11-arm
+            llvm: aarch64-pc-windows-msvc
+            llvm_sha256: f214b1226d8de005b5f691dd29d9dfea2b49e22d0de445429916173dbb626f7f
+            vcpkg: arm64-windows-static
+            openssl: openssl-win-arm64
+            rust: aarch64-pc-windows-msvc
+            openssl_var: LUGHA_OPENSSL_AARCH64_PC_WINDOWS_GNU
+            zig: zig-aarch64-windows-0.17.1
+            zig_sha256: 4789895bdb1e312a2ea73b2a7c0a0cc8d2ab62ba6976e834a7c54cf443377c15
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      LUGHA_CROSS_TESTS: ""
+      LLVM: clang+llvm-21.1.8-${{ matrix.llvm }}
+      # Named, so the static C runtime (.cargo/config.toml) reaches lughac
+      # only, not llvm-sys's build script, which would then ask for
+      # Windows' own libraries as static ones.
+      CARGO_BUILD_TARGET: ${{ matrix.rust }}
+      LLVM_SYS_211_PREFIX: C:/llvm-21
+    steps:
+      - name: Keep line ends as committed
+        # The tests compare output byte for byte with files holding `\n`.
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: llvm
+        with:
+          path: C:/llvm-21
+          key: ${{ env.LLVM }}-libxml2-2
+
+      - name: Install LLVM 21
+        # Only what linking needs: llvm-config, the headers, the libraries.
+        # The archive is checked against the SHA-256 it had when pinned.
+        if: steps.llvm.outputs.cache-hit != 'true'
+        run: |
+          curl -sSfL -o llvm.tar.xz "https://github.com/llvm/llvm-project/releases/download/llvmorg-21.1.8/$LLVM.tar.xz"
+          echo "${{ matrix.llvm_sha256 }}  llvm.tar.xz" | sha256sum -c -
+          mkdir -p /c/llvm-21
+          tar -xJf llvm.tar.xz -C /c/llvm-21 --strip-components=1 --wildcards "$LLVM/bin/llvm-config.exe" "$LLVM/include/*" "$LLVM/lib/*.lib"
+          rm llvm.tar.xz
+          # LLVM's archive names libxml2s.lib (xml2s.lib on ARM64) among its
+          # system libraries but doesn't ship it: libxml2 itself, no
+          # optional parts, static, under both names.
+          if [ -z "$VCPKG_INSTALLATION_ROOT" ]; then
+            git clone -q https://github.com/microsoft/vcpkg /c/vcpkg
+            /c/vcpkg/bootstrap-vcpkg.bat -disableMetrics
+            VCPKG_INSTALLATION_ROOT=C:/vcpkg
+          fi
+          "$VCPKG_INSTALLATION_ROOT/vcpkg" install "libxml2[core]:${{ matrix.vcpkg }}"
+          cp "$VCPKG_INSTALLATION_ROOT/installed/${{ matrix.vcpkg }}/lib/libxml2.lib" /c/llvm-21/lib/libxml2s.lib
+          cp /c/llvm-21/lib/libxml2s.lib /c/llvm-21/lib/xml2s.lib
+
+      - name: Install Rust
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.cpu }}
+
+      - name: Install zig
+        # Windows' own programs are built through `zig cc`. The archive is
+        # checked against the SHA-256 ziglang.org publishes.
+        run: |
+          curl -sSfL -o zig.zip "https://ziglang.org/download/0.17.1/${{ matrix.zig }}.zip"
+          echo "${{ matrix.zig_sha256 }}  zig.zip" | sha256sum -c -
+          unzip -q zig.zip -d /c/
+          rm zig.zip
+          echo "C:\\${{ matrix.zig }}" >> "$GITHUB_PATH"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: openssl-windows
+          path: C:/openssl
+
+      - name: Name the OpenSSL
+        run: echo "${{ matrix.openssl_var }}=C:\\openssl\\${{ matrix.openssl }}" >> "$GITHUB_ENV"
 
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:

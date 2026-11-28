@@ -6,6 +6,22 @@ use super::{Case, Malformed, Mismatch, Mode, Outcome, lossy};
 const SHOW_BYTES: usize = 2_000;
 
 /// Lists every way `outcome` differs from `case`'s expectations, exit code first.
+/// `stderr` with `\` as `/` in each diagnostic's `-->` line, when
+/// `windows`; elsewhere unchanged.
+fn locations_with_slashes(stderr: &[u8], windows: bool) -> Vec<u8> {
+    if !windows {
+        return stderr.to_vec();
+    }
+    stderr
+        .split_inclusive(|b| *b == b'\n')
+        .flat_map(|line| {
+            let location = line.trim_ascii_start().starts_with(b"--> ");
+            line.iter()
+                .map(move |&b| if location && b == b'\\' { b'/' } else { b })
+        })
+        .collect()
+}
+
 pub fn compare(case: &Case, outcome: &Outcome) -> Vec<Mismatch> {
     let (stdout, stderr, code) = match outcome {
         Outcome::Exited {
@@ -25,6 +41,9 @@ pub fn compare(case: &Case, outcome: &Outcome) -> Vec<Mismatch> {
         Mode::Reject { stderr } => (1, None, Some(stderr)),
     };
 
+    // Diagnostics name a file the way the system spells paths, so on
+    // Windows a module's `libs\geo\shapes.la`; the expected text uses `/`.
+    let stderr = &locations_with_slashes(stderr, cfg!(windows))[..];
     let mut mismatches = Vec::new();
     if *code != Some(want_exit) {
         let actual = code.map_or("terminated by signal".to_string(), |c| c.to_string());
@@ -89,6 +108,16 @@ mod tests {
 
     use super::*;
     use crate::support::fixture::exited;
+
+    #[test]
+    fn on_windows_only_location_lines_get_slashes() {
+        let text = b"error[E0318]: x\n  --> libs\\geo\\a.la:2:3\nsay \\n\n";
+        assert_eq!(
+            locations_with_slashes(text, true),
+            b"error[E0318]: x\n  --> libs/geo/a.la:2:3\nsay \\n\n"
+        );
+        assert_eq!(locations_with_slashes(text, false), text);
+    }
 
     fn case(name: &str, mode: Mode) -> Case {
         Case {
