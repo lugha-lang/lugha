@@ -55,7 +55,8 @@ impl<'ctx> Lowerer<'ctx> {
             | ExprKind::IfLet(_)
             | ExprKind::Block(_)
             | ExprKind::Loop { .. }
-            | ExprKind::Match(..) => false,
+            | ExprKind::Match(..)
+            | ExprKind::Select(_) => false,
             // `debug(x)` gives `x` back.
             ExprKind::Call(callee, _)
                 if matches!(&callee.kind, ExprKind::Name(n) if n == "debug")

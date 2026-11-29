@@ -97,6 +97,12 @@ impl<'ctx> Lowerer<'ctx> {
         let rty = self.ty(expr);
         let result = (!matches!(rty, Type::Unit | Type::Never))
             .then(|| self.entry_alloca(&rty, "select.value"));
+        // The result slot owns the arm's value, so each arm's own
+        // temporaries, the received value among them, end with the arm.
+        let counted = self.counted(&rty);
+        if let (Some(result), true) = (result, counted) {
+            self.rc_result_slot(result, &rty);
+        }
         let end = self.append("select.end");
         let impossible = self.append("select.impossible");
         let blocks: Vec<BasicBlock<'ctx>> =
@@ -114,6 +120,7 @@ impl<'ctx> Lowerer<'ctx> {
         let mut diverges = true;
         for ((arm, block), (answer, slot)) in arms.iter().zip(&blocks).zip(answers) {
             self.builder.position_at_end(*block);
+            self.rc_statement_start();
             self.scopes.push();
             if let (SelectKind::Recv { binding, call }, Some(data)) = (&arm.kind, slot)
                 && binding.name != "_"
@@ -125,8 +132,7 @@ impl<'ctx> Lowerer<'ctx> {
                 let ok = self.case_ok(table, *answer);
                 let value = self.received(ok, *data, element);
                 let ptr = self.entry_alloca(&option, &binding.name);
-                // The received value is the
-                // statement's, released with it.
+                // The received value is the arm's, released with it.
                 self.rc_statement_slot(ptr, &option);
                 self.builder.build_store(ptr, value).expect(POSITIONED);
                 let local = Local {
@@ -136,15 +142,24 @@ impl<'ctx> Lowerer<'ctx> {
                 };
                 self.scopes.declare(&binding.name, local);
             }
+            self.rc_forget_last();
             let value = self.expr(&arm.body)?;
             self.scopes.pop();
             if let (Some(result), Value::Val(v)) = (result, value) {
-                self.builder.build_store(result, v).expect(POSITIONED);
+                if counted {
+                    self.rc_branch_value(&arm.body, v, (result, &rty));
+                } else {
+                    self.builder.build_store(result, v).expect(POSITIONED);
+                }
             }
+            self.rc_statement_end();
             diverges &= matches!(value, Value::Never);
             self.finish_branch(value, end);
         }
         self.builder.position_at_end(end);
+        if let (Some(result), true) = (result, counted) {
+            self.rc_result_ready(expr.id, result);
+        }
         Ok(match result {
             _ if diverges => Value::Never,
             Some(result) => Value::Val(

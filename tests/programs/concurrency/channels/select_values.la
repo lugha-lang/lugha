@@ -1,0 +1,59 @@
+// A `select` used as a value hands over what its arm gives, owned: a
+// received value, or one the arm builds, from any kind of arm.
+enum Note { Text(string), Empty }
+
+fun first(rx: Receiver<string>): Option<string> {
+    select {
+        m = rx.recv() => m,
+        default => None,
+    }
+}
+
+fun main(console: Console) {
+    let (tx, rx) = Chan<string>.unbounded();
+    let n = 7;
+    let _ = tx.try_send("got {n}");
+    let got: Option<string> = select {
+        m = rx.recv() => m,
+        default => None,
+    };
+    console.println(got.debug());
+
+    let _ = tx.try_send("plain {n}");
+    let s: string = select {
+        m = rx.recv() => m.unwrap(),
+        default => "none",
+    };
+    console.println(s);
+
+    let _ = tx.try_send("noted {n}");
+    let note: Note = select {
+        m = rx.recv() => Note.Text("{m.unwrap()}!"),
+        default => Note.Empty,
+    };
+    console.println(note.debug());
+
+    let _ = tx.try_send("ignored {n}");
+    let built: i64[] = select {
+        m = rx.recv() => [n, n],
+        default => [],
+    };
+    console.println(built.debug());
+
+    let from_default: string = select {
+        m = rx.recv() => "unexpected",
+        default => "x{n}",
+    };
+    console.println(from_default);
+
+    let (_tx2, rx2) = Chan<string>.unbounded();
+    let from_after: string = select {
+        m = rx2.recv() => "unexpected",
+        after(1) => "late {n}",
+    };
+    console.println(from_after);
+
+    let _ = tx.try_send("returned {n}");
+    console.println(first(rx).debug());
+    console.println(first(rx).debug());
+}
