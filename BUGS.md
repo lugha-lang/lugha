@@ -125,3 +125,39 @@ Not confirmed. The number is formatted by the C library zig links for `aarch64-w
 ### Tests a fix needs
 
 - `tests/json.rs`'s round trip on ARM64 Windows without the swap.
+
+---
+
+## A `select` used as a value gives out a freed value
+
+**Status:** open, found 2026-11-29 by lugha-gtk's port to v18 (its PRP-002), on lughac 0.18.24.
+
+### What happens
+
+```
+fun main(console: Console) {
+    let (tx, rx) = Chan<string>.unbounded();
+    let n = 7;
+    let _ = tx.try_send("got {n}");
+    let got: Option<string> = select {
+        m = rx.recv() => m,
+        default => None,
+    };
+    console.println(got.debug());      // Some("\"\\\"), then:
+}                                      // panic: use of freed memory (reference counting)
+```
+
+Any counted value a `select` yields as an expression is already freed: the received value, a string or array built in the arm (`"x{n}"`, `[n, n]`, `"{m.unwrap()}"`) whether or not it uses the received value, from a `recv`, `default` or `after` arm alike, and from a function whose body is the `select`. It prints garbage and then panics, or panics at once. Numbers come through (`Chan<i64>`, `Some(7)`), and so does a value used inside the arm or assigned to an outer `let mut` from it (`m = rx.recv() => { got = m; }`). No C is involved.
+
+### Why
+
+`select_arms` (`src/codegen/select.rs`) stores each arm's value into its `select.value` slot with a plain `build_store`. The arm's fresh value is a statement temporary (and the received value is put in a statement slot, `rc_statement_slot`), so it is let go of when the arm ends, and the slot holds a pointer to freed memory. `match` (`matching.rs`) and `if` (`control.rs`) do this through the counting helpers instead: a result slot (`rc_result_slot`), each branch's value moved or retained into it (`rc_branch_value`), statement bounds per arm (`rc_statement_start`/`rc_statement_end`), and `rc_result_ready` after the merge.
+
+### Ways to fix it
+
+1. **Do what `match` does** (likely the whole fix): for a counted result type, make `select.value` a result slot, wrap each arm in `rc_statement_start`/`rc_statement_end`, store with `rc_branch_value(&arm.body, v, (result, &rty))`, and call `rc_result_ready(expr.id, result)` at `select.end`. Check the received binding's statement slot still lets go of an `Option` the arm doesn't return, and that `rc_unsent`'s handling of unsent `send` values is unchanged.
+
+### Tests a fix needs
+
+- `tests/programs/concurrency/`: a `select` yielding a received `string`, an `Option<string>`, an enum carrying a string, a string and an array built in a `recv`, a `default` and an `after` arm, and one returned from a function; each printed correctly, and `LUGHA_RC_REPORT=1` showing nothing live at exit (the received value not returned is still freed).
+- The same on four workers (`tests/workers.rs`'s sweep covers the program suite).
