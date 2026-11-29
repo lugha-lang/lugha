@@ -1,0 +1,12 @@
+// Inside a generic function a `direct` callback's captures must still
+// cross: a `Ref` would be shared with C's thread.
+extern fun keep(cb: direct fun(i64, data), user: data, free: release);
+
+fun later<M: Sendable>(msg: M) {
+    let total = Ref.new(0);
+    keep(fun(n: i64) { total.set(n); });
+}
+
+fun main() {
+    later(1);
+}

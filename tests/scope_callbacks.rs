@@ -315,3 +315,38 @@ fn a_callback_without_data_runs_after_its_scope_too() {
     )
     .runs(0, "2\n42\n");
 }
+
+#[test]
+fn a_generic_function_passes_a_closure_whose_captures_cross() {
+    // `M: Sendable` crosses, so a closure capturing an `M` or a
+    // `Sender<M>` may run on C's thread or as a task.
+    Case::new(
+        &format!(
+            "{EXTERNS}\
+             fun later<M: Sendable>(k: i64, msg: M, tx: Sender<M>, sums: Sender<i64>) {{\n\
+                 on_event_direct(fun(n: i64) {{ sums.send(k + n); tx.send(msg); }});\n\
+             }}\n\
+             fun spawned<M: Sendable>(msg: M, tx: Sender<M>) {{\n\
+                 on_event(fun(n: i64) {{ tx.send(msg); }});\n\
+             }}\n\
+             fun main(console: Console) {{\n\
+                 let (tx, rx) = Chan<string>.unbounded();\n\
+                 let (sums, totals) = Chan<i64>.unbounded();\n\
+                 later(10, \"hi\", tx, sums);\n\
+                 fire(1);\n\
+                 fire(2);\n\
+                 forget();\n\
+                 console.println(\"{{totals.try_recv().debug()}} {{totals.try_recv().debug()}} {{rx.try_recv().debug()}}\");\n\
+                 let (tx2, rx2) = Chan<string>.unbounded();\n\
+                 let _ = scope s {{\n\
+                     spawned(\"later\", tx2);\n\
+                     fire(3);\n\
+                 }};\n\
+                 forget();\n\
+                 console.println(rx2.try_recv().debug());\n\
+             }}\n"
+        ),
+        "",
+    )
+    .runs(0, "Ready(11) Ready(12) Ready(\"hi\")\nReady(\"later\")\n");
+}

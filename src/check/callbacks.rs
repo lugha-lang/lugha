@@ -312,21 +312,22 @@ impl Checker {
                 false => "a `direct` callback, which may run on a thread C made,",
             };
             // A named function always crosses; a closure when each of its
-            // captures does; any other function value never.
-            match self.fun_origins.get(&arg.id).cloned() {
-                Some(super::FunOrigin::Named(_)) => {}
-                Some(super::FunOrigin::Closure(_, _, captured)) => {
-                    for (name, t) in captured {
-                        let head = format!("{how} can't capture `{name}`");
-                        if self.must_send(&t, &head, arg.span) {
-                            break;
-                        }
-                    }
-                }
+            // captures does (in generic code it has no origin, but its
+            // captures are still known); any other function value never.
+            let captured = match self.fun_origins.get(&arg.id).cloned() {
+                Some(super::FunOrigin::Named(_)) => continue,
+                Some(super::FunOrigin::Closure(_, _, captured)) => captured,
+                None if matches!(arg.kind, ExprKind::Closure(_)) => self.closure_captures(arg),
                 None => {
                     let head =
                         format!("{how} can't be a function value whose captures are unknown");
                     self.must_send(&ty, &head, arg.span);
+                    continue;
+                }
+            };
+            for (name, t) in captured {
+                if self.must_send(&t, &format!("{how} can't capture `{name}`"), arg.span) {
+                    break;
                 }
             }
         }

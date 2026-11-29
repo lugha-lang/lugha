@@ -145,14 +145,20 @@ impl Checker {
                 .collect::<std::collections::HashSet<_>>()
                 .len();
             let label = format!("closure {} in {}", earlier + 1, self.owner);
-            let names = self.captures.get(&expr.id).cloned().unwrap_or_default();
-            let captured = names
-                .into_iter()
-                .filter_map(|n| self.local(&n).map(|l| (n, l.ty)))
-                .collect();
+            let captured = self.closure_captures(expr);
             self.fun_origins
                 .insert(expr.id, FunOrigin::Closure(expr.id.0, label, captured));
         }
+    }
+
+    /// The locals closure `expr` captures, each with its type: read while
+    /// the scope it was written in is still open.
+    pub(super) fn closure_captures(&self, expr: &Expr) -> Vec<(String, Type)> {
+        let names = self.captures.get(&expr.id).cloned().unwrap_or_default();
+        names
+            .into_iter()
+            .filter_map(|n| self.local(&n).map(|l| (n, l.ty)))
+            .collect()
     }
 
     /// Function `key` used as a value, typed `ty`: which function, unless

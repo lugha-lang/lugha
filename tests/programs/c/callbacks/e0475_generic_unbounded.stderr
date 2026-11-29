@@ -1,0 +1,9 @@
+error[E0475]: a `spawned` callback, run as a task, can't capture `value`: it is the type parameter `T`, not bounded `Sendable`
+  --> tests/programs/c/callbacks/e0475_generic_unbounded.la:6:8
+  |
+6 |     on(fun(n: i64) { let kept = value; });
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: capture only sendable values: send to a channel, or keep shared state in an actor
+
+For more about E0475, run `lughac explain E0475`.

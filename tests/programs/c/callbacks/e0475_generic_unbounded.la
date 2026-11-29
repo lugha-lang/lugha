@@ -1,0 +1,11 @@
+// A capture typed by a type parameter crosses only when the parameter
+// is bounded by `Sendable`.
+extern fun on(cb: spawned fun(i64, data), user: data, free: release);
+
+fun later<T>(value: T) {
+    on(fun(n: i64) { let kept = value; });
+}
+
+fun main() {
+    later(1);
+}
