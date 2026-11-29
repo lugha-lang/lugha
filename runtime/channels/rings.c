@@ -67,8 +67,14 @@ static void ring_visit(LughaChan *c, int64_t op) {
         }
     }
     if (op == RC_RELEASE) {
+        // Emptied, not just freed: a collected cycle may visit the receiving
+        // end after the channel, and its `chan_unread` must find nothing.
         free(r);
         free(c->buf);
+        c->ring = NULL;
+        c->buf = NULL;
+        c->len = 0;
+        c->head = 0;
     }
 }
 

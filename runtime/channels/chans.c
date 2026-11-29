@@ -108,7 +108,12 @@ static void rc_chan_visit(void *object, int64_t op) {
         }
     }
     if (op == RC_RELEASE) {
+        // Emptied, not just freed: a collected cycle may visit the receiving
+        // end after the channel, and its `chan_unread` must find nothing.
         free(c->buf);
+        c->buf = NULL;
+        c->len = 0;
+        c->head = 0;
     }
 }
 

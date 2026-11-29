@@ -1,0 +1,55 @@
+// A cycle holding a channel that was sent on and its receiving end is
+// freed once by the cycle collector, whichever it visits first.
+struct Hooks {
+    reactions: Ref<Map<i64, fun()>>,
+    events: Sender<i64>,
+    queue: Receiver<i64>,
+}
+
+struct Flipped {
+    reactions: Ref<Map<i64, fun()>>,
+    queue: Receiver<string>,
+    events: Sender<string>,
+}
+
+fun hooks(bounded: bool) {
+    let (events, queue) = if bounded { Chan<i64>.new(4) } else { Chan<i64>.unbounded() };
+    let h = Hooks { reactions: Ref.new(Map<i64, fun()> {}), events: events, queue: queue };
+    h.reactions.update(fun(rs) {
+        let mut more = rs;
+        more[0] = fun() {
+            let _ = h.reactions.get().len;
+        };
+        more
+    });
+    let _ = h.events.try_send(1);
+    let _ = h.events.try_send(2);
+    let _ = h.queue.try_recv();
+}
+
+fun flipped() {
+    let (events, queue) = Chan<string>.unbounded();
+    let f = Flipped { reactions: Ref.new(Map<i64, fun()> {}), queue: queue, events: events };
+    f.reactions.update(fun(rs) {
+        let mut more = rs;
+        more[0] = fun() {
+            let _ = f.reactions.get().len;
+        };
+        more
+    });
+    let n = 3;
+    let _ = f.events.try_send("kept {n}");
+}
+
+fun main(console: Console) {
+    for i in 0..3000 {
+        hooks(i % 2 == 0);
+        flipped();
+    }
+    // Enough work for the task to reach its next scheduling point.
+    let mut sum = 0;
+    for i in 0..100_000 {
+        sum += i % 7;
+    }
+    console.println("{sum}");
+}
