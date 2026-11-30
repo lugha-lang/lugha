@@ -1,0 +1,52 @@
+// A value an earlier argument holds isn't handed over by a later one. In
+// `keeps(origin, person(apps, origin).generation)`, `origin` is read as the
+// first argument, then handed on inside the second; `person` and `keeps`
+// both keep it. The first argument still holds it until `keeps` is called,
+// so the second must copy it, not hand it over.
+
+enum Held {
+    Bytes(u8[]),
+    Many(Held[]),
+}
+
+fun keeps(origin: u8[], own: i64): i64 = match Held.Bytes(origin) {
+    .Bytes(b) => own + b.len,
+    _ => own,
+};
+
+struct Person {
+    origin: u8[],
+    generation: i64,
+}
+
+fun person(apps: Person[], origin: u8[]): Person {
+    for x of apps {
+        if x.origin == origin {
+            return x;
+        }
+    }
+    Person { origin: origin, generation: 0 }
+}
+
+fun both(apps: Person[], origin: u8[]): i64 = keeps(origin, person(apps, origin).generation);
+
+/** The same, the first argument held by a `let` local the second hands on. */
+fun local(apps: Person[]): i64 {
+    let origin: u8[] = [1; 32];
+    keeps(origin, person(apps, origin).generation)
+}
+
+/** And as two operands: the left read, the right handing it on. */
+fun joined(origin: u8[]): u8[] = origin + kept(origin);
+
+fun kept(origin: u8[]): u8[] = match Held.Bytes(origin) {
+    .Bytes(b) => b,
+    _ => [],
+};
+
+fun main(console: Console) {
+    let apps = [Person { origin: [1; 32], generation: 2 }];
+    console.println(both(apps, [1; 32]));
+    console.println(local(apps));
+    console.println(joined([7; 3]).len);
+}

@@ -29,6 +29,10 @@ pub(super) struct Walk<'a> {
     /// Where each enclosing block ends, innermost last: a deferred
     /// statement runs there.
     pub(super) block_ends: Vec<usize>,
+    /// Locals an earlier argument or operand still holds, read but not yet
+    /// passed: nothing reading them before their call or operator runs is
+    /// their last use.
+    pub(super) held: Vec<Span>,
     pub(super) out: Liveness,
 }
 
@@ -213,6 +217,19 @@ impl Walk<'_> {
 
     /// An argument (or receiver, `slot` 0 of a method) of `call`: handed
     /// over on its root's last use.
+    /// Notes that `value`, once read, holds its root local until the
+    /// enclosing call or operator runs, unless reading it handed it over.
+    fn hold(&mut self, value: &Expr) {
+        if self.out.hands.contains(&value.id) || self.out.param_hands.contains(&value.id) {
+            return;
+        }
+        if let Some(root) = super::root(value)
+            && let Some(mention) = self.mentions.get(&root.id)
+        {
+            self.held.push(mention.decl);
+        }
+    }
+
     fn argument(&mut self, call: &Expr, slot: usize, value: &Expr) {
         match self.dead_after(value) {
             Dead::Local => {
@@ -254,8 +271,11 @@ impl Walk<'_> {
             }
             ExprKind::Unary(_, e) | ExprKind::Cast(e, _) | ExprKind::Field(e, _) => self.expr(e),
             ExprKind::Binary(_, _, a, b) | ExprKind::Index(a, _, b) | ExprKind::Repeat(a, b) => {
+                let mark = self.held.len();
                 self.expr(a);
+                self.hold(a);
                 self.expr(b);
+                self.held.truncate(mark);
             }
             ExprKind::Call(callee, args) => {
                 // `xs.push(v)` stores `v`; for a user `push` the mark is unused.
@@ -265,8 +285,13 @@ impl Walk<'_> {
                     ExprKind::Field(base, _) if !push => Some(base),
                     _ => None,
                 };
+                // Each argument read holds its local until the call is made.
+                let mark = self.held.len();
                 match receiver {
-                    Some(base) => self.argument(expr, 0, base),
+                    Some(base) => {
+                        self.argument(expr, 0, base);
+                        self.hold(base);
+                    }
                     None => self.expr(callee),
                 }
                 // A method's arguments come after its receiver; `m.f(…)` and
@@ -281,7 +306,9 @@ impl Walk<'_> {
                     } else {
                         self.argument(expr, first + i, a)
                     }
+                    self.hold(a);
                 }
+                self.held.truncate(mark);
             }
             ExprKind::If { cond, then, else_ } => {
                 self.expr(cond);

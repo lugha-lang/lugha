@@ -164,13 +164,36 @@ fn an_overwritten_local_is_handed_over() {
     let src = format!(
         "{BAG}fun main(console: Console) {{ let mut bag = Bag {{ items: [] }}; bag = insert(bag, total(bag)); let b2 = insert(bag, 1); console.println(total(bag)); }}"
     );
-    // Only the last mention inside the value, and the very last.
-    assert_eq!(handed(&src), ["bag", "bag"]);
+    // Only the very last: inside the value, `insert`'s first argument
+    // holds `bag` until `insert` runs, so `total(bag)` doesn't take it.
+    assert_eq!(handed(&src), ["bag"]);
     let at: Vec<usize> = handed(&src)
         .iter()
         .map(|m| m.as_ptr() as usize - src.as_ptr() as usize)
         .collect();
-    assert_eq!(at[0], src.find("total(bag)").unwrap() + 6);
+    assert_eq!(at[0], src.rfind("total(bag)").unwrap() + 6);
+}
+
+#[test]
+fn a_local_an_earlier_argument_holds_is_not_handed_over_by_a_later_one() {
+    let src = format!(
+        "{BAG}fun pair(a: Bag, n: i64): i64 = total(insert(a, n));\n\
+         fun main(console: Console) {{ let bag = Bag {{ items: [] }}; console.println(pair(bag, total(insert(bag, 1)))); }}"
+    );
+    // The first `bag` is held until `pair` runs, so the second isn't its
+    // last use: neither is handed over.
+    assert_eq!(handed(&src), Vec::<&str>::new());
+    // A left operand holds it the same way: `xs` is read, then `grow`
+    // (which keeps its argument) runs, then `+` reads `xs`.
+    let grow = "fun grow(a: i64[]): i64[] { let mut b = a; b.push(1); b }\n";
+    let src = format!(
+        "{grow}fun main(console: Console) {{ let xs: i64[] = []; let ys = grow(xs); console.println(ys.len); }}"
+    );
+    assert_eq!(handed(&src), ["xs", "ys.len"]);
+    let src = format!(
+        "{grow}fun main(console: Console) {{ let xs: i64[] = []; let ys = xs + grow(xs); console.println(ys.len); }}"
+    );
+    assert_eq!(handed(&src), ["ys.len"]);
 }
 
 #[test]

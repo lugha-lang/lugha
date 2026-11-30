@@ -12,6 +12,10 @@
 //! mention of `b` after it in that value: the assignment overwrites `b`
 //! before anything reads it again, loops or not.
 //!
+//! Never while an earlier argument or operand holds `b`: in `f(b, g(b))`,
+//! the first `b` is read before `g` runs but used only when `f` does, so the
+//! second `b` isn't its last use.
+//!
 //! Handing over arguments: a call argument on its
 //! last use is *handed over*; a function *keeps* a parameter when it stores
 //! it (or hands it to a keeping parameter) on its last use. Codegen compiles
@@ -129,6 +133,7 @@ pub(super) fn analyse(
         overwrites: Vec::new(),
         frame: None,
         block_ends: Vec::new(),
+        held: Vec::new(),
         out: Liveness::default(),
     };
     let mut frames: Vec<(String, Frame)> = Vec::new();
@@ -227,6 +232,11 @@ impl Walk<'_> {
         let Some(mention) = self.mentions.get(&root.id) else {
             return Dead::No;
         };
+        // An earlier argument or operand still holds it: the call or
+        // operator it waits for reads it after this.
+        if self.held.contains(&mention.decl) {
+            return Dead::No;
+        }
         let later = |end: usize| {
             self.positions
                 .get(&mention.decl)
@@ -273,7 +283,7 @@ impl Walk<'_> {
 }
 
 /// The `Name` at the root of a place chain (`p`, `w.data`, `g[i][j]`).
-fn root(expr: &Expr) -> Option<&Expr> {
+pub(super) fn root(expr: &Expr) -> Option<&Expr> {
     match &expr.kind {
         ExprKind::Name(_) => Some(expr),
         ExprKind::Field(base, _) | ExprKind::Index(base, _, _) => root(base),
