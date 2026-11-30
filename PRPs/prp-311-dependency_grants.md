@@ -1,6 +1,6 @@
 ## FEATURE: A dependency's `allow` is ignored, not refused, so a library over a C package can be both tested and used (milestone 295)
 
-**Status:** draft, 2026-11-30, for review (touches the `ffi` permission: needs the user's security review). Asked for by Rapidkoi's port to v18.
+**Status:** approved 2026-11-30 (with the security review); built. Asked for by Rapidkoi's port to v18.
 
 ## OBJECTIVE
 A library that depends on a C package grants it in its own `lugha.toml`, so its own tests build:
@@ -47,13 +47,13 @@ The trust decision is unchanged: only the program's manifest adds to `grants`, a
 3. **Milestone 295**: 294 is taken by PRP-310's draft (local callbacks).
 
 ## TESTS
-- [ ] `tests/ffi_permission.rs`: `only_the_program_grants` becomes `a_dependencys_grant_is_ignored`: sqlite's manifest grants zlib; a program granting sqlite builds and runs (the closure covers zlib).
-- [ ] Same file: a program that doesn't grant sqlite, whose sqlite grants zlib, is E0333 at sqlite (or zlib) with the help naming the program's `sqlite` entry; no E0321.
-- [ ] Same file: the lock's `[ffi]` table lists zlib `through = "sqlite"`, the program's grant, never sqlite's.
-- [ ] Same file: `allow = ["net"]` in a dependency's manifest is still E0321.
-- [ ] Unit test in `packages.rs` (or ffi.rs's existing setup) if the loader's grants list is reachable there: a dependency's `allow` adds nothing to `grants`.
+- [x] `tests/ffi_permission.rs`: `only_the_program_grants` becomes `a_dependencys_grant_is_ignored`: sqlite's manifest grants zlib; a program granting sqlite builds and runs (the closure covers zlib).
+- [x] Same file: a program that doesn't grant sqlite, whose sqlite grants zlib, is E0333 at sqlite (or zlib) with the help naming the program's `sqlite` entry; no E0321.
+- [x] ~~The lock's `[ffi]` table~~: dropped. Path packages write no lock, and the table is built from the same `grants` list the E0333 test above shows a dependency's line never reaches.
+- [x] Same file: `allow = ["net"]` in a dependency's manifest is still E0321.
+- [x] ~~A unit test of `grants`~~: dropped for the same reason; the loader's list isn't reachable without loading packages, which the end-to-end tests do.
 
 ## ACCEPTANCE
-- [ ] A program depending by path on a copy of kivuli 0.69.0 (manifest unchanged) and granting `kivuli` passes `lughac check`.
-- [ ] `cargo test --lib` and `cargo test --test ffi_permission` pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean.
-- [ ] Spec, CHANGELOG and `docs/errors/E0321.md` updated where they change.
+- [x] A program depending by path on a copy of kivuli 0.69.0 (manifest unchanged) and granting `kivuli` passes `lughac check`.
+- [x] `cargo test --lib` and `cargo test --test ffi_permission` pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean.
+- [x] Spec, CHANGELOG and `docs/errors/E0321.md` updated where they change.

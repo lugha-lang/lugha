@@ -163,27 +163,54 @@ fn extern_types_and_link_tables_need_it_and_the_program_never_does() {
     );
 }
 
-#[test]
-fn only_the_program_grants() {
-    let t = Temp::new();
-    t.package("sqlite", SQLITE, &[], "");
+/// `chain`, with `sqlite`'s own manifest granting `zlib` `allow`, as a
+/// library does so its own tests build.
+fn chain_granting_inside(t: &Temp, grant: &str, allow: &str) {
+    chain(t, grant);
     t.write(
         "sqlite/lugha.toml",
-        "[package]\nname = \"sqlite\"\nversion = \"1.0.0\"\nsource = \"src\"\n\n[packages]\nzlib = { path = \"../zlib\", allow = [\"ffi\"] }\n",
-    );
-    t.package("zlib", ZLIB, &[], "");
-    t.app(
-        "sqlite = { path = \"../sqlite\", allow = [\"ffi\"] }\n",
-        "import sqlite;",
-        "sqlite.size()",
-    );
-    let stderr = text(&t.lughac(&["check"]).stderr);
-    assert!(
-        stderr.contains(
-            "error[E0321]: bad `lugha.toml` line: only the program's lugha.toml grants permissions"
+        &format!(
+            "[package]\nname = \"sqlite\"\nversion = \"1.0.0\"\nsource = \"src\"\n\n[packages]\nzlib = {{ path = \"../zlib\", allow = [{allow}] }}\n"
         ),
+    );
+}
+
+#[test]
+fn a_dependencys_grant_is_ignored_and_the_programs_covers_it() {
+    let t = Temp::new();
+    chain_granting_inside(&t, ", allow = [\"ffi\"]", "\"ffi\"");
+    let out = t.lughac(&["run"]);
+    assert_eq!(
+        (out.status.code(), text(&out.stdout)),
+        (Some(0), "7\n".to_string()),
+        "{}",
+        text(&out.stderr)
+    );
+}
+
+#[test]
+fn a_dependencys_grant_grants_nothing() {
+    let t = Temp::new();
+    chain_granting_inside(&t, "", "\"ffi\"");
+    let out = t.lughac(&["check"]);
+    let stderr = text(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    // zlib is still denied: sqlite's grant of it counts for nothing.
+    assert!(
+        stderr.contains("package `zlib` declares C code (`extern fun labs`)")
+            && stderr
+                .contains("to `sqlite`'s entry in lugha.toml (`zlib` is one of its dependencies)")
+            && !stderr.contains("E0321"),
         "{stderr}"
     );
+}
+
+#[test]
+fn any_other_permission_in_a_dependency_is_still_e0321() {
+    let t = Temp::new();
+    chain_granting_inside(&t, ", allow = [\"ffi\"]", "\"net\"");
+    let stderr = text(&t.lughac(&["check"]).stderr);
+    assert!(stderr.contains("error[E0321]"), "{stderr}");
 }
 
 /// A package reading C's memory through a `CPtr` it is handed, and the

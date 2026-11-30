@@ -167,20 +167,11 @@ impl Packages {
         }
         // The program's own manifest is the one at the top of the build,
         // read as the root and again as its own package: only it grants.
+        // A dependency's grant is ignored, not refused: a library over a C
+        // package needs it to build its own tests, and it adds nothing here.
         let granting = normalized(&folder) == normalized(&self.manifest_folder);
         for entry in manifest.entries {
-            if entry.ffi && !granting {
-                let d = Diagnostic::error(
-                    "E0321",
-                    format!("bad `{MANIFEST}` line: only the program's lugha.toml grants permissions"),
-                    entry.span,
-                )
-                .with_help(format!(
-                    "remove `allow`: the program using this package grants `{}` `ffi` in its own lugha.toml",
-                    entry.name
-                ));
-                loaded.diagnostics.push(d);
-            } else if entry.ffi && !self.grants.contains(&entry.name) {
+            if entry.ffi && granting && !self.grants.contains(&entry.name) {
                 self.grants.push(entry.name.clone());
             }
             let target = match &entry.git {
