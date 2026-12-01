@@ -43,7 +43,11 @@ BUGS.md holds the bugs understood but not fixed, with the fixes weighed. The one
 
 ## Portability — one platform at a time
 
-Done: portable x86-64 binaries (`--cpu`), `$LUGHA_CC`, Linux on ARM64 with AAPCS64 struct passing (milestones 130–134); foreign targets through `zig cc` and Linux musl (milestone 247, Draft Part 9 step 1); `run`/`test --target` under qemu, ARM and musl in CI (milestone 248, step 2). The rest is v18's Draft, Part 9.
+Done: portable x86-64 binaries (`--cpu`), `$LUGHA_CC`, Linux on ARM64 with AAPCS64 struct passing (milestones 130–134); foreign targets through `zig cc` and Linux musl (milestone 247, Draft Part 9 step 1); `run`/`test --target` under qemu, ARM and musl in CI (milestone 248, step 2); 32-bit ARM Linux and 4-byte pointers (milestone 296, step 6b). The rest is v18's Draft, Part 9.
+
+- [ ] **C's `size_t` and `long` in bindings** (decision 233, open): they are 4 bytes on 32-bit ARM and wasm32, 8 elsewhere; Lugha's extern types have fixed sizes.
+- [ ] **More tasks on 32-bit:** fixed 1 MiB stacks allow about 2 500 at once; growable stacks would lift it.
+- [ ] **ARM32 on real hardware:** CI runs it under qemu, where lockdown doesn't apply; check seccomp and Landlock on a Raspberry Pi.
 
 - [ ] **`[build]` in `lugha.toml`** (`cpu`, target): not in the Draft's Part 9 yet.
 - Step 3 (C1) is done: the OS layer and the runtime's folders (milestone 249), sockets at the operation level (milestone 250).

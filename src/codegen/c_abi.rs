@@ -46,17 +46,16 @@ pub(super) enum Passing {
 pub(super) fn scalars(
     ty: &Type,
     base: u64,
-    structs: &Structs,
-    enums: &Enums,
+    (structs, enums, ptr): (&Structs, &Enums, u64),
     out: &mut Vec<(u64, Type)>,
 ) {
     match ty {
         Type::Struct(..) => {
             let mut offset = 0u64;
             for (_, field) in &structs[&ty.to_string()] {
-                let (size, align) = layout(field, structs, enums);
+                let (size, align) = layout(field, structs, enums, ptr);
                 offset = offset.next_multiple_of(align);
-                scalars(field, base + offset, structs, enums, out);
+                scalars(field, base + offset, (structs, enums, ptr), out);
                 offset += size;
             }
         }
@@ -66,12 +65,13 @@ pub(super) fn scalars(
 
 /// How the extern struct `ty` is passed, ignoring how many registers are left.
 pub(super) fn classify(ty: &Type, structs: &Structs, enums: &Enums) -> Passing {
-    let (size, _) = layout(ty, structs, enums);
+    // System V's x86-64 rules: 8-byte pointers.
+    let (size, _) = layout(ty, structs, enums, 8);
     if size > 16 || size == 0 {
         return Passing::Memory;
     }
     let mut all = Vec::new();
-    scalars(ty, 0, structs, enums, &mut all);
+    scalars(ty, 0, (structs, enums, 8), &mut all);
     let pieces = (0..size.div_ceil(8))
         .map(|i| {
             let start = i * 8;
@@ -82,7 +82,7 @@ pub(super) fn classify(ty: &Type, structs: &Structs, enums: &Enums) -> Passing {
             // Only the bytes that hold data, as clang: `{ptr, i32}`'s tail is `i32`.
             let end = here
                 .iter()
-                .map(|(offset, t)| offset + layout(t, structs, enums).0)
+                .map(|(offset, t)| offset + layout(t, structs, enums, 8).0)
                 .max()
                 .unwrap_or(start);
             let types: Vec<&Type> = here.iter().map(|(_, t)| t).collect();

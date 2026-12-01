@@ -7,10 +7,11 @@
 /// layer, its CPU code, and what confines folders and locks the process
 /// down with Linux's own calls. Every part outside `os/` is shared, and
 /// calls the OS only through `os/layer.c`'s functions.
-pub const LINUX_ONLY: [&str; 5] = [
+pub const LINUX_ONLY: [&str; 6] = [
     "os/linux/os.c",
     "os/linux/x86_64.c",
     "os/linux/aarch64.c",
+    "os/linux/arm.c",
     "os/linux/dir_resolve.c",
     "os/linux/lockdown.c",
 ];
@@ -132,7 +133,7 @@ pub const POSIX_ONLY: [&str; 7] = [
 
 /// The runtime's source files, in the order they are joined: the core first,
 /// since it holds every `#include`, then the fragments that rely on it.
-pub const RUNTIME_PARTS: [(&str, &str); 78] = [
+pub const RUNTIME_PARTS: [(&str, &str); 79] = [
     (
         "core/lugha_rt.c",
         include_str!("../../runtime/core/lugha_rt.c"),
@@ -252,6 +253,10 @@ pub const RUNTIME_PARTS: [(&str, &str); 78] = [
     (
         "os/linux/aarch64.c",
         include_str!("../../runtime/os/linux/aarch64.c"),
+    ),
+    (
+        "os/linux/arm.c",
+        include_str!("../../runtime/os/linux/arm.c"),
     ),
     (
         "os/darwin/aarch64.c",
@@ -411,6 +416,7 @@ pub const RUNTIME_SOURCE: &str = concat!(
     include_str!("../../runtime/tasks/tasks.c"),
     include_str!("../../runtime/os/linux/x86_64.c"),
     include_str!("../../runtime/os/linux/aarch64.c"),
+    include_str!("../../runtime/os/linux/arm.c"),
     include_str!("../../runtime/tasks/runq.c"),
     include_str!("../../runtime/tasks/timers.c"),
     include_str!("../../runtime/tasks/waiting.c"),

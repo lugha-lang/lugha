@@ -24,8 +24,9 @@ runs:
       # llvm-21-dev: inkwell's LLVM (DECISION-005, linked dynamically), and
       # libLLVM for lughac in every job that runs it.
       # build-essential: `cc` compiles the runtime and links test programs.
-      # qemu-user: runs ARM64 builds (tests/arm.rs, tests/musl.rs);
-      # libc6-arm64-cross: the ARM64 glibc qemu loads for glibc builds.
+      # qemu-user: runs ARM builds (tests/arm.rs, tests/arm32.rs,
+      # tests/musl.rs); libc6-arm64-cross and libc6-armhf-cross: the ARM64
+      # and 32-bit ARM glibc qemu loads for glibc builds.
       # libssl-dev and openssl: std.tls and std.crypto. git: git packages
       # and a real checkout. xz-utils: unpacks zig. zstd: nextest's archive
       # and a faster cache. curl and ca-certificates: downloads. unzip:
@@ -35,7 +36,7 @@ runs:
       run: |
         apt-get update
         apt-get install -y --no-install-recommends \
-          llvm-21-dev build-essential libc6-arm64-cross qemu-user xz-utils zstd \
+          llvm-21-dev build-essential libc6-arm64-cross libc6-armhf-cross qemu-user xz-utils zstd \
           curl ca-certificates git libssl-dev openssl unzip \
           default-jdk-headless
 

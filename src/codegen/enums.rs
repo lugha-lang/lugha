@@ -29,16 +29,16 @@ pub(super) fn variants(ty: &Type, enums: &Enums) -> Vec<(String, Vec<Type>)> {
 
 /// `(bytes, alignment)` of the payload area: the largest variant's payloads
 /// laid out as a struct, rounded up to whole units of the largest alignment.
-pub(super) fn payload_area(ty: &Type, structs: &Structs, enums: &Enums) -> (u64, u64) {
+pub(super) fn payload_area(ty: &Type, structs: &Structs, enums: &Enums, ptr: u64) -> (u64, u64) {
     let (mut size, mut align) = (0u64, 1u64);
     for (_, payloads) in variants(ty, enums) {
         let (mut s, mut a) = (0u64, 1u64);
         for p in &payloads {
             // A slot leading back to `ty` is a pointer to a heap copy.
             let (ps, pa) = if indirect_slot(ty, p, structs, enums) {
-                (8, 8)
+                (ptr, ptr)
             } else {
-                layout(p, structs, enums)
+                layout(p, structs, enums, ptr)
             };
             s = s.next_multiple_of(pa) + ps;
             a = a.max(pa);
@@ -50,8 +50,8 @@ pub(super) fn payload_area(ty: &Type, structs: &Structs, enums: &Enums) -> (u64,
 }
 
 /// `(size, alignment)` of an enum value: an `i32` tag, then the payload area.
-pub(super) fn enum_layout(ty: &Type, structs: &Structs, enums: &Enums) -> (u64, u64) {
-    let (bytes, align) = payload_area(ty, structs, enums);
+pub(super) fn enum_layout(ty: &Type, structs: &Structs, enums: &Enums, ptr: u64) -> (u64, u64) {
+    let (bytes, align) = payload_area(ty, structs, enums, ptr);
     let whole = align.max(4);
     (
         (4u64.next_multiple_of(align) + bytes).next_multiple_of(whole),
@@ -95,7 +95,8 @@ impl<'ctx> Lowerer<'ctx> {
             collect(ty, &mut names, &mut all);
         }
         for ty in &all {
-            let (bytes, align) = payload_area(ty, &self.structs, &self.enums);
+            let ptr = self.target.pointer_bytes();
+            let (bytes, align) = payload_area(ty, &self.structs, &self.enums, ptr);
             // Every scalar a payload can hold is aligned to 1, 4 or 8 bytes.
             let unit = match align {
                 1 => self.context.i8_type(),
@@ -214,18 +215,19 @@ mod tests {
         )]
         .into();
         let e = |n: &str| Type::Enum(n.into(), Vec::new());
-        assert_eq!(enum_layout(&e("S"), &structs, &enums), (16, 8));
-        assert_eq!(enum_layout(&e("B"), &structs, &enums), (8, 4));
+        assert_eq!(enum_layout(&e("S"), &structs, &enums, 8), (16, 8));
+        assert_eq!(enum_layout(&e("B"), &structs, &enums, 8), (8, 4));
         assert_eq!(
             crate::codegen::structs::layout(
                 &Type::Struct("P".into(), Vec::new()),
                 &structs,
-                &enums
+                &enums,
+                8
             ),
             (16, 8)
         );
         assert_eq!(
-            enum_layout(&Type::Option(Box::new(Type::I32)), &structs, &enums),
+            enum_layout(&Type::Option(Box::new(Type::I32)), &structs, &enums, 8),
             (8, 4)
         );
     }

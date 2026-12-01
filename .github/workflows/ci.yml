@@ -132,6 +132,22 @@ jobs:
       - name: Name ARM64 Windows' OpenSSL
         run: echo "LUGHA_OPENSSL_AARCH64_PC_WINDOWS_GNU=$PWD/openssl-win-arm64" >> "$GITHUB_ENV"
 
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        # OpenSSL for 32-bit ARM Linux builds (glibc), the same release,
+        # kept the same way.
+        id: openssl-arm32
+        with:
+          path: openssl-arm32
+          key: openssl-arm32-zig-0.17.1-${{ hashFiles('tests/openssl.sh') }}
+
+      - name: Build OpenSSL for 32-bit ARM Linux
+        if: steps.openssl-arm32.outputs.cache-hit != 'true'
+        run: sh tests/openssl.sh armv7-unknown-linux-gnueabihf "$PWD/openssl-arm32"
+
+      - name: Name 32-bit ARM's OpenSSL
+        # For the 32-bit ARM suite below: its TLS, HTTP and crypto cases.
+        run: echo "LUGHA_OPENSSL_ARMV7_UNKNOWN_LINUX_GNUEABIHF=$PWD/openssl-arm32" >> "$GITHUB_ENV"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         # For lughac on Windows: its own TLS and crypto builds link these.
         with:
@@ -256,9 +272,9 @@ jobs:
             done
           done
 
-      - name: Build the program suite for a Mac, Windows and Android
+      - name: Build the program suite for a Mac, Windows, Android and 32-bit ARM
         # Every run case in tests/programs/, a folder each, for
-        # tests/suite.sh on the macos, windows and android jobs.
+        # tests/suite.sh on the macos, windows, android and arm32 jobs.
         run: |
           LUGHA_SUITE="$PWD/macos/suite" LUGHA_SUITE_TARGET=aarch64-apple-darwin \
             cargo test --test platform_suite -- --ignored
@@ -267,6 +283,8 @@ jobs:
           LUGHA_SUITE="$PWD/windows-arm64/suite" LUGHA_SUITE_TARGET=aarch64-pc-windows-gnu \
             cargo test --test platform_suite -- --ignored
           LUGHA_SUITE="$PWD/android/suite" LUGHA_SUITE_TARGET=x86_64-linux-android \
+            cargo test --test platform_suite -- --ignored
+          LUGHA_SUITE="$PWD/arm32/suite" LUGHA_SUITE_TARGET=armv7-unknown-linux-gnueabihf \
             cargo test --test platform_suite -- --ignored
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -291,6 +309,12 @@ jobs:
         with:
           name: android-programs
           path: android/
+          retention-days: 1
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arm32-programs
+          path: arm32/
           retention-days: 1
 
   test:
@@ -388,6 +412,34 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim
           script: sh tests/android_run.sh android
+
+  arm32:
+    name: Linux on 32-bit ARM (qemu)
+    needs: build
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    steps:
+      # The suite's cases run from the repository's root, as on Linux.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/system
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: arm32-programs
+          path: arm32
+
+      - name: Run the program suite
+        # Every run case built on Linux for ARMv7 with glibc, run under
+        # qemu-arm with the 32-bit ARM glibc; tests/arm32/known.txt lists
+        # the ones expected to fail here, each with why.
+        env:
+          QEMU_LD_PREFIX: /usr/arm-linux-gnueabihf
+          LUGHA_SUITE_RUNNER: qemu-arm
+          LUGHA_SUITE_SECONDS: 60
+        run: |
+          chmod +x arm32/suite/*/exe
+          sh tests/suite.sh arm32/suite tests/arm32/known.txt
 
   macos:
     name: macOS (Apple Silicon)

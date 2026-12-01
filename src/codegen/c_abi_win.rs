@@ -29,7 +29,8 @@ pub(super) enum WinPassing {
 
 /// How the extern struct `ty` is passed on Windows x64.
 pub(super) fn classify_win(ty: &Type, structs: &Structs, enums: &Enums) -> WinPassing {
-    let (size, _) = layout(ty, structs, enums);
+    // Windows x64 and ARM64: 8-byte pointers.
+    let (size, _) = layout(ty, structs, enums, 8);
     assert!(size > 0, "the checker refuses empty extern structs (E0437)");
     match size {
         1 | 2 | 4 | 8 => WinPassing::Int(u32::try_from(size * 8).expect("64 bits at most")),

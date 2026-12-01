@@ -16,12 +16,13 @@ path = "src/main.rs"
 [dependencies]
 clap = { version = "4.6.7", features = ["derive"] }
 codespan-reporting = "0.13.1"
-# Only the two CPUs lughac emits for: LLVM's Windows archive is built
+# Only the CPUs lughac emits for: LLVM's Windows archive is built
 # without the others, which inkwell's default features would link.
 inkwell = { version = "0.10", default-features = false, features = [
     "llvm21-1-prefer-dynamic",
     "target-x86",
     "target-aarch64",
+    "target-arm",
 ] }
 lsp-server = "0.10"
 lsp-types = "0.97"

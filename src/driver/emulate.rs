@@ -109,6 +109,7 @@ fn choose(target: Target, machine: &Machine) -> Result<Runner, String> {
                 match t.arch() {
                     Arch::X86_64 => "x86-64",
                     Arch::Aarch64 => "ARM64",
+                    Arch::Arm => "32-bit ARM",
                 }
             )),
             Target::Aarch64MacOs => Err(format!(
@@ -140,6 +141,7 @@ fn choose(target: Target, machine: &Machine) -> Result<Runner, String> {
     let (qemu, gnu) = match arch {
         Arch::X86_64 => ("qemu-x86_64", "x86_64-linux-gnu"),
         Arch::Aarch64 => ("qemu-aarch64", "aarch64-linux-gnu"),
+        Arch::Arm => ("qemu-arm", "arm-linux-gnueabihf"),
     };
     let triple = target.triple();
     if !(machine.has)(qemu) {
@@ -150,13 +152,15 @@ fn choose(target: Target, machine: &Machine) -> Result<Runner, String> {
     let mut envs = Vec::new();
     // A static musl executable needs nothing; a glibc one needs that CPU's
     // C library, which Debian and Ubuntu's cross packages put here.
-    if !triple.ends_with("-musl") && !machine.prefix_set {
+    // `-musl` and `-musleabihf`.
+    if !triple.contains("-musl") && !machine.prefix_set {
         // A Linux path, spelled as one wherever the code is built.
         let folder = PathBuf::from(format!("/usr/{gnu}"));
         if !(machine.is_dir)(&folder) {
             let cpu = match arch {
                 Arch::X86_64 => ("an x86-64", "libc6-amd64-cross"),
                 Arch::Aarch64 => ("an ARM64", "libc6-arm64-cross"),
+                Arch::Arm => ("a 32-bit ARM", "libc6-armhf-cross"),
             };
             let musl = triple.replace("-gnu", "-musl");
             return Err(format!(
@@ -355,6 +359,20 @@ mod tests {
         );
         let x86 = on(Arch::Aarch64, Target::X86_64LinuxMusl, true).unwrap();
         assert_eq!(args(&x86), ["qemu-x86_64", "/t/prog"]);
+        // 32-bit ARM under qemu from either 64-bit CPU, ARM64 too.
+        for host in [Arch::X86_64, Arch::Aarch64] {
+            let arm = on(host, Target::Armv7LinuxMusl, true).unwrap();
+            assert_eq!(args(&arm), ["qemu-arm", "/t/prog"]);
+            assert!(envs(&arm).is_empty(), "musleabihf is static too");
+            let gnu = on(host, Target::Armv7Linux, true).unwrap();
+            assert_eq!(
+                envs(&gnu),
+                [(
+                    "QEMU_LD_PREFIX".to_string(),
+                    "/usr/arm-linux-gnueabihf".to_string()
+                )]
+            );
+        }
     }
 
     #[test]

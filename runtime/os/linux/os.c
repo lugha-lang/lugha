@@ -22,11 +22,12 @@
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/random.h>
 #include <sys/syscall.h>
 
-#if !defined(__x86_64__) && !defined(__aarch64__)
-#error "green threads need a stack switch for this CPU (os/linux/ has x86_64.c and aarch64.c)"
+#if !defined(__x86_64__) && !defined(__aarch64__) && !defined(__arm__)
+#error "green threads need a stack switch for this CPU (os/linux/ has x86_64.c, aarch64.c and arm.c)"
 #endif
 
 /* The thread pointer, read by the CPU's own instruction
@@ -189,16 +190,34 @@ static bool os_random64(uint64_t *out) {
     return got == (ssize_t)sizeof *out || posix_urandom64(out);
 }
 
-/* The running thread's stack: its lowest address and size; false if the
- * system won't say. */
+/* The main thread's stack: its lowest address and size, as far as it may
+ * grow: the `[stack]` mapping's top less the stack limit (glibc's own
+ * answer, read the same way); false if the system won't say. musl's
+ * `pthread_getattr_np` instead probes down a page at a time, which under
+ * qemu, where the whole 32-bit space below looks mapped, takes seconds. */
 static bool os_thread_stack(void **base, size_t *size) {
-    pthread_attr_t attr;
-    if (pthread_getattr_np(pthread_self(), &attr) != 0) {
+    FILE *maps = fopen("/proc/self/maps", "re");
+    if (maps == NULL) {
         return false;
     }
-    int got = pthread_attr_getstack(&attr, base, size);
-    pthread_attr_destroy(&attr);
-    return got == 0;
+    char line[512];
+    uintptr_t low = 0, high = 0;
+    bool found = false;
+    while (!found && fgets(line, sizeof line, maps) != NULL) {
+        found = strstr(line, "[stack]") != NULL &&
+                sscanf(line, "%" SCNxPTR "-%" SCNxPTR, &low, &high) == 2;
+    }
+    fclose(maps);
+    struct rlimit limit;
+    if (!found || getrlimit(RLIMIT_STACK, &limit) != 0) {
+        return false;
+    }
+    // Unlimited, or more than the space below: as far as it reaches now.
+    uintptr_t most = limit.rlim_cur == RLIM_INFINITY || limit.rlim_cur > high ? high - low
+                                                                               : (uintptr_t)limit.rlim_cur;
+    *base = (void *)(high - most);
+    *size = most;
+    return true;
 }
 
 /* Sockets' Linux details for os/posix/sockets.c: flags set atomically as

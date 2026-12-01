@@ -262,12 +262,12 @@ pub(super) fn instruments_from_env() -> Instruments {
 }
 
 impl Command {
-    /// Whether this command names an ARM64 target and an x86-64 `--cpu`
+    /// Whether this command names an ARM target and an x86-64 `--cpu`
     /// level: a usage error.
     pub(super) fn arm_with_cpu(&self) -> bool {
-        // By the target's CPU, so every ARM64 target counts, new ones too.
+        // By the target's CPU, so every ARM target counts, new ones too.
         let arm = |t: &Option<TargetArg>| {
-            t.is_some_and(|t| Target::from(t).arch() == crate::codegen::Arch::Aarch64)
+            t.is_some_and(|t| Target::from(t).arch() != crate::codegen::Arch::X86_64)
         };
         match self {
             Command::Build {
@@ -310,6 +310,10 @@ pub(super) enum TargetArg {
     Aarch64Android,
     #[value(name = "x86_64-linux-android")]
     X86_64Android,
+    #[value(name = "armv7-unknown-linux-gnueabihf")]
+    Armv7,
+    #[value(name = "armv7-unknown-linux-musleabihf")]
+    Armv7Musl,
 }
 
 impl From<TargetArg> for Target {
@@ -324,6 +328,8 @@ impl From<TargetArg> for Target {
             TargetArg::Aarch64Windows => Target::Aarch64Windows,
             TargetArg::Aarch64Android => Target::Aarch64Android,
             TargetArg::X86_64Android => Target::X86_64Android,
+            TargetArg::Armv7 => Target::Armv7Linux,
+            TargetArg::Armv7Musl => Target::Armv7LinuxMusl,
         }
     }
 }
@@ -366,13 +372,15 @@ mod tests {
     }
 
     #[test]
-    fn an_x86_level_with_any_arm64_target_is_refused() {
+    fn an_x86_level_with_any_arm_target_is_refused() {
         for target in [
             "aarch64-unknown-linux-gnu",
             "aarch64-unknown-linux-musl",
             "aarch64-apple-darwin",
             "aarch64-pc-windows-gnu",
             "aarch64-linux-android",
+            "armv7-unknown-linux-gnueabihf",
+            "armv7-unknown-linux-musleabihf",
         ] {
             assert!(
                 arm_with_cpu(&[

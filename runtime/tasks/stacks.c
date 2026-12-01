@@ -41,9 +41,11 @@
  * the running stack's bottom and top through it. */
 uintptr_t lugha_rt_stack_mask;
 
-/* A task stack's size, settled by the first region; the unused rest of
- * the newest region; and finished tasks' stacks, ready again. */
-static size_t stack_size = 8 * 1024 * 1024;
+/* A task stack's size, settled by the first region (a 32-bit address
+ * space starts at the smallest, so a few thousand tasks fit in its 3 GiB);
+ * the unused rest of the newest region; and finished tasks' stacks, ready
+ * again. */
+static size_t stack_size = sizeof(void *) == 4 ? SMALLEST_STACK : 8 * 1024 * 1024;
 static bool stacks_sized;
 static char *region_next;
 static int region_left;

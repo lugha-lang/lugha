@@ -41,9 +41,18 @@ static RcChunk *rc_chunk_of(const void *block) {
 }
 
 /* Reserves the region: as much address space as the system grants, from
- * 64 GB down to 1 GB. Without one, every block comes from calloc. */
+ * 64 GB down to 1 GB; on a 32-bit system, whose whole space is 3 or 4 GB
+ * shared with stacks and calloc's blocks, from 1 GB down to 64 MB.
+ * Without one, every block comes from calloc. */
+#if UINTPTR_MAX > 0xFFFFFFFFu
+#define RC_REGION_MOST ((size_t)1 << 36)
+#define RC_REGION_LEAST ((size_t)1 << 30)
+#else
+#define RC_REGION_MOST ((size_t)1 << 30)
+#define RC_REGION_LEAST ((size_t)1 << 26)
+#endif
 static void rc_alloc_start(void) {
-    for (size_t size = (size_t)1 << 36; size >= ((size_t)1 << 30); size /= 4) {
+    for (size_t size = RC_REGION_MOST; size >= RC_REGION_LEAST; size /= 4) {
         void *at = os_reserve(size + RC_CHUNK);
         if (at != NULL) {
             // Chunks are aligned to their size, so a block finds its chunk

@@ -2359,6 +2359,8 @@ Printing sites and `==` reach a type's own plain `show`/`eq` too (`show_instance
 
 **Not now:** a static musl Android build; 32-bit ARM; Android older than 10 (API 29), which lacks bionic's own thread-locals.
 
+**Amended 2026-12-01 — decision 232:** 32-bit ARM Linux is a target (not Android's: 32-bit Android stays not now).
+
 ---
 
 ### 230. Lugha functions C calls: `extern fun` with a body — milestone 284 (PRP-303)
@@ -2381,11 +2383,21 @@ Printing sites and `==` reach a type's own plain `show`/`eq` too (`show_instance
 
 **Amended 2026-11-29 — milestone 293 (PRP-309):** the user's choice: the Windows archives carry zig 0.17.1 for their CPU, whole, in `zig/` beside `lughac.exe`, so a Windows user installs nothing. lughac runs `zig/zig(.exe)` beside its own executable when it is there, else `zig` from `PATH`; `$LUGHA_CC` still overrides both. Each Windows archive grows to about 140 MB.
 
+### 232. 32-bit ARM Linux, and 4-byte pointers — milestone 296 (PRP-313)
+
+**Decision:** the user's choice (2026-12-01): lughac builds for 32-bit ARM Linux, `armv7-unknown-linux-gnueabihf` (glibc 2.34 or newer, 64-bit times and file offsets) and `armv7-unknown-linux-musleabihf` (static): ARMv7-A with NEON and hard float, zig's baseline, which every Raspberry Pi from the 2 on meets. Codegen takes a pointer's size from the target (`Target::pointer_bytes`) wherever it lays memory out itself; the object header stays 16 bytes. A 32-bit task stack is 1 MiB (768 KiB for Lugha code past the stack check's reserve), so about 2 500 tasks fit at once and recursion overflows sooner than with 64-bit's 8 MiB.
+
+**Why:** WebAssembly (wasm32, PRP-312) needs 4-byte pointers; a real 32-bit target runs the whole program suite at that size, tasks included, which wasm32's exported calls can't, and it serves 32-bit Raspberry Pi OS and Debian armhf.
+
+**Not now:** ARMv6 and soft float (the Pi Zero and Pi 1); 32-bit Android; lughac itself on 32-bit ARM (programs are built from another machine); growable task stacks, which would lift the 2 500-task ceiling.
+
 ---
 
 ## OPEN — Requires human input before implementation
 
-None.
+### 233. C's `size_t` and `long` in `extern` declarations on 32-bit targets
+
+**Question:** C's `size_t`, `long` and `uintptr_t` are 4 bytes on 32-bit ARM (and wasm32) and 8 on every 64-bit target, but Lugha's extern types have fixed sizes (`i32`, `i64`), so a binding declaring `strlen` as returning `i64` is right on 64-bit and reads garbage on 32-bit (`tests/arm32/known.txt`). Options: a pointer-sized integer type for externs (`isize`/`usize`, or C-named `c_size`/`c_long`); or declarations stay per-target and portable bindings go through C glue. Found 2026-12-01 building PRP-313; nothing built depends on it yet, but every C binding meant for 32-bit does.
 
 ---
 

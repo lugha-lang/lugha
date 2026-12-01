@@ -91,7 +91,8 @@ impl Compiler {
         // The driver offers only targets the table has.
         let triple = zig::zig_triple(target).expect("every --target has a zig spelling");
         // The runtime is built for the baseline CPU, as `cc` builds it.
-        let args = ["cc", "-target", triple, "-mcpu=baseline"];
+        let mut args = vec!["cc", "-target", triple, "-mcpu=baseline"];
+        args.extend(zig::defines(target));
         // zig's cache goes in lughac's, so a read-only HOME still works.
         let envs = cache.map_or_else(Vec::new, |dir| {
             ["ZIG_GLOBAL_CACHE_DIR", "ZIG_LOCAL_CACHE_DIR"]
@@ -100,7 +101,7 @@ impl Compiler {
         });
         Compiler {
             program: zig::program().into_os_string(),
-            args: args.map(OsString::from).to_vec(),
+            args: args.into_iter().map(OsString::from).collect(),
             from_env: false,
             link_args: zig::link_args(target),
             envs,

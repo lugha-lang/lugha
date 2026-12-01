@@ -28,6 +28,8 @@ case $target in
     aarch64-apple-darwin) zig=aarch64-macos.14.4-none; conf=darwin64-arm64-cc ;;
     x86_64-unknown-linux-musl) zig=x86_64-linux-musl; conf=linux-x86_64 ;;
     aarch64-unknown-linux-musl) zig=aarch64-linux-musl; conf=linux-aarch64 ;;
+    armv7-unknown-linux-musleabihf) zig=arm-linux-musleabihf; conf=linux-armv4 ;;
+    armv7-unknown-linux-gnueabihf) zig=arm-linux-gnueabihf.2.34; conf=linux-armv4 ;;
     x86_64-pc-windows-gnu) zig=x86_64-windows-gnu; conf=mingw64 ;;
     aarch64-pc-windows-gnu) zig=aarch64-windows-gnu; conf=mingwarm64 ;;
     aarch64-linux-android) zig=; conf=android-arm64 ;;

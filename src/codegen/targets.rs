@@ -1,9 +1,10 @@
 //! The platforms lughac builds for.
 
-/// A platform an executable is built for: `--target`'s values. All have
-/// the same scalar sizes (`split_leaves::byte_size`); they differ in
-/// instructions, in the runtime's stack switch and in how C passes structs
-/// (by CPU and system), and in the C library the runtime is linked with.
+/// A platform an executable is built for: `--target`'s values. They
+/// differ in instructions, in the size of a pointer
+/// ([`Target::pointer_bytes`]), in the runtime's stack switch and in how C
+/// passes structs (by CPU and system), and in the C library the runtime is
+/// linked with. Integers and floats have the same sizes on all.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Target {
     /// x86-64 Linux with glibc, `x86_64-unknown-linux-gnu`.
@@ -30,6 +31,12 @@ pub enum Target {
     /// Android on x86-64, `x86_64-linux-android`: the same, for the
     /// emulator and x86-64 devices.
     X86_64Android,
+    /// 32-bit ARM Linux with glibc, `armv7-unknown-linux-gnueabihf`:
+    /// ARMv7-A with hard float (Debian's armhf, Raspberry Pi OS 32-bit).
+    Armv7Linux,
+    /// 32-bit ARM Linux with musl, `armv7-unknown-linux-musleabihf`:
+    /// static executables.
+    Armv7LinuxMusl,
 }
 
 /// A target's processor family: what codegen's instructions, registers and
@@ -40,6 +47,9 @@ pub enum Arch {
     X86_64,
     /// ARM64 (ARMv8-A), AAPCS64 calling rules.
     Aarch64,
+    /// 32-bit ARM (ARMv7-A, hard float), AAPCS calling rules with
+    /// floating-point arguments in VFP registers.
+    Arm,
 }
 
 impl Target {
@@ -55,6 +65,8 @@ impl Target {
             Target::Aarch64Windows => "aarch64-pc-windows-gnu",
             Target::Aarch64Android => "aarch64-linux-android",
             Target::X86_64Android => "x86_64-linux-android",
+            Target::Armv7Linux => "armv7-unknown-linux-gnueabihf",
+            Target::Armv7LinuxMusl => "armv7-unknown-linux-musleabihf",
         }
     }
 
@@ -84,6 +96,17 @@ impl Target {
             | Target::Aarch64MacOs
             | Target::Aarch64Windows
             | Target::Aarch64Android => Arch::Aarch64,
+            Target::Armv7Linux | Target::Armv7LinuxMusl => Arch::Arm,
+        }
+    }
+
+    /// The bytes a pointer takes: 4 on a 32-bit target, else 8. Every
+    /// layout codegen works out itself, and the C structs the runtime
+    /// shares with generated code, follow it.
+    pub fn pointer_bytes(self) -> u64 {
+        match self.arch() {
+            Arch::Arm => 4,
+            Arch::X86_64 | Arch::Aarch64 => 8,
         }
     }
 
@@ -178,9 +201,34 @@ mod tests {
                 Arch::Aarch64,
             ),
             (Target::X86_64Android, "x86_64-linux-android", Arch::X86_64),
+            (
+                Target::Armv7Linux,
+                "armv7-unknown-linux-gnueabihf",
+                Arch::Arm,
+            ),
+            (
+                Target::Armv7LinuxMusl,
+                "armv7-unknown-linux-musleabihf",
+                Arch::Arm,
+            ),
         ];
         for (target, triple, arch) in all {
             assert_eq!((target.triple(), target.arch()), (triple, arch));
+        }
+    }
+
+    #[test]
+    fn only_32_bit_arm_has_4_byte_pointers() {
+        for target in [Target::Armv7Linux, Target::Armv7LinuxMusl] {
+            assert_eq!(target.pointer_bytes(), 4);
+            assert!(!target.is_native() && !target.is_android() && !target.is_windows());
+        }
+        for target in [
+            Target::X86_64Linux,
+            Target::Aarch64Linux,
+            Target::X86_64Windows,
+        ] {
+            assert_eq!(target.pointer_bytes(), 8);
         }
     }
 
@@ -228,6 +276,8 @@ mod tests {
             Target::Aarch64Windows,
             Target::Aarch64Android,
             Target::X86_64Android,
+            Target::Armv7Linux,
+            Target::Armv7LinuxMusl,
         ]
         .into_iter()
         .filter(|t| t.is_native())

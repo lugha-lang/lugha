@@ -102,7 +102,7 @@ where
     };
     // `--cpu` names x86-64 levels only: a usage error, as clap's are.
     if cli.command.arm_with_cpu() {
-        let message = "`--cpu` takes x86-64 levels; aarch64 builds for the baseline ARMv8-A";
+        let message = "`--cpu` takes x86-64 levels; ARM builds for the baseline ARMv8-A (64-bit) or ARMv7-A (32-bit)";
         let error = <Cli as clap::CommandFactory>::command()
             .error(clap::error::ErrorKind::ArgumentConflict, message);
         // Nowhere better to report it; if stderr fails too, the exit code still says so.

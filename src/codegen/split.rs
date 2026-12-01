@@ -33,13 +33,18 @@ use big::is_big;
 /// A struct value as its leaves, in order.
 type Leaves<'ctx> = Vec<(Path, BasicValueEnum<'ctx>)>;
 
-/// Splits every struct value of every function `module` defines.
-pub(super) fn split_structs<'ctx>(context: &'ctx Context, module: &Module<'ctx>) {
+/// Splits every struct value of every function `module` defines, for a
+/// target whose pointers take `pointer_bytes`.
+pub(super) fn split_structs<'ctx>(
+    context: &'ctx Context,
+    module: &Module<'ctx>,
+    pointer_bytes: u64,
+) {
     super::split_params::split_params(context, module);
     let builder = context.create_builder();
     for function in module.get_functions() {
         if function.count_basic_blocks() > 0 {
-            Splitter::new(context, &builder, function).run();
+            Splitter::new(context, &builder, function, pointer_bytes).run();
         }
     }
 }
@@ -55,6 +60,8 @@ struct Splitter<'a, 'ctx> {
     replaced: Vec<InstructionValue<'ctx>>,
     /// Each struct `phi` with its leaf `phi`s, filled in at the end.
     phis: Vec<(PhiValue<'ctx>, Vec<PhiValue<'ctx>>)>,
+    /// A pointer's size on the target: the most a pointer leaf is aligned.
+    pointer_bytes: u64,
 }
 
 impl<'a, 'ctx> Splitter<'a, 'ctx> {
@@ -62,6 +69,7 @@ impl<'a, 'ctx> Splitter<'a, 'ctx> {
         context: &'ctx Context,
         builder: &'a Builder<'ctx>,
         function: FunctionValue<'ctx>,
+        pointer_bytes: u64,
     ) -> Self {
         Splitter {
             context,
@@ -70,6 +78,7 @@ impl<'a, 'ctx> Splitter<'a, 'ctx> {
             leaves: HashMap::new(),
             replaced: Vec::new(),
             phis: Vec::new(),
+            pointer_bytes,
         }
     }
 
@@ -116,7 +125,8 @@ impl<'a, 'ctx> Splitter<'a, 'ctx> {
                     .map(|(path, leaf_ty)| {
                         let at = self.address(ptr, ty, &path);
                         let load = self.builder.build_load(leaf_ty, at, "f").expect(POSITIONED);
-                        aligned(load.as_instruction_value().expect("a load"), align, leaf_ty);
+                        let load_inst = load.as_instruction_value().expect("a load");
+                        aligned(load_inst, align, (leaf_ty, self.pointer_bytes));
                         (path, load)
                     })
                     .collect();
@@ -134,7 +144,7 @@ impl<'a, 'ctx> Splitter<'a, 'ctx> {
                 for (path, leaf) in leaves {
                     let at = self.address(ptr, value.get_type(), &path);
                     let store = self.builder.build_store(at, leaf).expect(POSITIONED);
-                    aligned(store, align, leaf.get_type());
+                    aligned(store, align, (leaf.get_type(), self.pointer_bytes));
                 }
                 self.replaced.push(inst);
             }

@@ -82,7 +82,8 @@ impl<'ctx> Splitter<'_, 'ctx> {
                                 .builder
                                 .build_load(leaf_ty, leaf_at, "f")
                                 .expect(POSITIONED);
-                            aligned(l.as_instruction_value().expect("a load"), align, leaf_ty);
+                            let load = l.as_instruction_value().expect("a load");
+                            aligned(load, align, (leaf_ty, self.pointer_bytes));
                             (p, l)
                         })
                         .collect();
@@ -92,7 +93,7 @@ impl<'ctx> Splitter<'_, 'ctx> {
                 None => {
                     let l = self.builder.build_load(field, at, "f").expect(POSITIONED);
                     let new = l.as_instruction_value().expect("a load");
-                    aligned(new, align, field);
+                    aligned(new, align, (field, self.pointer_bytes));
                     replace_uses(value_of(user), l);
                     self.replaced.push(user);
                     if is_big(field) {

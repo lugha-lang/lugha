@@ -33,6 +33,13 @@ enum {
 #define LOCK_ARCH AUDIT_ARCH_X86_64
 #elif defined(__aarch64__)
 #define LOCK_ARCH AUDIT_ARCH_AARCH64
+#elif defined(__arm__)
+#define LOCK_ARCH AUDIT_ARCH_ARM
+/* The old ABI's `socketcall`, which reaches every socket call through one
+ * number. A kernel built to run old-ABI programs numbers their calls as
+ * the new ABI's, under the same architecture, so the filter sees both;
+ * this is the one the new ABI doesn't have. */
+#define LOCK_ARM_SOCKETCALL 102
 #endif
 
 /* Room for every instruction the filter below can need. */
@@ -85,6 +92,9 @@ static int lock_seccomp(int64_t kinds) {
     lock_refuse(&f, SYS_io_uring_register, EPERM);
     if (!(kinds & LOCK_NET)) {
         lock_refuse(&f, SYS_socket, EPERM);
+#if defined(__arm__)
+        lock_refuse(&f, LOCK_ARM_SOCKETCALL, EPERM);
+#endif
         // An unnamed AF_UNIX pair reaches nothing outside the process, as a
         // pipe doesn't, and tools that start children use one (Rust's
         // `std::process`), so it stays allowed; every other domain is

@@ -33,8 +33,13 @@ const STACK_RESERVE: u64 = 256 * 1024;
 /// `lugha_rt_stack_mask`) against `STACK_RESERVE`, with the call of
 /// `lugha_rt_stack_low` on the cold side. The check takes a new first
 /// block, and the function's slots (its first block's `alloca`s) move into
-/// it, so they stay its fixed slots.
-pub(super) fn insert_stack_checks<'ctx>(context: &'ctx Context, module: &Module<'ctx>) {
+/// it, so they stay its fixed slots. The stack pointer and the mask are
+/// `pointer_bytes` wide, as on the target.
+pub(super) fn insert_stack_checks<'ctx>(
+    context: &'ctx Context,
+    module: &Module<'ctx>,
+    pointer_bytes: u64,
+) {
     let marked: Vec<FunctionValue<'ctx>> = module
         .get_functions()
         .filter(|f| f.count_basic_blocks() > 0)
@@ -46,10 +51,14 @@ pub(super) fn insert_stack_checks<'ctx>(context: &'ctx Context, module: &Module<
     if marked.is_empty() {
         return;
     }
-    let i64_type = context.i64_type();
+    let usize_type = if pointer_bytes == 4 {
+        context.i32_type()
+    } else {
+        context.i64_type()
+    };
     let ptr = context.ptr_type(Default::default());
     let mask = module.get_global("lugha_rt_stack_mask").unwrap_or_else(|| {
-        let global = module.add_global(i64_type, None, "lugha_rt_stack_mask");
+        let global = module.add_global(usize_type, None, "lugha_rt_stack_mask");
         global.set_linkage(Linkage::External);
         global
     });
@@ -86,10 +95,10 @@ pub(super) fn insert_stack_checks<'ctx>(context: &'ctx Context, module: &Module<
             unreachable!("llvm.stacksave returns a pointer")
         };
         let at = builder
-            .build_ptr_to_int(sp.into_pointer_value(), i64_type, "sp.at")
+            .build_ptr_to_int(sp.into_pointer_value(), usize_type, "sp.at")
             .expect(POSITIONED);
         let mask = builder
-            .build_load(i64_type, mask.as_pointer_value(), "stack.mask")
+            .build_load(usize_type, mask.as_pointer_value(), "stack.mask")
             .expect(POSITIONED)
             .into_int_value();
         let left = builder.build_and(at, mask, "stack.left").expect(POSITIONED);
@@ -97,7 +106,7 @@ pub(super) fn insert_stack_checks<'ctx>(context: &'ctx Context, module: &Module<
             .build_int_compare(
                 IntPredicate::ULT,
                 left,
-                i64_type.const_int(STACK_RESERVE, false),
+                usize_type.const_int(STACK_RESERVE, false),
                 "stack.below",
             )
             .expect(POSITIONED);
@@ -155,6 +164,88 @@ impl<'ctx> Lowerer<'ctx> {
     pub(super) fn mark_stack_check(&self, function: FunctionValue<'ctx>) {
         let mark = self.context.create_string_attribute(STACK_CHECK, "");
         function.add_attribute(inkwell::attributes::AttributeLoc::Function, mark);
+    }
+}
+
+impl<'ctx> Lowerer<'ctx> {
+    /// The running task's budget: the word at `(sp | mask) - 15`, the top
+    /// of whichever stack the code runs on (every one is aligned to its
+    /// size, `lugha_rt_stack_mask` + 1). No thread's storage is read, so a
+    /// task moved to another thread keeps counting its own.
+    pub(super) fn budget_word(&mut self) -> inkwell::values::PointerValue<'ctx> {
+        let i64_type = self.context.i64_type();
+        let sp = self.stack_pointer();
+        let mask = self.stack_mask();
+        let top = self
+            .builder
+            .build_or(sp, mask, "stack.top")
+            .expect(POSITIONED);
+        let word = self
+            .builder
+            .build_int_sub(top, i64_type.const_int(15, false), "budget.at")
+            .expect(POSITIONED);
+        self.builder
+            .build_int_to_ptr(
+                word,
+                self.context.ptr_type(Default::default()),
+                "budget.ptr",
+            )
+            .expect(POSITIONED)
+    }
+
+    /// The stack pointer, read where it is (`llvm.read_register`), which
+    /// neither makes a frame nor counts as a side effect; as an `i64`.
+    fn stack_pointer(&mut self) -> inkwell::values::IntValue<'ctx> {
+        let usize_type = self.usize_type();
+        let name = match self.target.arch() {
+            super::Arch::X86_64 => "rsp",
+            super::Arch::Aarch64 | super::Arch::Arm => "sp",
+        };
+        let read = inkwell::intrinsics::Intrinsic::find("llvm.read_register")
+            .and_then(|i| i.get_declaration(&self.module, &[usize_type.into()]))
+            .expect("LLVM has llvm.read_register");
+        let register = self
+            .context
+            .metadata_node(&[self.context.metadata_string(name).into()]);
+        let site = self
+            .builder
+            .build_call(read, &[register.into()], "sp")
+            .expect(POSITIONED);
+        let ValueKind::Basic(sp) = site.try_as_basic_value() else {
+            unreachable!("llvm.read_register returns the register")
+        };
+        self.widened(sp.into_int_value())
+    }
+
+    /// `value`, a pointer-sized integer, as an `i64`.
+    fn widened(
+        &mut self,
+        value: inkwell::values::IntValue<'ctx>,
+    ) -> inkwell::values::IntValue<'ctx> {
+        let i64_type = self.context.i64_type();
+        self.builder
+            .build_int_z_extend_or_bit_cast(value, i64_type, "wide")
+            .expect(POSITIONED)
+    }
+
+    /// `lugha_rt_stack_mask`, a stack's size less one: set before any Lugha
+    /// code runs and never changed.
+    fn stack_mask(&mut self) -> inkwell::values::IntValue<'ctx> {
+        let usize_type = self.usize_type();
+        let global = self
+            .module
+            .get_global("lugha_rt_stack_mask")
+            .unwrap_or_else(|| {
+                let global = self
+                    .module
+                    .add_global(usize_type, None, "lugha_rt_stack_mask");
+                global.set_linkage(Linkage::External);
+                global
+            });
+        let mask = self
+            .builder
+            .build_load(usize_type, global.as_pointer_value(), "stack.mask");
+        self.widened(mask.expect(POSITIONED).into_int_value())
     }
 }
 

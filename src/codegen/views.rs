@@ -197,7 +197,8 @@ impl<'ctx> Lowerer<'ctx> {
         let i64_type = self.context.i64_type();
         // A view's length is an `i64` and its size in bytes must not wrap:
         // past that, `n` would read as negative or wrap the bounds check.
-        let (size, align) = super::structs::layout(element, &self.structs, &self.enums);
+        let ptr = self.target.pointer_bytes();
+        let (size, align) = super::structs::layout(element, &self.structs, &self.enums, ptr);
         let limit = i64_type.const_int(i64::MAX as u64 / size.max(1), false);
         let too_long = self
             .builder

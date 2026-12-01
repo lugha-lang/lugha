@@ -40,7 +40,7 @@ For Rapidkoi, the app's package adds a small C file through `[link] c = ["glue.c
   - Part 9.1 rules 1 to 3: zig builds foreign targets, the runtime stays C source, zig 0.17 or newer. zig 0.17.1 compiles and links C for wasm32 here with its bundled wasi-libc.
   - Spec §7 and §8: `extern fun` with a body, `--shared`.
   - The Draft is amended: step 7 gains this as its first part.
-- **Decisions:** none open. Depends on PRP-313 (4-byte pointers, decision 232). This PRP adds decision 233 (below).
+- **Decisions:** none open. Depends on PRP-313 (4-byte pointers, decision 232). This PRP adds decision 234 (below).
 
 ## REQUIREMENTS
 
@@ -125,7 +125,7 @@ For Rapidkoi, the app's package adds a small C file through `[link] c = ["glue.c
 - [ ] Documentation updated:
   - the spec (§8 targets, §11 row);
   - the Draft's Part 9 step 7;
-  - decision 233;
+  - decision 234;
   - README's targets, CHANGELOG, TODO and CLAUDE.md (the Targets and STACK lines);
   - the skill's C-interop page.
 
@@ -144,4 +144,4 @@ For Rapidkoi, the app's package adds a small C file through `[link] c = ["glue.c
 4. **Concurrency is refused at build time,** not trapped at run time, so a mistake shows in the editor.
 5. **Exports are declared as elsewhere.** The C file's `export_name` covers names a host requires, so lughac knows nothing about any one host.
 6. **The stack goes first in memory, at a power-of-two size,** so the stack mask works unchanged.
-7. **A new decision, 233:** WebAssembly in two steps, host-less modules (this PRP) then WASI programs; wasm32; and panics as traps until WASI.
+7. **A new decision, 234:** WebAssembly in two steps, host-less modules (this PRP) then WASI programs; wasm32; and panics as traps until WASI.

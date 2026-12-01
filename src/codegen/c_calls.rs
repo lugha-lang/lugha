@@ -9,7 +9,8 @@
 //! pointer, the first parameter. Signatures without structs never come here,
 //! so their IR is unchanged. On AArch64 the pieces are
 //! AAPCS64's (`c_abi_arm`) and a big argument is a plain pointer to a copy;
-//! on Windows x64 a struct is one integer or a pointer to a copy (`c_abi_win`).
+//! on 32-bit ARM they are AAPCS's (`c_abi_arm32`); on Windows x64 a struct
+//! is one integer or a pointer to a copy (`c_abi_win`).
 
 use inkwell::attributes::{Attribute, AttributeLoc};
 use inkwell::types::{
@@ -106,6 +107,9 @@ impl<'ctx> Lowerer<'ctx> {
     pub(super) fn c_sig(&self, kinds: &[CKind], ret: &Type) -> CSig<'ctx> {
         if self.target.arch() == super::Arch::Aarch64 {
             return self.c_sig_arm(kinds, ret);
+        }
+        if self.target.arch() == super::Arch::Arm {
+            return self.c_sig_arm32(kinds, ret);
         }
         if self.target.is_windows() {
             return self.c_sig_win(kinds, ret);
@@ -211,7 +215,7 @@ impl<'ctx> Lowerer<'ctx> {
                         self.context
                             .create_type_attribute(kind("byval"), named.as_any_type_enum()),
                     );
-                    add(AttributeLoc::Param(index), align);
+                    add(AttributeLoc::Param(index), self.byval_align(ty, align));
                     index += 1;
                 }
                 Arg::Indirect(_) => index += 1,
@@ -224,6 +228,17 @@ impl<'ctx> Lowerer<'ctx> {
         }
     }
 
+    /// A `byval` copy's alignment: 8 bytes, but on 32-bit ARM the
+    /// struct's own, at least 4, as AAPCS places it.
+    fn byval_align(&self, ty: &Type, eight: Attribute) -> Attribute {
+        if self.target.arch() != super::Arch::Arm {
+            return eight;
+        }
+        let (_, align) = super::structs::layout(ty, &self.structs, &self.enums, 4);
+        let kind = Attribute::get_named_enum_kind_id("align");
+        self.context.create_enum_attribute(kind, align.clamp(4, 8))
+    }
+
     fn named_struct(&self, ty: &Type) -> StructType<'ctx> {
         llvm_type(self.context, ty).into_struct_type()
     }
@@ -233,7 +248,8 @@ impl<'ctx> Lowerer<'ctx> {
     /// for a 4-byte struct), when it is that many bytes, so
     /// no load or store passes the slot's end. On x86-64 pieces never do.
     fn c_slot(&self, ty: &Type, pieces: &[BasicTypeEnum<'ctx>]) -> PointerValue<'ctx> {
-        let (size, _) = super::structs::layout(ty, &self.structs, &self.enums);
+        let ptr = self.target.pointer_bytes();
+        let (size, _) = super::structs::layout(ty, &self.structs, &self.enums, ptr);
         let spans: u64 = pieces.iter().map(|p| piece_bytes(*p)).sum();
         if spans <= size {
             return self.entry_alloca(ty, "c.struct");

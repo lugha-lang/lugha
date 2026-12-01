@@ -180,17 +180,23 @@ pub(super) fn undef(ty: BasicTypeEnum<'_>) -> BasicValueEnum<'_> {
 }
 
 /// Sets a leaf access's alignment: the whole access's, at most the
-/// leaf's size (a leaf's offset is a multiple of its size).
-pub(super) fn aligned(access: InstructionValue<'_>, whole: u32, leaf: BasicTypeEnum<'_>) {
-    let own = byte_size(leaf).map_or(whole, |n| n.max(1) as u32);
+/// leaf's size (a leaf's offset is a multiple of its size), a pointer
+/// taking `pointer_bytes`.
+pub(super) fn aligned(
+    access: InstructionValue<'_>,
+    whole: u32,
+    (leaf, pointer_bytes): (BasicTypeEnum<'_>, u64),
+) {
+    let own = byte_size(leaf, pointer_bytes).map_or(whole, |n| n.max(1) as u32);
     let align = whole.min(own).max(1);
     access
         .set_alignment(align.next_power_of_two())
         .expect("loads and stores take an alignment");
 }
 
-/// The size in bytes of a scalar type on x86-64 (`None` for aggregates).
-pub(super) fn byte_size(ty: BasicTypeEnum<'_>) -> Option<u64> {
+/// The size in bytes of a scalar type, a pointer taking `pointer_bytes`
+/// (`None` for aggregates).
+pub(super) fn byte_size(ty: BasicTypeEnum<'_>, pointer_bytes: u64) -> Option<u64> {
     match ty {
         BasicTypeEnum::IntType(i) => Some(u64::from(i.get_bit_width()).div_ceil(8)),
         BasicTypeEnum::FloatType(f) => Some(if f == f.get_context().f32_type() {
@@ -198,7 +204,7 @@ pub(super) fn byte_size(ty: BasicTypeEnum<'_>) -> Option<u64> {
         } else {
             8
         }),
-        BasicTypeEnum::PointerType(_) => Some(8),
+        BasicTypeEnum::PointerType(_) => Some(pointer_bytes),
         _ => None,
     }
 }

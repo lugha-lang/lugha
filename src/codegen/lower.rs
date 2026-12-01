@@ -337,7 +337,7 @@ pub(super) fn lower<'ctx>(
     // Struct results through a hidden pointer.
     super::sret::results_through_pointers(context, &lowerer.module);
     // Struct values split into their fields.
-    super::split::split_structs(context, &lowerer.module);
+    super::split::split_structs(context, &lowerer.module, lowerer.target.pointer_bytes());
     if let Some(e) = lowerer.pad_error.take() {
         return Err(e);
     }
@@ -402,6 +402,16 @@ impl Lowerer<'_> {
 }
 
 impl<'ctx> Lowerer<'ctx> {
+    /// The integer as wide as a pointer on the target: C's `uintptr_t` and
+    /// `size_t`, `i32` on a 32-bit target, else `i64`.
+    pub(super) fn usize_type(&self) -> inkwell::types::IntType<'ctx> {
+        if self.target.pointer_bytes() == 4 {
+            self.context.i32_type()
+        } else {
+            self.context.i64_type()
+        }
+    }
+
     /// Limits the process to the capability kinds in `params`, once they
     /// are made and before any of the program's code runs.
     pub(super) fn lock_down(&mut self, params: &[Type]) {

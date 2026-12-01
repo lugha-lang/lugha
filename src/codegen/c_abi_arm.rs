@@ -32,10 +32,11 @@ pub(super) enum ArmPassing {
 
 /// How the extern struct `ty` is passed on AArch64.
 pub(super) fn classify_arm(ty: &Type, structs: &Structs, enums: &Enums) -> ArmPassing {
-    let (size, _) = layout(ty, structs, enums);
+    // AAPCS64: 8-byte pointers.
+    let (size, _) = layout(ty, structs, enums, 8);
     assert!(size > 0, "the checker refuses empty extern structs (E0437)");
     let mut all = Vec::new();
-    scalars(ty, 0, structs, enums, &mut all);
+    scalars(ty, 0, (structs, enums, 8), &mut all);
     let floats = |t: &Type, width: u64| {
         all.len() <= 4 && all.iter().all(|(_, s)| s == t) && size == width * all.len() as u64
     };

@@ -21,26 +21,31 @@ pub(super) fn is_union_fields(fields: &[(String, Type)]) -> bool {
         .is_some_and(|(f, _)| f == crate::check::UNION_MARK)
 }
 
-/// `(size, alignment)` in bytes of a value of type `ty` held in memory: natural
-/// alignment on a 64-bit target, matching LLVM's layout for `%S` there.
-pub(super) fn layout(ty: &Type, structs: &Structs, enums: &Enums) -> (u64, u64) {
+/// `(size, alignment)` in bytes of a value of type `ty` held in memory, on
+/// a target whose pointers take `ptr` bytes (4 or 8): natural alignment,
+/// matching LLVM's layout for `%S` there (64-bit integers and floats are
+/// 8-byte aligned on every target lughac builds for).
+pub(super) fn layout(ty: &Type, structs: &Structs, enums: &Enums, ptr: u64) -> (u64, u64) {
     match ty {
         Type::U8 | Type::I8 | Type::Bool => (1, 1),
         // `()` takes no memory.
         Type::Unit => (0, 1),
         Type::I16 | Type::U16 => (2, 2),
         Type::I32 | Type::U32 | Type::F32 | Type::Char => (4, 4),
-        Type::I64 | Type::U64 | Type::F64 | Type::String | Type::Array(_) | Type::Ref(_) => (8, 8),
-        Type::Task(_) | Type::Chan(_, _) | Type::Actor(..) | Type::Weak(_) => (8, 8),
+        Type::I64 | Type::U64 | Type::F64 => (8, 8),
+        Type::String | Type::Array(_) | Type::Ref(_) => (ptr, ptr),
+        Type::Task(_) | Type::Chan(_, _) | Type::Actor(..) | Type::Weak(_) => (ptr, ptr),
         // A handle is a C pointer.
-        Type::Handle(_) => (8, 8),
-        // `{ code, env }`, `{ table, box }`, `{ elements, count }`.
-        Type::Fun(..) | Type::Own(_) | Type::Interface(..) | Type::View(..) => (16, 8),
+        Type::Handle(_) => (ptr, ptr),
+        // `{ code, env }`, `{ table, box }`: two pointers.
+        Type::Fun(..) | Type::Own(_) | Type::Interface(..) => (2 * ptr, ptr),
+        // `{ elements, count }`: a pointer and an `i64`.
+        Type::View(..) => (16, 8),
         // An `extern union`: its largest field, at its largest alignment.
         Type::Struct(..) if is_union_fields(&structs[&ty.to_string()]) => {
             let (mut size, mut align) = (0u64, 1u64);
             for (_, field) in &structs[&ty.to_string()][1..] {
-                let (field_size, field_align) = layout(field, structs, enums);
+                let (field_size, field_align) = layout(field, structs, enums, ptr);
                 size = size.max(field_size);
                 align = align.max(field_align);
             }
@@ -49,15 +54,15 @@ pub(super) fn layout(ty: &Type, structs: &Structs, enums: &Enums) -> (u64, u64) 
         Type::Struct(..) => {
             let (mut size, mut align) = (0u64, 1u64);
             for (_, field) in &structs[&ty.to_string()] {
-                let (field_size, field_align) = layout(field, structs, enums);
+                let (field_size, field_align) = layout(field, structs, enums, ptr);
                 size = size.next_multiple_of(field_align) + field_size;
                 align = align.max(field_align);
             }
             (size.next_multiple_of(align), align)
         }
         // `Option` of a handle is held as C's nullable pointer.
-        Type::Option(inner) if matches!(**inner, Type::Handle(_)) => (8, 8),
-        Type::Enum(_, _) | Type::Option(_) => super::enums::enum_layout(ty, structs, enums),
+        Type::Option(inner) if matches!(**inner, Type::Handle(_)) => (ptr, ptr),
+        Type::Enum(_, _) | Type::Option(_) => super::enums::enum_layout(ty, structs, enums, ptr),
         _ => unreachable!("checked: {ty} is not stored in memory"),
     }
 }
@@ -73,7 +78,8 @@ impl<'ctx> Lowerer<'ctx> {
             let body: Vec<BasicTypeEnum> = if is_union_fields(fields) {
                 // A union: whole units of its alignment, as many as its size needs.
                 let ty = Type::Struct(name.clone(), Vec::new());
-                let (size, align) = layout(&ty, &self.structs, &self.enums);
+                let ptr = self.target.pointer_bytes();
+                let (size, align) = layout(&ty, &self.structs, &self.enums, ptr);
                 let unit = match align {
                     1 => self.context.i8_type(),
                     2 => self.context.i16_type(),
@@ -97,7 +103,7 @@ impl<'ctx> Lowerer<'ctx> {
 
     /// Bytes per array element of type `ty`.
     pub(super) fn element_size(&self, ty: &Type) -> u64 {
-        layout(ty, &self.structs, &self.enums).0
+        layout(ty, &self.structs, &self.enums, self.target.pointer_bytes()).0
     }
 
     /// True if `ty` is an `extern union`.
@@ -278,9 +284,9 @@ mod tests {
             ),
         ]
         .into();
-        assert_eq!(layout(&s("A"), &structs, &Default::default()), (16, 8));
-        assert_eq!(layout(&s("B"), &structs, &Default::default()), (8, 4));
-        assert_eq!(layout(&s("C"), &structs, &Default::default()), (12, 4));
+        assert_eq!(layout(&s("A"), &structs, &Default::default(), 8), (16, 8));
+        assert_eq!(layout(&s("B"), &structs, &Default::default(), 8), (8, 4));
+        assert_eq!(layout(&s("C"), &structs, &Default::default(), 8), (12, 4));
     }
 
     #[test]
