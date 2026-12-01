@@ -43,7 +43,10 @@ BUGS.md holds the bugs understood but not fixed, with the fixes weighed. The one
 
 ## Portability — one platform at a time
 
-Done: portable x86-64 binaries (`--cpu`), `$LUGHA_CC`, Linux on ARM64 with AAPCS64 struct passing (milestones 130–134); foreign targets through `zig cc` and Linux musl (milestone 247, Draft Part 9 step 1); `run`/`test --target` under qemu, ARM and musl in CI (milestone 248, step 2); 32-bit ARM Linux and 4-byte pointers (milestone 296, step 6b). The rest is v18's Draft, Part 9.
+Done: portable x86-64 binaries (`--cpu`), `$LUGHA_CC`, Linux on ARM64 with AAPCS64 struct passing (milestones 130–134); foreign targets through `zig cc` and Linux musl (milestone 247, Draft Part 9 step 1); `run`/`test --target` under qemu, ARM and musl in CI (milestone 248, step 2); 32-bit ARM Linux and 4-byte pointers (milestone 296, step 6b); WebAssembly modules for hosts that give nothing (milestone 297, step 7's first part). The rest is v18's Draft, Part 9.
+
+- [ ] **WASI programs** (step 7's second part): `main`, capabilities and one worker on `wasm32-wasip1`, panics unwinding again.
+- [ ] **A Lugha guest for Rapidkoi:** the counterpart of `rapidkoi-rust`, in its own repository, over `wasm32-unknown-unknown` modules; check one opens in `../rapidkoi`'s `./main`.
 
 - [ ] **C's `size_t` and `long` in bindings** (decision 233, open): they are 4 bytes on 32-bit ARM and wasm32, 8 elsewhere; Lugha's extern types have fixed sizes.
 - [ ] **More tasks on 32-bit:** fixed 1 MiB stacks allow about 2 500 at once; growable stacks would lift it.

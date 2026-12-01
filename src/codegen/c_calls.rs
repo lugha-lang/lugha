@@ -10,7 +10,8 @@
 //! so their IR is unchanged. On AArch64 the pieces are
 //! AAPCS64's (`c_abi_arm`) and a big argument is a plain pointer to a copy;
 //! on 32-bit ARM they are AAPCS's (`c_abi_arm32`); on Windows x64 a struct
-//! is one integer or a pointer to a copy (`c_abi_win`).
+//! is one integer or a pointer to a copy (`c_abi_win`); on WebAssembly one
+//! scalar or a `byval` copy (`c_abi_wasm`).
 
 use inkwell::attributes::{Attribute, AttributeLoc};
 use inkwell::types::{
@@ -110,6 +111,9 @@ impl<'ctx> Lowerer<'ctx> {
         }
         if self.target.arch() == super::Arch::Arm {
             return self.c_sig_arm32(kinds, ret);
+        }
+        if self.target.arch() == super::Arch::Wasm32 {
+            return self.c_sig_wasm(kinds, ret);
         }
         if self.target.is_windows() {
             return self.c_sig_win(kinds, ret);
@@ -226,17 +230,6 @@ impl<'ctx> Lowerer<'ctx> {
         {
             add(AttributeLoc::Return, attribute);
         }
-    }
-
-    /// A `byval` copy's alignment: 8 bytes, but on 32-bit ARM the
-    /// struct's own, at least 4, as AAPCS places it.
-    fn byval_align(&self, ty: &Type, eight: Attribute) -> Attribute {
-        if self.target.arch() != super::Arch::Arm {
-            return eight;
-        }
-        let (_, align) = super::structs::layout(ty, &self.structs, &self.enums, 4);
-        let kind = Attribute::get_named_enum_kind_id("align");
-        self.context.create_enum_attribute(kind, align.clamp(4, 8))
     }
 
     fn named_struct(&self, ty: &Type) -> StructType<'ctx> {

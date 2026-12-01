@@ -77,6 +77,13 @@ hello from C
   task while C waits, so it may use scopes and channels, but it gets no
   capabilities. `lughac build --shared lib.la` makes `liblib.so` (and
   `lib.h`) from a file with such functions and no `main`.
+- **WebAssembly for a host that gives nothing:** `lughac build --shared
+  --target=wasm32-unknown-unknown lib.la` makes `lib.wasm`, which imports
+  nothing and exports the same functions and `memory`. The host calls one
+  at a time, and a panic traps the call (`defer`s don't run). An export
+  can't reach tasks, scopes, channels, waits, printing, the operating
+  system, or `blocking` C (E0515); a `[link] c` file is compiled in and
+  can export names the host needs with `__attribute__((export_name("…")))`.
 - **Kotlin and Java (Android apps too):** `lughac build --shared --jni
   com.example.Words lib.la` also writes `com/example/Words.kt`, an `object`
   whose methods are the exports (`word_count` is `Words.wordCount`;

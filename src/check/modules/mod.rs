@@ -6,7 +6,7 @@
 mod entries;
 mod lookup;
 
-pub use entries::{check_modules, check_shared, check_test_roots, check_tests};
+pub use entries::{check_hostless, check_modules, check_shared, check_test_roots, check_tests};
 
 use std::collections::HashMap;
 
@@ -53,16 +53,27 @@ impl<'a> Origin<'a> {
 }
 
 /// Checks `units`; with `tests`, lists the tests of that many first units;
-/// with `library`, as a shared library's: exports, no `main`.
+/// with `library`, as a shared library's: exports, no `main`; with
+/// `hostless`, as a module with no host's (E0515).
 fn check_with(
     units: &[Unit],
     tests: Option<usize>,
-    library: bool,
+    (library, hostless): (bool, bool),
 ) -> Result<(Checked, Vec<Diagnostic>), Vec<Diagnostic>> {
     let (mut checker, monos, layouts, used) = run_with(units, tests.is_some(), library);
-    // Once every body is typed: what `realtime` callbacks reach.
+    // Once every body is typed: what `realtime` callbacks reach, and a
+    // module with no host's exports.
     let realtime = super::realtime::check(units, &checker);
     checker.diagnostics.extend(realtime);
+    // Only for a program that is otherwise sound: its calls are known.
+    let sound = !checker
+        .diagnostics
+        .iter()
+        .any(|d| d.severity == Severity::Error);
+    if hostless && sound {
+        let found = super::hostless::check(units, &checker);
+        checker.diagnostics.extend(found);
+    }
     let elements = super::views::plain_elements(&checker);
     checker.diagnostics.extend(elements);
     if checker

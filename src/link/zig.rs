@@ -40,21 +40,41 @@ pub fn zig_triple(triple: &str) -> Option<&'static str> {
         // MinGW's headers and import libraries, Windows' own C runtime (UCRT).
         "x86_64-pc-windows-gnu" => Some("x86_64-windows-gnu"),
         "aarch64-pc-windows-gnu" => Some("aarch64-windows-gnu"),
+        // zig's C library for WebAssembly is wasi-libc's: only the parts
+        // that need no host are linked into a module (`link_args`).
+        "wasm32-unknown-unknown" => Some("wasm32-wasi"),
         _ => None,
     }
 }
 
-/// The macros every C file compiled for `triple` gets: on 32-bit ARM with
+/// The flags every C file compiled for `triple` gets: on 32-bit ARM with
 /// glibc, 64-bit times and file offsets, which glibc gives there only when
 /// asked (musl always does), so dates past 2038 and files past 2 GiB work
 /// as on any other target, and a package's C files agree with the runtime.
-pub fn defines(triple: &str) -> &'static [&'static str] {
-    if triple == "armv7-unknown-linux-gnueabihf" {
-        &["-D_TIME_BITS=64", "-D_FILE_OFFSET_BITS=64"]
-    } else {
-        &[]
+/// For WebAssembly, the C library's headers for signals, `mmap` and process
+/// clocks, which it otherwise refuses (their declarations are compiled,
+/// but nothing that needs a host is linked); and neither a stack protector
+/// nor undefined behaviour's reports, which zig compiles C with when not
+/// optimizing and whose support code reads randomness and prints, which a
+/// module can't: undefined behaviour still traps.
+pub fn c_flags(triple: &str) -> &'static [&'static str] {
+    match triple {
+        "armv7-unknown-linux-gnueabihf" => &["-D_TIME_BITS=64", "-D_FILE_OFFSET_BITS=64"],
+        "wasm32-unknown-unknown" => &[
+            "-D_WASI_EMULATED_MMAN",
+            "-D_WASI_EMULATED_SIGNAL",
+            "-D_WASI_EMULATED_PROCESS_CLOCKS",
+            "-fno-stack-protector",
+            "-fsanitize-trap=undefined",
+        ],
+        _ => &[],
     }
 }
+
+/// The bytes of a WebAssembly module's stack: 1 MiB, a power of two, so
+/// the stack check finds its bottom as on any stack, with 768 KiB for
+/// Lugha code past the check's reserve.
+pub const WASM_STACK: u32 = 1 << 20;
 
 /// The arguments zig's link takes beyond `cc`'s for `triple`: its
 /// unwinder, since zig links none for C programs on Linux and panics
@@ -72,6 +92,9 @@ pub fn link_args(triple: &str) -> Vec<OsString> {
     if triple.contains("-apple-") {
         return Vec::new();
     }
+    if triple.starts_with("wasm32-") {
+        return wasm_link_args();
+    }
     let mut args = vec![OsString::from("-lunwind")];
     // `-musl` and `-musleabihf`.
     if triple.contains("-musl") {
@@ -88,6 +111,24 @@ pub fn link_args(triple: &str) -> Vec<OsString> {
         args.push(OsString::from("-lcrypt32"));
     }
     args
+}
+
+/// A WebAssembly module's link: a reactor, zig's module with no `main`,
+/// whose start files import nothing and export `_initialize` (C's
+/// constructors, which a host may run first); its stack first in memory,
+/// at 0, so it ends at [`WASM_STACK`] and an overflow traps rather than
+/// running into data; only what its exports reach (`--gc-sections`); and
+/// stripped, since nothing reads debug information for Lugha code.
+fn wasm_link_args() -> Vec<OsString> {
+    [
+        "-mexec-model=reactor".to_string(),
+        format!("-Wl,-z,stack-size={WASM_STACK}"),
+        "-Wl,--gc-sections".to_string(),
+        "-s".to_string(),
+    ]
+    .into_iter()
+    .map(OsString::from)
+    .collect()
 }
 
 /// The version `zig version` printed: `MAJOR.MINOR.PATCH`, with anything
@@ -159,14 +200,14 @@ mod tests {
     #[test]
     fn only_32_bit_arm_glibc_asks_for_64_bit_times() {
         assert_eq!(
-            super::defines("armv7-unknown-linux-gnueabihf"),
+            super::c_flags("armv7-unknown-linux-gnueabihf"),
             ["-D_TIME_BITS=64", "-D_FILE_OFFSET_BITS=64"]
         );
         for triple in [
             "armv7-unknown-linux-musleabihf",
             "aarch64-unknown-linux-gnu",
         ] {
-            assert!(super::defines(triple).is_empty(), "{triple}");
+            assert!(super::c_flags(triple).is_empty(), "{triple}");
         }
     }
 
@@ -182,6 +223,7 @@ mod tests {
             ("aarch64-apple-darwin", "aarch64-macos.14.4-none"),
             ("x86_64-pc-windows-gnu", "x86_64-windows-gnu"),
             ("aarch64-pc-windows-gnu", "aarch64-windows-gnu"),
+            ("wasm32-unknown-unknown", "wasm32-wasi"),
         ];
         for (llvm, zig) in table {
             assert_eq!(zig_triple(llvm), Some(zig), "{llvm}");
@@ -232,6 +274,25 @@ mod tests {
         ] {
             assert!(!strings(other).contains(&"-s".to_string()), "{other}");
         }
+    }
+
+    #[test]
+    fn a_wasm_module_links_as_a_stripped_reactor() {
+        let args: Vec<String> = link_args("wasm32-unknown-unknown")
+            .into_iter()
+            .map(|a| a.into_string().unwrap())
+            .collect();
+        assert_eq!(
+            args,
+            [
+                "-mexec-model=reactor",
+                "-Wl,-z,stack-size=1048576",
+                "-Wl,--gc-sections",
+                "-s"
+            ]
+        );
+        assert!(super::WASM_STACK.is_power_of_two());
+        assert!(super::c_flags("wasm32-unknown-unknown").contains(&"-fno-stack-protector"));
     }
 
     #[test]

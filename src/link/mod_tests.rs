@@ -17,6 +17,7 @@ fn runtime_parts_join_in_order_core_first() {
             "os/darwin/",
             "os/windows/",
             "os/android/",
+            "os/wasm/",
             "os/posix/dir_walk"
         ]),
         RUNTIME_SOURCE
@@ -24,11 +25,27 @@ fn runtime_parts_join_in_order_core_first() {
     assert_eq!(super::runtime_source(super::System::Linux), RUNTIME_SOURCE);
     assert_eq!(
         super::runtime_source(super::System::MacOs),
-        joined(&["os/linux/", "os/windows/", "os/android/"])
+        joined(&["os/linux/", "os/windows/", "os/android/", "os/wasm/"])
     );
     assert_eq!(
         super::runtime_source(super::System::Windows),
-        joined(&["os/linux/", "os/darwin/", "os/android/", "os/posix/"])
+        joined(&[
+            "os/linux/",
+            "os/darwin/",
+            "os/android/",
+            "os/wasm/",
+            "os/posix/"
+        ])
+    );
+    assert_eq!(
+        super::runtime_source(super::System::Wasm),
+        joined(&[
+            "os/linux/",
+            "os/darwin/",
+            "os/windows/",
+            "os/android/",
+            "os/posix/"
+        ])
     );
     for only in super::WINDOWS_ONLY {
         assert!(

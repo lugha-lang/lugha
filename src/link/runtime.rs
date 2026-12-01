@@ -164,8 +164,9 @@ pub(super) fn compile(
     // Unwind tables: a panic unwinds through the runtime's own frames.
     let mut flags = vec![std::ffi::OsString::from("-O2"), "-funwind-tables".into()];
     // Position-independent, so a shared library can hold it too (it costs
-    // an executable nothing); Windows' code needs no such flag.
-    if system != super::System::Windows {
+    // an executable nothing); Windows' code needs no such flag, and a
+    // WebAssembly module's would import its memory's layout.
+    if !matches!(system, super::System::Windows | super::System::Wasm) {
         flags.push("-fPIC".into());
     }
     // A shared library's runtime finds its thread-locals as a library must

@@ -55,7 +55,8 @@ static int64_t rc_checked_holders(int64_t count) {
 static void rc_check_owner(int64_t count) {
     int64_t maker = (count >> 32) & RC_OWNER_BITS;
     int64_t user = task_number() & RC_OWNER_BITS;
-    if (maker != user) {
+    // A WebAssembly module never checks (one task), and has no stderr.
+    if (maker != user && !LUGHA_RT_WASM) {
         fflush(stdout);
         fprintf(stderr,
                 "panic: an unshared object reached a second task (made by task %" PRId64

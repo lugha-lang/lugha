@@ -221,6 +221,7 @@ fn target_machine(opt: OptLevel, cpu: Cpu, target: Target) -> Result<TargetMachi
         Arch::X86_64 => LlvmTarget::initialize_x86(&config),
         Arch::Aarch64 => LlvmTarget::initialize_aarch64(&config),
         Arch::Arm => LlvmTarget::initialize_arm(&config),
+        Arch::Wasm32 => LlvmTarget::initialize_webassembly(&config),
     }
     let triple = TargetTriple::create(target.llvm_triple());
     let llvm = LlvmTarget::from_triple(&triple).map_err(|e| CodegenError::Emit(e.to_string()))?;
@@ -236,6 +237,9 @@ fn target_machine(opt: OptLevel, cpu: Cpu, target: Target) -> Result<TargetMachi
         // zig's baseline, which the runtime is compiled for: ARMv7-A (from
         // the triple) with NEON, as every Raspberry Pi from the 2 on has.
         (t, _) if t.arch() == Arch::Arm => ("generic".to_string(), "+neon".to_string()),
+        // What every engine runs (Wasmtime, V8, Wasmer): LLVM's generic
+        // set, with no exceptions, no threads and 32-bit memory.
+        (t, _) if t.arch() == Arch::Wasm32 => ("generic".to_string(), String::new()),
         (_, Cpu::X86_64) => ("x86-64".to_string(), String::new()),
         (_, Cpu::V2) => ("x86-64-v2".to_string(), String::new()),
         (_, Cpu::V3) => ("x86-64-v3".to_string(), String::new()),
@@ -245,15 +249,15 @@ fn target_machine(opt: OptLevel, cpu: Cpu, target: Target) -> Result<TargetMachi
             TargetMachine::get_host_cpu_features().to_string(),
         ),
     };
+    // A WebAssembly module is one linked whole at fixed addresses:
+    // position-independent code there would import its memory's layout.
+    let reloc = if target.arch() == Arch::Wasm32 {
+        RelocMode::Static
+    } else {
+        RelocMode::PIC
+    };
     let machine = llvm
-        .create_target_machine(
-            &triple,
-            &cpu,
-            &features,
-            level,
-            RelocMode::PIC,
-            CodeModel::Default,
-        )
+        .create_target_machine(&triple, &cpu, &features, level, reloc, CodeModel::Default)
         .ok_or_else(|| CodegenError::Emit(format!("LLVM has no target machine for {triple}")))?;
     // Codegen's own layouts take the pointer size from the target table.
     assert_eq!(

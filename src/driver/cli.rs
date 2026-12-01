@@ -314,6 +314,8 @@ pub(super) enum TargetArg {
     Armv7,
     #[value(name = "armv7-unknown-linux-musleabihf")]
     Armv7Musl,
+    #[value(name = "wasm32-unknown-unknown")]
+    Wasm32,
 }
 
 impl From<TargetArg> for Target {
@@ -330,6 +332,7 @@ impl From<TargetArg> for Target {
             TargetArg::X86_64Android => Target::X86_64Android,
             TargetArg::Armv7 => Target::Armv7Linux,
             TargetArg::Armv7Musl => Target::Armv7LinuxMusl,
+            TargetArg::Wasm32 => Target::Wasm32,
         }
     }
 }
@@ -381,6 +384,7 @@ mod tests {
             "aarch64-linux-android",
             "armv7-unknown-linux-gnueabihf",
             "armv7-unknown-linux-musleabihf",
+            "wasm32-unknown-unknown",
         ] {
             assert!(
                 arm_with_cpu(&[

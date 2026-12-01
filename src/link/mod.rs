@@ -21,6 +21,8 @@ pub mod runtime;
 mod runtime_parts;
 mod runtime_symbols;
 mod shared;
+mod systems;
+pub mod wasm;
 pub mod zig;
 
 use std::ffi::OsString;
@@ -29,11 +31,12 @@ use std::path::{Path, PathBuf};
 
 pub use self::errors::{LinkError, foreign_refusals};
 pub use self::inputs::{Plan, PlanError};
-pub use self::runtime_parts::{
-    ANDROID_ONLY, DARWIN_ONLY, LINUX_ONLY, POSIX_ONLY, RUNTIME_PARTS, RUNTIME_SOURCE, System,
-    WINDOWS_ONLY, runtime_source,
-};
+pub use self::runtime_parts::{RUNTIME_PARTS, RUNTIME_SOURCE};
 pub use self::runtime_symbols::RUNTIME_SYMBOLS;
+pub use self::systems::{
+    ANDROID_ONLY, DARWIN_ONLY, LINUX_ONLY, POSIX_ONLY, System, WASM_ONLY, WINDOWS_ONLY,
+    runtime_source,
+};
 
 /// The folder holding the running lughac, links resolved: where a
 /// download keeps what it ships beside it. `None` if the system won't say.
@@ -100,7 +103,11 @@ pub fn link_with(
 ) -> Result<(), LinkError> {
     // Compiled C objects are kept between builds.
     let cache = object_cache::Cache::open(cc);
-    let shims = c_files::compile(&plan.c_files, (temp, system != System::Windows), &cache)?;
+    // Position-independent where a shared library may hold them: not
+    // Windows' code, nor a WebAssembly module's, which would import its
+    // memory's layout.
+    let pic = !matches!(system, System::Windows | System::Wasm);
+    let shims = c_files::compile(&plan.c_files, (temp, pic), &cache)?;
     let variant = (plan.tls.is_some(), plan.crypto.is_some());
     let openssl = plan
         .tls
@@ -126,7 +133,11 @@ pub fn link_with(
         Err(e) => return Err(LinkError::Io(e)),
     };
     if out.status.success() {
-        return Ok(());
+        return if system == System::Wasm {
+            host_free(output)
+        } else {
+            Ok(())
+        };
     }
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
     // A TLS or crypto program on a machine without OpenSSL's headers or libraries.
@@ -142,6 +153,30 @@ pub fn link_with(
             status: out.status.code(),
             stderr,
         }),
+    }
+}
+
+/// That the WebAssembly module `output` imports nothing: a host that
+/// gives it nothing couldn't load it.
+///
+/// # Errors
+///
+/// [`LinkError::WasmImports`] naming what it imports, and
+/// [`LinkError::Io`] when it can't be read back or isn't a module.
+fn host_free(output: &Path) -> Result<(), LinkError> {
+    let bytes = std::fs::read(output).map_err(LinkError::Io)?;
+    match wasm::imports(&bytes) {
+        Some(found) if found.is_empty() => Ok(()),
+        Some(found) => {
+            // A module its host couldn't load isn't left behind; if it
+            // can't be removed, the error still says why.
+            let _ = std::fs::remove_file(output);
+            Err(LinkError::WasmImports(found))
+        }
+        None => Err(LinkError::Io(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("{} isn't a WebAssembly module", output.display()),
+        ))),
     }
 }
 

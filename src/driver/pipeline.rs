@@ -124,9 +124,15 @@ pub(super) fn front(path: &Path, mode: Mode) -> Result<Front, Failure> {
     check_parsed(parsed(path, mode)?, Checking::Program)
 }
 
-/// [`front`] for `build --shared`: no `main`, and the functions C calls.
-pub(super) fn front_shared(path: &Path, mode: Mode) -> Result<Front, Failure> {
-    check_parsed(parsed(path, mode)?, Checking::Shared)
+/// [`front`] for `build --shared`: no `main`, and the functions C calls;
+/// with `hostless`, for a module whose host gives it nothing.
+pub(super) fn front_shared(path: &Path, mode: Mode, hostless: bool) -> Result<Front, Failure> {
+    let how = if hostless {
+        Checking::Hostless
+    } else {
+        Checking::Shared
+    };
+    check_parsed(parsed(path, mode)?, how)
 }
 
 /// [`parsed`] for `lughac test` and `lughac check`: a file in its package's
@@ -231,11 +237,13 @@ pub(super) fn front_partial(
 }
 
 /// How a parsed program is checked: as a program, as tests (listing those
-/// of that many first modules), or as a shared library.
+/// of that many first modules), as a shared library, or as a module with
+/// no host.
 enum Checking {
     Program,
     Tests(usize),
     Shared,
+    Hostless,
 }
 
 /// Checks a parsed program `how` it is to be built.
@@ -259,6 +267,7 @@ fn check_parsed(mut front: Front, how: Checking) -> Result<Front, Failure> {
     let result = match how {
         Checking::Tests(roots) => check::check_test_roots(&units, roots),
         Checking::Shared => check::check_shared(&units),
+        Checking::Hostless => check::check_hostless(&units),
         Checking::Program => check::check_modules(&units),
     };
     match result {

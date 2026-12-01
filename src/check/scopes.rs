@@ -89,6 +89,7 @@ impl Checker {
     /// first failure.
     pub(super) fn scope_expr(&mut self, scope: &ScopeExpr, expect: Option<&Expect>) -> Type {
         self.uses_tasks = true;
+        self.effect("scope", "makes a scope for tasks", scope.name.span);
         let inner = match expect.map(|e| &e.ty) {
             Some(Type::Enum(k, args)) if k == RESULT && args.len() == 2 => {
                 Some(Expect::of(args[0].clone()))

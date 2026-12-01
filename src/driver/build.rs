@@ -24,7 +24,7 @@ pub(super) fn build(
     let front: Front = if let Some(Emit::Ast) = emit {
         pipeline::parsed(file, mode)?
     } else if shared {
-        pipeline::front_shared(file, mode)?
+        pipeline::front_shared(file, mode, code.2.is_wasm())?
     } else {
         pipeline::front(file, mode)?
     };

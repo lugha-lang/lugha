@@ -92,7 +92,7 @@ impl Compiler {
         let triple = zig::zig_triple(target).expect("every --target has a zig spelling");
         // The runtime is built for the baseline CPU, as `cc` builds it.
         let mut args = vec!["cc", "-target", triple, "-mcpu=baseline"];
-        args.extend(zig::defines(target));
+        args.extend(zig::c_flags(target));
         // zig's cache goes in lughac's, so a read-only HOME still works.
         let envs = cache.map_or_else(Vec::new, |dir| {
             ["ZIG_GLOBAL_CACHE_DIR", "ZIG_LOCAL_CACHE_DIR"]

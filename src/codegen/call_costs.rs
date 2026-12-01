@@ -195,11 +195,14 @@ impl<'ctx> Lowerer<'ctx> {
 
     /// The stack pointer, read where it is (`llvm.read_register`), which
     /// neither makes a frame nor counts as a side effect; as an `i64`.
+    /// WebAssembly's is a global LLVM can't name as a register, which
+    /// `llvm.stacksave` reads.
     fn stack_pointer(&mut self) -> inkwell::values::IntValue<'ctx> {
         let usize_type = self.usize_type();
         let name = match self.target.arch() {
             super::Arch::X86_64 => "rsp",
             super::Arch::Aarch64 | super::Arch::Arm => "sp",
+            super::Arch::Wasm32 => return self.stack_saved(),
         };
         let read = inkwell::intrinsics::Intrinsic::find("llvm.read_register")
             .and_then(|i| i.get_declaration(&self.module, &[usize_type.into()]))
@@ -215,6 +218,23 @@ impl<'ctx> Lowerer<'ctx> {
             unreachable!("llvm.read_register returns the register")
         };
         self.widened(sp.into_int_value())
+    }
+
+    /// The stack pointer as `llvm.stacksave` gives it, as an `i64`.
+    fn stack_saved(&mut self) -> inkwell::values::IntValue<'ctx> {
+        let (ptr, usize_type) = (self.context.ptr_type(Default::default()), self.usize_type());
+        let save = Intrinsic::find("llvm.stacksave")
+            .and_then(|i| i.get_declaration(&self.module, &[ptr.into()]))
+            .expect("LLVM has llvm.stacksave");
+        let site = self.builder.build_call(save, &[], "sp").expect(POSITIONED);
+        let ValueKind::Basic(sp) = site.try_as_basic_value() else {
+            unreachable!("llvm.stacksave returns a pointer")
+        };
+        let sp = self
+            .builder
+            .build_ptr_to_int(sp.into_pointer_value(), usize_type, "sp.at")
+            .expect(POSITIONED);
+        self.widened(sp)
     }
 
     /// `value`, a pointer-sized integer, as an `i64`.

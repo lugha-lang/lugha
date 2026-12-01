@@ -61,6 +61,7 @@ mod globs;
 mod handles;
 mod hashing;
 mod helpers;
+mod hostless;
 mod iface_calls;
 mod iface_tables;
 mod iface_values;
@@ -167,7 +168,8 @@ pub use iterators::{ITER, Iteration};
 pub use layouts::UNION_MARK;
 pub use members::{Detail, Member, MemberKind, TypeMembers, type_members, value_members};
 pub use modules::{
-    Origin, Unit, check_modules, check_shared, check_test_roots, check_tests, qualify, symbol,
+    Origin, Unit, check_hostless, check_modules, check_shared, check_test_roots, check_tests,
+    qualify, symbol,
 };
 pub use ordering::ORDERING;
 pub use overloads::interface_of as operator_interface;

@@ -85,6 +85,13 @@ fn elsewhere(target: Target) -> String {
 
 /// [`runner`] on `machine`.
 fn choose(target: Target, machine: &Machine) -> Result<Runner, String> {
+    // A module with no `main`, for the host that loads it: nothing to start.
+    if target.is_wasm() {
+        return Err(format!(
+            "a module built for {} isn't a program: build it with `lughac build --shared` and load it from its host",
+            target.triple()
+        ));
+    }
     // A Mac runs its own builds directly, and nothing else: no qemu-user
     // there, nor Linux's kernel for an ELF.
     if machine.mac {
@@ -110,6 +117,7 @@ fn choose(target: Target, machine: &Machine) -> Result<Runner, String> {
                     Arch::X86_64 => "x86-64",
                     Arch::Aarch64 => "ARM64",
                     Arch::Arm => "32-bit ARM",
+                    Arch::Wasm32 => unreachable!("WebAssembly is refused first"),
                 }
             )),
             Target::Aarch64MacOs => Err(format!(
@@ -142,6 +150,7 @@ fn choose(target: Target, machine: &Machine) -> Result<Runner, String> {
         Arch::X86_64 => ("qemu-x86_64", "x86_64-linux-gnu"),
         Arch::Aarch64 => ("qemu-aarch64", "aarch64-linux-gnu"),
         Arch::Arm => ("qemu-arm", "arm-linux-gnueabihf"),
+        Arch::Wasm32 => unreachable!("WebAssembly is refused first"),
     };
     let triple = target.triple();
     if !(machine.has)(qemu) {
@@ -161,6 +170,7 @@ fn choose(target: Target, machine: &Machine) -> Result<Runner, String> {
                 Arch::X86_64 => ("an x86-64", "libc6-amd64-cross"),
                 Arch::Aarch64 => ("an ARM64", "libc6-arm64-cross"),
                 Arch::Arm => ("a 32-bit ARM", "libc6-armhf-cross"),
+                Arch::Wasm32 => unreachable!("WebAssembly is refused first"),
             };
             let musl = triple.replace("-gnu", "-musl");
             return Err(format!(
@@ -336,6 +346,14 @@ mod tests {
                 assert!(refused.contains("runs only on Android"), "{refused}");
                 assert!(refused.contains("adb shell"), "{refused}");
             }
+        }
+    }
+
+    #[test]
+    fn a_wasm_module_is_never_run_here() {
+        for arch in [Arch::X86_64, Arch::Aarch64] {
+            let refused = on(arch, Target::Wasm32, true).unwrap_err();
+            assert!(refused.contains("isn't a program"), "{refused}");
         }
     }
 

@@ -1,4 +1,4 @@
-## FEATURE: WebAssembly modules for hosts that give nothing (`wasm32-unknown-unknown`, `--shared`): milestone (next free at merge)
+## FEATURE: WebAssembly modules for hosts that give nothing (`wasm32-unknown-unknown`, `--shared`): milestone 297
 
 ## OBJECTIVE
 
@@ -8,7 +8,9 @@ A Lugha library builds into a WebAssembly module that a host loads with no impor
 // sum.la
 extern fun sum_to(n: i64): i64 {
     let mut total = 0;
-    for i of 1..=n { total += i; }
+    for i in 1..n + 1 {
+        total += i;
+    }
     total
 }
 ```
@@ -145,3 +147,16 @@ For Rapidkoi, the app's package adds a small C file through `[link] c = ["glue.c
 5. **Exports are declared as elsewhere.** The C file's `export_name` covers names a host requires, so lughac knows nothing about any one host.
 6. **The stack goes first in memory, at a power-of-two size,** so the stack mask works unchanged.
 7. **A new decision, 234:** WebAssembly in two steps, host-less modules (this PRP) then WASI programs; wasm32; and panics as traps until WASI.
+
+## CHANGED WHILE BUILDING (for review)
+
+1. **A reactor, so `_initialize` is exported too.** zig links its start files whatever `-nostartfiles` says; its reactor model (`-mexec-model=reactor`) is the one that imports nothing. It adds `_initialize`, which runs C's constructors; a host may call it first, and Lugha's runtime has none. Rapidkoi looks exports up by name, so an extra one does no harm.
+2. **No `--stack-first`:** zig's linker refuses the flag, and already puts the stack first, at 0, ending at `-z stack-size` (1 MiB).
+3. **`scope` is refused too (E0515),** even with no task inside: its runtime is the scheduler's (waits, the clock), and a scope's only use is tasks. Recording it as an effect also makes a constant's E0445 name the scope before a `spawn` inside it.
+4. **How E0515 finds things:** each export is followed through the calls it reaches, as a constant's value is (`check/hostless.rs`, beside `purity.rs`), refusing every effect (`spawn`, `scope`, `Chan.new`, printing intrinsics, any `$os` operation) and C that is `blocking` or takes `spawned`/`realtime` callbacks. It points at the export's call leading there, its help the path (`` `nap` calls `task.sleep`, which uses the operating system ``). It runs only on a program that otherwise type-checks.
+5. **E0339** (new): `[link] libs` for wasm32. E0334 gets wasm's own words.
+6. **The import check runs after every wasm link** (`link/wasm.rs` reads the import section): a module that would import anything is deleted and the build fails (exit 2), naming the imports. It caught the runtime's stdio and clock paths while building.
+7. **C files for wasm32 compile with `-fno-stack-protector -fsanitize-trap=undefined`:** zig compiles C without `-O` in its debug mode, with a stack protector and UBSan's reports, whose support code imports randomness and printing. Undefined behaviour still traps.
+8. **The runtime:** `die`, `panic_with`, `program_exit` and the unwinder trap on wasm (`LUGHA_RT_WASM`); exports run in place, the first call starting the allocator with no region (every block from `calloc`) and the stack mask from the linker's `__stack_low`/`__stack_high`; the hash key is fixed (a module has no randomness). `lugha_rt_task_fiber_main` isn't `used` there, which kept the scheduler alive. `lugha_rt.c`'s string helpers moved to `text/chars.c` to stay under 500 lines.
+9. **`--jni` with wasm32 is exit 2.** `run` and `test` are too, as planned.
+10. **wasmtime in CI** is v49.0.3 (the release Rapidkoi embeds), checked against the SHA-256 GitHub records for the asset. Locally, the run checks were made with Node's WebAssembly (the CLI wasn't installed here), so `tests/wasm.rs`'s wasmtime runs are first exercised in CI.

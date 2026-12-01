@@ -161,3 +161,17 @@ pub(in crate::check) fn shared_empty() -> Diagnostic {
         "write one with a body after `extern`: `extern fun add(a: i64, b: i64): i64 = a + b;`",
     )
 }
+
+/// E0515: an export of a WebAssembly module reaches, at `span`, what a
+/// module with no host can't do; `path` says how ("`f` calls `g`, which
+/// starts a task").
+pub(in crate::check) fn hostless(path: &str, span: Span) -> Diagnostic {
+    Diagnostic::error(
+        "E0515",
+        "this can't run in a module for wasm32-unknown-unknown",
+        span,
+    )
+    .with_help(format!(
+        "{path}; a module there runs one call at a time and gets nothing from its host: no tasks, channels, actors, waiting, printing, operating system, or C that blocks or calls back later"
+    ))
+}

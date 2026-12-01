@@ -44,7 +44,9 @@
 #include <sched.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
+#if !defined(__wasm__)
 #include <sys/wait.h>
+#endif
 #include <unistd.h>
 #endif
 #include <errno.h>
@@ -67,6 +69,13 @@
 #include <string.h>
 #include <time.h>
 #include <unwind.h>
+
+/* 1 in a WebAssembly module: no process, no stderr, no unwinding. */
+#if defined(__wasm__)
+#define LUGHA_RT_WASM 1
+#else
+#define LUGHA_RT_WASM 0
+#endif
 
 /* A Lugha string: length, then the bytes and a terminating NUL. */
 typedef struct {
@@ -346,8 +355,14 @@ void lugha_rt_init(int32_t argc, char **argv) {
 static pthread_mutex_t exit_lock = PTHREAD_MUTEX_INITIALIZER;
 
 __attribute__((noreturn)) static void program_exit(int code) {
+#if defined(__wasm__)
+    // A WebAssembly module has no process: the call traps, as its host sees.
+    (void)code;
+    __builtin_trap();
+#else
     pthread_mutex_lock(&exit_lock);
     exit(code);
+#endif
 }
 
 static void os_write(FILE *f, const char *text, size_t len);
@@ -355,16 +370,20 @@ static void os_stream_lock(FILE *f);
 static void os_stream_unlock(FILE *f);
 
 static void die(const char *message) {
+#if !defined(__wasm__)
     fflush(stdout);
     os_write(stderr, message, strlen(message));
+#endif
+    (void)message;
     program_exit(101);
 }
 
 /* Prints `panic: <text>` (program data, so never a format string), then
  * unwinds the running task and ends the program or the running actor. */
 static void panic_with(const char *text, size_t len) {
-    // A scope that catches it makes it a value instead.
-    if (!panic_caught()) {
+    // A scope that catches it makes it a value instead. A WebAssembly
+    // module has no stderr: its call traps with nothing printed.
+    if (!panic_caught() && !LUGHA_RT_WASM) {
         fflush(stdout);
         os_stream_lock(stderr);
         os_write(stderr, "panic: ", 7);
@@ -451,50 +470,4 @@ void lugha_rt_panic_bounds(int64_t len, int64_t index, const char *file, int64_t
     panic_format("index out of bounds: the length is %" PRId64 " but the index is %" PRId64
                  " at %s:%" PRId64 ":%" PRId64,
                  len, index, file, line, col);
-}
-
-/* `a + b` for strings: a new string holding both. */
-LughaString *lugha_rt_str_concat(const LughaString *a, const LughaString *b) {
-    int64_t len = a->len + b->len;
-    LughaString *s = lugha_rt_alloc((int64_t)sizeof(LughaString) + len + 1);
-    s->len = len;
-    memcpy(s->bytes, a->bytes, (size_t)a->len);
-    memcpy(s->bytes + a->len, b->bytes, (size_t)b->len);
-    s->bytes[len] = '\0';
-    return s;
-}
-
-/* `s.slice(from, to)`: a new string of the bytes `from..to`. Panics at
- * the caller's location unless 0 <= from <= to <= len, so no byte outside
- * `s` is ever read. */
-LughaString *lugha_rt_str_slice(const LughaString *s, int64_t from, int64_t to, const char *file,
-                                int64_t line, int64_t col) {
-    if (from < 0 || from > to || to > s->len) {
-        panic_format("slice out of bounds: from %" PRId64 " to %" PRId64
-                     " of a string of length %" PRId64 " at %s:%" PRId64 ":%" PRId64,
-                     from, to, s->len, file, line, col);
-    }
-    int64_t len = to - from;
-    LughaString *out = lugha_rt_alloc((int64_t)sizeof(LughaString) + len + 1);
-    out->len = len;
-    memcpy(out->bytes, s->bytes + from, (size_t)len);
-    out->bytes[len] = '\0';
-    return out;
-}
-
-/* `a == b` for strings compares contents; 1 or 0. */
-int32_t lugha_rt_str_eq(const LughaString *a, const LughaString *b) {
-    return a->len == b->len && memcmp(a->bytes, b->bytes, (size_t)a->len) == 0;
-}
-
-/* `a < b` and friends for strings: bytewise, as unsigned
- * values, and a proper prefix is smaller. -1, 0 or 1. Reads only `len` bytes
- * of each, never relying on the terminating NUL. */
-int32_t lugha_rt_str_cmp(const LughaString *a, const LughaString *b) {
-    size_t shorter = (size_t)(a->len < b->len ? a->len : b->len);
-    int order = memcmp(a->bytes, b->bytes, shorter);
-    if (order != 0) {
-        return order < 0 ? -1 : 1;
-    }
-    return a->len < b->len ? -1 : a->len > b->len ? 1 : 0;
 }

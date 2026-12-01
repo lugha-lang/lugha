@@ -1219,7 +1219,7 @@ One platform at a time, each step one or more PRPs [PRT-04]:
 | 5 | Windows: files, processes, environment, sockets, stack overflow, Windows x64 calling rules, `.exe` through zig's MinGW; a Windows CI runner |
 | 6 | Android, through Google's NDK against Android's own C library: command-line programs (`aarch64-linux-android`, `x86_64-linux-android`; PRP-302), then libraries an app's Kotlin or Java code calls (PRP-303); full apps are out of scope [PRT-15] |
 | 6b | 32-bit ARM Linux (ARMv7-A, hard float; PRP-313): 4-byte pointers throughout codegen and the runtime, proven by the whole program suite under qemu-arm, before WebAssembly needs them |
-| 7 | WebAssembly: first modules for hosts that give nothing (`wasm32-unknown-unknown`, `--shared`, no tasks, panics as traps; PRP-312), then WASI programs with one worker, no helper threads, their capabilities and std modules decided first |
+| 7 | WebAssembly: first modules for hosts that give nothing (`wasm32-unknown-unknown`, `--shared`, no tasks, panics as traps; PRP-312, done in milestone 297), then WASI programs with one worker, no helper threads, their capabilities and std modules decided first |
 
 ## 9.4 Deferred
 

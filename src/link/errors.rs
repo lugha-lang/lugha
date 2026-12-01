@@ -60,6 +60,13 @@ pub enum LinkError {
     /// `folder` is the foreign target's OpenSSL, `None` for this machine's.
     #[error("OpenSSL is missing")]
     Tls { span: Span, folder: Option<PathBuf> },
+    /// A WebAssembly module that would import these (`module.name`): what
+    /// it calls needs a host, and the target gives it none.
+    #[error(
+        "the module would import {}: something it calls needs the operating system, which a module for wasm32-unknown-unknown doesn't have",
+        .0.iter().map(|i| format!("`{i}`")).collect::<Vec<_>>().join(", ")
+    )]
+    WasmImports(Vec<String>),
 }
 
 impl LinkError {
@@ -122,7 +129,8 @@ impl LinkError {
             | LinkError::NdkNotFound(_)
             | LinkError::BadCompiler
             | LinkError::Io(_)
-            | LinkError::Failed { .. } => None,
+            | LinkError::Failed { .. }
+            | LinkError::WasmImports(_) => None,
         }
     }
 }
@@ -157,6 +165,9 @@ pub fn foreign_refusals(
         }
         return Ok(None);
     }
+    if target.starts_with("wasm32-") {
+        return hostless_refusals(target, links, (tls, crypto));
+    }
     let mut refused = Vec::new();
     let mut folder = None;
     if let Some(first) = tls.or(crypto) {
@@ -175,6 +186,40 @@ pub fn foreign_refusals(
     refused.extend(pkg_config.map(|span| foreign_pkg_config(span, target)));
     match refused.is_empty() {
         true => Ok(folder),
+        false => Err(refused),
+    }
+}
+
+/// What a WebAssembly module with no host can't link: OpenSSL (E0334),
+/// system libraries (E0339) and `pkg-config` (E0335). Its C files are
+/// compiled for it as for any target.
+fn hostless_refusals(
+    target: &str,
+    links: &[crate::modules::link_table::PackageLink],
+    (tls, crypto): (Option<Span>, Option<Span>),
+) -> Result<Option<Folder>, Vec<Diagnostic>> {
+    use crate::modules::link_table::LinkKey;
+    let ssl = [("std.tls", tls), ("std.crypto", crypto)];
+    let mut refused: Vec<Diagnostic> = ssl
+        .into_iter()
+        .filter_map(|(module, at)| at.map(|span| (module, span)))
+        .map(|(module, span)| {
+            Diagnostic::error("E0334", format!("`{module}` can't be built for {target}"), span)
+                .with_help("a WebAssembly module has no OpenSSL, and nothing from its host to reach the network or randomness through")
+        })
+        .collect();
+    let libs = links
+        .iter()
+        .filter(|l| !l.table.values(LinkKey::Libs).is_empty())
+        .find_map(|l| l.table.line_of(LinkKey::Libs));
+    refused.extend(libs.map(|line| {
+        Diagnostic::error("E0339", format!("`libs` can't be used for {target}"), line.span)
+            .with_help("a WebAssembly module links no system libraries: compile the C it needs from source with `c`")
+    }));
+    let pkg_config = super::Plan::pkg_config_line(links);
+    refused.extend(pkg_config.map(|span| foreign_pkg_config(span, target)));
+    match refused.is_empty() {
+        true => Ok(None),
         false => Err(refused),
     }
 }
@@ -244,6 +289,7 @@ fn exit_text(status: Option<i32>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::modules::link_table::PackageLink;
     use std::ffi::OsString;
 
     const MAC: &str = "aarch64-apple-darwin";
@@ -294,5 +340,39 @@ mod tests {
         assert_eq!(codes(&found), ["E0336"]);
         let text = format!("{:?}", found.unwrap_err()[0]);
         assert!(text.contains("`relative` isn't an absolute path"), "{text}");
+    }
+
+    fn table(lines: &[(crate::modules::link_table::LinkKey, &str)]) -> Vec<PackageLink> {
+        use crate::modules::link_table::{LinkLine, LinkTable};
+        let lines = lines
+            .iter()
+            .map(|(key, value)| LinkLine {
+                key: *key,
+                values: vec![(*value).to_string()],
+                span: at(),
+            })
+            .collect();
+        vec![PackageLink {
+            package: None,
+            folder: std::path::PathBuf::from("."),
+            table: LinkTable { lines },
+        }]
+    }
+
+    #[test]
+    fn a_wasm_module_links_c_files_but_no_openssl_libraries_or_pkg_config() {
+        use crate::modules::link_table::LinkKey;
+        const WASM: &str = "wasm32-unknown-unknown";
+        let env = |_: &str| -> Option<OsString> { panic!("read") };
+        let c = table(&[(LinkKey::C, "glue.c")]);
+        assert_eq!(
+            foreign_refusals((WASM, false), &c, (None, None), &env, None),
+            Ok(None)
+        );
+        let all = table(&[(LinkKey::Libs, "z"), (LinkKey::PkgConfig, "gtk4")]);
+        let found = foreign_refusals((WASM, false), &all, (Some(at()), Some(at())), &env, None);
+        assert_eq!(codes(&found), ["E0334", "E0334", "E0339", "E0335"]);
+        let text = format!("{:?}", found.unwrap_err()[0]);
+        assert!(text.contains("has no OpenSSL"), "{text}");
     }
 }

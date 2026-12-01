@@ -37,6 +37,10 @@ pub enum Target {
     /// 32-bit ARM Linux with musl, `armv7-unknown-linux-musleabihf`:
     /// static executables.
     Armv7LinuxMusl,
+    /// WebAssembly with 32-bit memory and no host, `wasm32-unknown-unknown`:
+    /// a module of exported functions, which imports nothing, for a host
+    /// that gives it nothing (`build --shared` only).
+    Wasm32,
 }
 
 /// A target's processor family: what codegen's instructions, registers and
@@ -50,6 +54,9 @@ pub enum Arch {
     /// 32-bit ARM (ARMv7-A, hard float), AAPCS calling rules with
     /// floating-point arguments in VFP registers.
     Arm,
+    /// WebAssembly with 32-bit memory: clang's C rules, a struct of one
+    /// scalar passed as it, any other through memory.
+    Wasm32,
 }
 
 impl Target {
@@ -67,6 +74,7 @@ impl Target {
             Target::X86_64Android => "x86_64-linux-android",
             Target::Armv7Linux => "armv7-unknown-linux-gnueabihf",
             Target::Armv7LinuxMusl => "armv7-unknown-linux-musleabihf",
+            Target::Wasm32 => "wasm32-unknown-unknown",
         }
     }
 
@@ -97,6 +105,7 @@ impl Target {
             | Target::Aarch64Windows
             | Target::Aarch64Android => Arch::Aarch64,
             Target::Armv7Linux | Target::Armv7LinuxMusl => Arch::Arm,
+            Target::Wasm32 => Arch::Wasm32,
         }
     }
 
@@ -105,7 +114,7 @@ impl Target {
     /// shares with generated code, follow it.
     pub fn pointer_bytes(self) -> u64 {
         match self.arch() {
-            Arch::Arm => 4,
+            Arch::Arm | Arch::Wasm32 => 4,
             Arch::X86_64 | Arch::Aarch64 => 8,
         }
     }
@@ -145,6 +154,12 @@ impl Target {
     /// Android.
     pub fn is_android(self) -> bool {
         matches!(self, Target::Aarch64Android | Target::X86_64Android)
+    }
+
+    /// Whether this is WebAssembly: a module, never an executable, with no
+    /// tasks, no unwinding and nothing of the operating system's.
+    pub fn is_wasm(self) -> bool {
+        self == Target::Wasm32
     }
 
     /// Whether this is the machine lughac runs on, which `run` and `test`
@@ -211,6 +226,7 @@ mod tests {
                 "armv7-unknown-linux-musleabihf",
                 Arch::Arm,
             ),
+            (Target::Wasm32, "wasm32-unknown-unknown", Arch::Wasm32),
         ];
         for (target, triple, arch) in all {
             assert_eq!((target.triple(), target.arch()), (triple, arch));
@@ -218,11 +234,12 @@ mod tests {
     }
 
     #[test]
-    fn only_32_bit_arm_has_4_byte_pointers() {
-        for target in [Target::Armv7Linux, Target::Armv7LinuxMusl] {
+    fn only_32_bit_arm_and_wasm32_have_4_byte_pointers() {
+        for target in [Target::Armv7Linux, Target::Armv7LinuxMusl, Target::Wasm32] {
             assert_eq!(target.pointer_bytes(), 4);
             assert!(!target.is_native() && !target.is_android() && !target.is_windows());
         }
+        assert!(Target::Wasm32.is_wasm() && !Target::Armv7Linux.is_wasm());
         for target in [
             Target::X86_64Linux,
             Target::Aarch64Linux,

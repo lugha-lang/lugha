@@ -10,6 +10,8 @@
  * the C `main` lughac emits, ends the program first, after letting go of
  * `main`'s arguments.
  *
+ * A WebAssembly module never unwinds: a panic traps its call.
+ *
  * A panic while a stack is already unwinding (in a `defer`, say) ends the
  * program at once: its message is printed, but nothing is known about
  * what the frames hold. Only a shield entered while unwinding, cut off at
@@ -85,6 +87,11 @@ void lugha_rt_unwound_to_c(void) {
 /* Unwinds the current fiber: a panic with its message, or a cancellation
  * (silent). A scope catching it takes `in_flight` over. */
 static void start_unwind(bool cancel, const char *text, size_t len) {
+    // A WebAssembly module doesn't unwind: its call traps, `defer`s unrun,
+    // since nothing outside it could see them run.
+    if (LUGHA_RT_WASM) {
+        program_exit(101);
+    }
     bool *unwinding = unwinding_flag();
     if (*unwinding && !(cancel && shield_cut_off())) {
         program_exit(101);
@@ -107,7 +114,9 @@ static void start_unwind(bool cancel, const char *text, size_t len) {
     }
     // The unwind leaves the runtime's sections without closing them.
     rt_drop();
+#if !defined(__wasm__)
     _Unwind_ForcedUnwind(&panic->exception, panic_stop, NULL);
+#endif
     // Only if the unwinder couldn't start: end the task as it is.
     panic_end(text, len);
     program_exit(101);
@@ -117,7 +126,9 @@ static void start_unwind(bool cancel, const char *text, size_t len) {
 static void resume_unwind(Panic *panic) {
     current->in_flight = panic;
     rt_drop();
+#if !defined(__wasm__)
     _Unwind_ForcedUnwind(&panic->exception, panic_stop, NULL);
+#endif
     program_exit(101);
 }
 

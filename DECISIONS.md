@@ -2391,6 +2391,14 @@ Printing sites and `==` reach a type's own plain `show`/`eq` too (`show_instance
 
 **Not now:** ARMv6 and soft float (the Pi Zero and Pi 1); 32-bit Android; lughac itself on 32-bit ARM (programs are built from another machine); growable task stacks, which would lift the 2 500-task ceiling.
 
+### 234. WebAssembly in two steps: modules with no host first — milestone 297 (PRP-312)
+
+**Decision:** the user's choice (2026-12-01): lughac's first WebAssembly target is `wasm32-unknown-unknown` for a host that gives the module nothing (Rapidkoi's guests), built with `build --shared` only; WASI programs (`main`, capabilities, one worker) come later. wasm32, not wasm64: zig carries wasi-libc for it (`malloc`, formatting, `strtod`), every host runs it, and its 4-byte pointers came with decision 232. The module is linked by zig as a reactor with only what needs no host, its stack first in memory (1 MiB, a power of two, so the stack check works unchanged); it imports nothing, which lughac checks after every link, and exports its `extern fun`s, `memory`, `_initialize` (the reactor's, running C constructors) and its C files' `export_name`s. The host calls one export at a time, each running in place with no thread or task. Panics trap without unwinding (no wasm exceptions: they need an unwinder zig doesn't ship, and nothing outside the module could see a `defer` run). What would need a host is refused before linking, with the path to it (E0515): tasks, scopes, channels, actors, waits, printing, the operating system (`$os`), and C that blocks or calls back later; OpenSSL (E0334), `libs` (E0339) and `pkg-config` (E0335) at link. C files compile without a stack protector, with undefined behaviour trapping, since zig's reports of either need randomness and printing.
+
+**Why:** Rapidkoi, the first user, instantiates guests with no imports and calls `handle`/`view` one at a time with fuel; a module of plain exports with C glue for the names a host requires serves it without lughac knowing any one host. Refusing at build time shows a mistake in the editor rather than as a trap.
+
+**Not now:** WASI programs (the next step); tasks on wasm (Asyncify, stack switching); wasm exceptions; wasm64; a guest library for Rapidkoi (its own repository); the module's hash key is fixed and `from_entropy` can't be reached, since a module has no randomness.
+
 ---
 
 ## OPEN — Requires human input before implementation

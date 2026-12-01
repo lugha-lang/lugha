@@ -102,7 +102,7 @@ where
     };
     // `--cpu` names x86-64 levels only: a usage error, as clap's are.
     if cli.command.arm_with_cpu() {
-        let message = "`--cpu` takes x86-64 levels; ARM builds for the baseline ARMv8-A (64-bit) or ARMv7-A (32-bit)";
+        let message = "`--cpu` takes x86-64 levels; ARM builds for the baseline ARMv8-A (64-bit) or ARMv7-A (32-bit), WebAssembly for what every engine runs";
         let error = <Cli as clap::CommandFactory>::command()
             .error(clap::error::ErrorKind::ArgumentConflict, message);
         // Nowhere better to report it; if stderr fails too, the exit code still says so.
@@ -128,9 +128,19 @@ where
         } => {
             let target = target.map_or(Target::native(), Into::into);
             // A musl build is static: there is no shared library to make.
-            if *shared && target.triple().ends_with("-musl") {
-                let message =
-                    "`--shared` needs a target with shared libraries: musl builds are static";
+            // A WebAssembly module is a library: there is no executable.
+            let refused = if *shared && target.triple().ends_with("-musl") {
+                Some("`--shared` needs a target with shared libraries: musl builds are static")
+            } else if !*shared && emit.is_none() && target.is_wasm() {
+                Some(
+                    "a build for wasm32-unknown-unknown makes a module of the functions its host calls: add `--shared`",
+                )
+            } else if jni.is_some() && target.is_wasm() {
+                Some("`--jni` makes a library Java loads, which a WebAssembly module isn't")
+            } else {
+                None
+            };
+            if let Some(message) = refused {
                 let error = <Cli as clap::CommandFactory>::command()
                     .error(clap::error::ErrorKind::ArgumentConflict, message);
                 // Nowhere better to report it; the exit code still says so.

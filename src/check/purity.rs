@@ -55,7 +55,7 @@ fn shown(key: &str) -> String {
 }
 
 /// "`a` calls `b`, which calls `c`, which reads files", shortened past [`SHOWN`].
-fn path_text(names: &[String], reason: &str) -> String {
+pub(super) fn path_text(names: &[String], reason: &str) -> String {
     let mut names: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
     if names.len() > SHOWN {
         let last = names.pop().expect("longer than SHOWN");
@@ -181,7 +181,10 @@ impl Checker {
 }
 
 /// The functions from a constant's value to node `at`, as written.
-fn names(nodes: &[(Instance, Option<usize>, Span, usize)], mut at: usize) -> Vec<String> {
+pub(super) fn names(
+    nodes: &[(Instance, Option<usize>, Span, usize)],
+    mut at: usize,
+) -> Vec<String> {
     let mut path = Vec::new();
     while let Some(parent) = nodes[at].1 {
         path.push(shown(&nodes[at].0.key));
@@ -193,7 +196,10 @@ fn names(nodes: &[(Instance, Option<usize>, Span, usize)], mut at: usize) -> Vec
 
 /// Where the constant's value makes the call leading to node `at`, unless
 /// `at` is the value itself.
-fn step_from_root(nodes: &[(Instance, Option<usize>, Span, usize)], mut at: usize) -> Option<Span> {
+pub(super) fn step_from_root(
+    nodes: &[(Instance, Option<usize>, Span, usize)],
+    mut at: usize,
+) -> Option<Span> {
     let mut step = None;
     while let Some(parent) = nodes[at].1 {
         step = Some(nodes[at].2);
@@ -286,7 +292,7 @@ mod tests {
             ("debug(\"hi\"); 1", "`f` calls `debug`, which prints"),
             (
                 "let r = scope s { s.spawn(g()); }; 1",
-                "`f` calls `spawn`, which starts a task",
+                "`f` calls `scope`, which makes a scope for tasks",
             ),
             (
                 "let c = Chan<i64>.new(0); 1",

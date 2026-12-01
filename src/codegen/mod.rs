@@ -11,6 +11,7 @@ mod bits;
 mod c_abi;
 mod c_abi_arm;
 mod c_abi_arm32;
+mod c_abi_wasm;
 mod c_abi_win;
 mod c_arrays;
 mod c_calls;

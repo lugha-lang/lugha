@@ -11,7 +11,7 @@ use crate::diagnostic::Diagnostic;
 ///
 /// Every diagnostic found (errors and warnings) when there is at least one error.
 pub fn check_modules(units: &[Unit]) -> Result<(Checked, Vec<Diagnostic>), Vec<Diagnostic>> {
-    check_with(units, None, false)
+    check_with(units, None, (false, false))
 }
 
 /// [`check_modules`] for `lughac test`: the main file
@@ -34,7 +34,7 @@ pub fn check_test_roots(
     units: &[Unit],
     roots: usize,
 ) -> Result<(Checked, Vec<Diagnostic>), Vec<Diagnostic>> {
-    check_with(units, Some(roots), false)
+    check_with(units, Some(roots), (false, false))
 }
 
 /// [`check_modules`] for `lughac build --shared`: the main file has no
@@ -44,5 +44,16 @@ pub fn check_test_roots(
 ///
 /// As [`check_modules`].
 pub fn check_shared(units: &[Unit]) -> Result<(Checked, Vec<Diagnostic>), Vec<Diagnostic>> {
-    check_with(units, None, true)
+    check_with(units, None, (true, false))
+}
+
+/// [`check_shared`] for a WebAssembly module with no host: no export may
+/// reach a task, a channel, a wait, printing, the operating system, or C
+/// that blocks or calls back later (E0515).
+///
+/// # Errors
+///
+/// As [`check_modules`].
+pub fn check_hostless(units: &[Unit]) -> Result<(Checked, Vec<Diagnostic>), Vec<Diagnostic>> {
+    check_with(units, None, (true, true))
 }

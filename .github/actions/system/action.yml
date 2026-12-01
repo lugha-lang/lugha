@@ -3,7 +3,7 @@
 # cache of their .deb files when it has them, so a slow mirror costs only the
 # package lists.
 name: System
-description: Ubuntu packages (cached .deb files) and zig, checked against its SHA-256
+description: Ubuntu packages (cached .deb files), zig and wasmtime, each checked against its SHA-256
 
 runs:
   using: composite
@@ -53,3 +53,18 @@ runs:
         mkdir -p /opt/zig
         tar -xJf /tmp/zig.tar.xz -C /opt/zig
         echo "/opt/zig/$ZIG" >> "$GITHUB_PATH"
+
+    - name: Install wasmtime
+      # Runs the WebAssembly modules tests/wasm.rs builds. The release is
+      # pinned, and its tarball checked against the SHA-256 GitHub records
+      # for the release's asset before unpacking.
+      shell: bash
+      env:
+        WASMTIME: wasmtime-v49.0.3-x86_64-linux
+        WASMTIME_SHA256: 4001225413f208345b980525f31c4080e1873808b38d0ddc7918497340667fbb
+      run: |
+        curl --proto '=https' --tlsv1.2 -sSfL -o /tmp/wasmtime.tar.xz "https://github.com/bytecodealliance/wasmtime/releases/download/v49.0.3/$WASMTIME.tar.xz"
+        echo "$WASMTIME_SHA256  /tmp/wasmtime.tar.xz" | sha256sum -c -
+        mkdir -p /opt/wasmtime
+        tar -xJf /tmp/wasmtime.tar.xz -C /opt/wasmtime
+        echo "/opt/wasmtime/$WASMTIME" >> "$GITHUB_PATH"

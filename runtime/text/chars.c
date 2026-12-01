@@ -1,6 +1,7 @@
 
-/* Characters: a `char` is a Unicode scalar
- * value, written as UTF-8 when printed or turned into text. */
+/* Characters and strings: a `char` is a Unicode scalar value, written as
+ * UTF-8 when printed or turned into text; strings join, slice and compare
+ * by their bytes. */
 
 /* `code` as UTF-8 into `out` (room for 4 bytes); the byte count. */
 static int utf8_encode(uint32_t code, char *out) {
@@ -58,4 +59,50 @@ LughaString *lugha_rt_char_quote(uint32_t code) {
         }
     }
     return string_of(text, len);
+}
+
+/* `a + b` for strings: a new string holding both. */
+LughaString *lugha_rt_str_concat(const LughaString *a, const LughaString *b) {
+    int64_t len = a->len + b->len;
+    LughaString *s = lugha_rt_alloc((int64_t)sizeof(LughaString) + len + 1);
+    s->len = len;
+    memcpy(s->bytes, a->bytes, (size_t)a->len);
+    memcpy(s->bytes + a->len, b->bytes, (size_t)b->len);
+    s->bytes[len] = '\0';
+    return s;
+}
+
+/* `s.slice(from, to)`: a new string of the bytes `from..to`. Panics at
+ * the caller's location unless 0 <= from <= to <= len, so no byte outside
+ * `s` is ever read. */
+LughaString *lugha_rt_str_slice(const LughaString *s, int64_t from, int64_t to, const char *file,
+                                int64_t line, int64_t col) {
+    if (from < 0 || from > to || to > s->len) {
+        panic_format("slice out of bounds: from %" PRId64 " to %" PRId64
+                     " of a string of length %" PRId64 " at %s:%" PRId64 ":%" PRId64,
+                     from, to, s->len, file, line, col);
+    }
+    int64_t len = to - from;
+    LughaString *out = lugha_rt_alloc((int64_t)sizeof(LughaString) + len + 1);
+    out->len = len;
+    memcpy(out->bytes, s->bytes + from, (size_t)len);
+    out->bytes[len] = '\0';
+    return out;
+}
+
+/* `a == b` for strings compares contents; 1 or 0. */
+int32_t lugha_rt_str_eq(const LughaString *a, const LughaString *b) {
+    return a->len == b->len && memcmp(a->bytes, b->bytes, (size_t)a->len) == 0;
+}
+
+/* `a < b` and friends for strings: bytewise, as unsigned
+ * values, and a proper prefix is smaller. -1, 0 or 1. Reads only `len` bytes
+ * of each, never relying on the terminating NUL. */
+int32_t lugha_rt_str_cmp(const LughaString *a, const LughaString *b) {
+    size_t shorter = (size_t)(a->len < b->len ? a->len : b->len);
+    int order = memcmp(a->bytes, b->bytes, shorter);
+    if (order != 0) {
+        return order < 0 ? -1 : 1;
+    }
+    return a->len < b->len ? -1 : a->len > b->len ? 1 : 0;
 }

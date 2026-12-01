@@ -213,7 +213,7 @@ pub(super) fn default_output(file: &Path, target: Target) -> PathBuf {
 
 /// Where `build --shared` writes for `target` when there is no `-o`: the
 /// system's name for a library, `lib<stem>.so`, `lib<stem>.dylib` or
-/// `<stem>.dll`.
+/// `<stem>.dll`; a WebAssembly module's `<stem>.wasm`.
 pub(super) fn shared_output(file: &Path, target: Target) -> PathBuf {
     let stem = file
         .file_stem()
@@ -221,6 +221,8 @@ pub(super) fn shared_output(file: &Path, target: Target) -> PathBuf {
         .to_string_lossy();
     PathBuf::from(if target.is_windows() {
         format!("{stem}.dll")
+    } else if target.is_wasm() {
+        format!("{stem}.wasm")
     } else if target == Target::Aarch64MacOs {
         format!("lib{stem}.dylib")
     } else {
@@ -276,6 +278,10 @@ mod tests {
         assert_eq!(
             shared_output(Path::new("words.la"), Target::Aarch64MacOs),
             PathBuf::from("libwords.dylib")
+        );
+        assert_eq!(
+            shared_output(Path::new("dir/words.la"), Target::Wasm32),
+            PathBuf::from("words.wasm")
         );
         assert_eq!(
             shared_output(Path::new("words.la"), Target::X86_64Windows),

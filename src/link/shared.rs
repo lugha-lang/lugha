@@ -3,7 +3,8 @@
 //! inside it. Each system lists them its own way: a version script (Linux,
 //! Android, with the library's own name, its `soname`), an exported-symbols
 //! list (macOS), a `.def` file (Windows, with the import library MSVC's
-//! linker takes beside the DLL).
+//! linker takes beside the DLL), an `--export` each (a WebAssembly module,
+//! which is no shared library: its C files' `export_name`s show too).
 
 use std::ffi::OsString;
 use std::io;
@@ -18,6 +19,12 @@ pub(super) fn args(
     (temp, system): (&Path, System),
     output: &Path,
 ) -> io::Result<Vec<OsString>> {
+    if system == System::Wasm {
+        return Ok(symbols
+            .iter()
+            .map(|s| OsString::from(format!("-Wl,--export={s}")))
+            .collect());
+    }
     let mut args = vec![OsString::from("-shared")];
     match system {
         System::MacOs => {
@@ -41,6 +48,7 @@ pub(super) fn args(
             implib.push(output.with_extension("lib"));
             args.push(implib);
         }
+        System::Wasm => unreachable!("a module's exports are listed above"),
         System::Linux | System::Android => {
             let script = temp.join("exports.map");
             std::fs::write(&script, version_script(symbols))?;

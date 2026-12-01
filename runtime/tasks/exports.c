@@ -12,6 +12,9 @@
  *   ends there; the caller takes the message (`lugha_rt_export_caught`)
  *   instead of the process ending.
  *
+ * - In a WebAssembly module, whose host calls one at a time, it runs in
+ *   place: no thread, no task.
+ *
  * In a shared library there is no `main`: the first call starts the
  * runtime, once, on a home thread of its own, which becomes the first
  * worker and runs a `main` task that only ever sleeps. A library leaves
@@ -130,6 +133,41 @@ static void library_start(void) {
     }
 }
 
+#if defined(__wasm__)
+/* The linker's bounds of the module's stack, first in its memory, at 0,
+ * and its size, a power of two. */
+extern char __stack_low[], __stack_high[];
+
+/* A WebAssembly module's runtime, started by its first call: this thread
+ * a worker, the allocator, and the stack's size for the stack check.
+ * Nothing is read from an environment there isn't. The hash key is fixed:
+ * a module has no randomness, and its inputs come from its host. */
+static void wasm_start(void) {
+    static bool started;
+    if (started) {
+        return;
+    }
+    started = true;
+    lugha_rt_worker_enter();
+    rc_alloc_start();
+    lugha_rt_hash_key[0] = 0x6c75676861206861u;
+    lugha_rt_hash_key[1] = 0x7368206b65792121u;
+    lugha_rt_stack_mask = (uintptr_t)(__stack_high - __stack_low) - 1;
+    // The check finds the stack's bottom by its alignment: a linker that
+    // put it elsewhere would make every check wrong, so the call traps.
+    if (((uintptr_t)__stack_low & lugha_rt_stack_mask) != 0) {
+        __builtin_trap();
+    }
+}
+
+/* `lugha_rt_export_run(thunk, frame)` in a WebAssembly module: in place,
+ * on the caller's stack, as the host calls in one call at a time; the
+ * first call starts the runtime (`wasm_start`). */
+void lugha_rt_export_run(void (*thunk)(void *), void *frame) {
+    wasm_start();
+    thunk(frame);
+}
+#else
 /* `lugha_rt_export_run(thunk, frame)`: every export's call of its body. */
 void lugha_rt_export_run(void (*thunk)(void *), void *frame) {
     Worker *w = worker;
@@ -159,6 +197,7 @@ void lugha_rt_export_run(void (*thunk)(void *), void *frame) {
     }
     export_panic = call.panic;
 }
+#endif
 
 /* `lugha_rt_export_catch()`: this thread's next export call is caught. */
 void lugha_rt_export_catch(void) {
@@ -207,6 +246,16 @@ static void export_unwound(const char *text, size_t len) {
  * its first call while any other waits; nothing in a program, whose
  * `main` made them. */
 void lugha_rt_export_init(void (*init)(void)) {
+#if defined(__wasm__)
+    // A WebAssembly module is always a library, its calls one at a time.
+    static bool made;
+    wasm_start();
+    if (!made) {
+        init();
+        made = true;
+    }
+    return;
+#endif
     if (!__atomic_load_n(&library_mode, __ATOMIC_ACQUIRE)) {
         return;
     }

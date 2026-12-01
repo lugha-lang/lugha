@@ -77,7 +77,13 @@ void lugha_rt_rc_stop_threads(void) {
 }
 
 
-__attribute__((used, visibility("hidden"))) void lugha_rt_task_fiber_main(Fiber *self) {
+#if defined(__wasm__)
+// A WebAssembly module has no task switch to call it: left out unless used.
+__attribute__((visibility("hidden")))
+#else
+__attribute__((used, visibility("hidden")))
+#endif
+void lugha_rt_task_fiber_main(Fiber *self) {
     landed();
     // A worker's idle loop has no task (workers.c).
     self->entry(self->code, self->env, self->task == NULL ? NULL : self->task->result);
