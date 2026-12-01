@@ -595,13 +595,18 @@ jobs:
         id: llvm
         with:
           path: C:/llvm-21
-          key: ${{ env.LLVM }}-libxml2-2
+          key: ${{ env.LLVM }}-libxml2-3
 
       - name: Install LLVM 21
         # Only what linking needs: llvm-config, the headers, the libraries.
         # The archive is checked against the SHA-256 it had when pinned.
-        if: steps.llvm.outputs.cache-hit != 'true'
+        # Whenever llvm-config isn't there, cache hit or not: the cache
+        # keeps the folder relative to the workspace, so one saved when the
+        # runner's workspace was on another drive restores elsewhere.
         run: |
+          if [ -x /c/llvm-21/bin/llvm-config.exe ]; then
+            exit 0
+          fi
           curl -sSfL -o llvm.tar.xz "https://github.com/llvm/llvm-project/releases/download/llvmorg-21.1.8/$LLVM.tar.xz"
           echo "${{ matrix.llvm_sha256 }}  llvm.tar.xz" | sha256sum -c -
           mkdir -p /c/llvm-21

@@ -299,13 +299,18 @@ jobs:
         id: llvm
         with:
           path: C:/llvm-21
-          key: ${{ env.LLVM }}-libxml2-2
+          key: ${{ env.LLVM }}-libxml2-3
 
       - name: Install LLVM
         # As CI's Windows jobs: the archive's libraries, and libxml2, which
         # it names but doesn't ship, built static under both its names.
-        if: steps.llvm.outputs.cache-hit != 'true'
+        # Whenever llvm-config isn't there, cache hit or not: the cache
+        # keeps the folder relative to the workspace, so one saved when the
+        # runner's workspace was on another drive restores elsewhere.
         run: |
+          if [ -x /c/llvm-21/bin/llvm-config.exe ]; then
+            exit 0
+          fi
           curl -sSfL -o llvm.tar.xz "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VERSION/$LLVM.tar.xz"
           echo "${{ matrix.llvm_sha256 }}  llvm.tar.xz" | sha256sum -c -
           mkdir -p /c/llvm-21
