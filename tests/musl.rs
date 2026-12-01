@@ -341,8 +341,11 @@ fn the_zig_beside_lughac_is_run_before_the_one_on_path() {
         .expect("lughac runs");
     let stderr = text(&out.stderr);
     assert_eq!(out.status.code(), Some(2), "{stderr}");
+    // lughac names its own folder with links resolved: on a Mac the temp
+    // folder `/var/…` is `/private/var/…`.
+    let named = dist.canonicalize().unwrap().join("zig").join("zig");
     assert!(
-        stderr.contains(&format!("`{} version` says", zig.display()))
+        stderr.contains(&format!("`{} version` says", named.display()))
             && stderr.contains("\"0.15.0\""),
         "{stderr}"
     );

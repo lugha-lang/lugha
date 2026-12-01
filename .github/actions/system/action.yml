@@ -14,7 +14,10 @@ runs:
       shell: bash
       run: rm -f /etc/apt/apt.conf.d/docker-clean
 
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Saved on main only (after the install below); other branches and
+      # tags read main's.
+      id: apt
       with:
         path: /var/cache/apt/archives/*.deb
         key: apt-ubuntu2604-${{ hashFiles('.github/actions/system/action.yml') }}
@@ -39,6 +42,12 @@ runs:
           llvm-21-dev build-essential libc6-arm64-cross libc6-armhf-cross qemu-user xz-utils zstd \
           curl ca-certificates git libssl-dev openssl unzip \
           default-jdk-headless
+
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: github.ref == 'refs/heads/main' && steps.apt.outputs.cache-hit != 'true'
+      with:
+        path: /var/cache/apt/archives/*.deb
+        key: ${{ steps.apt.outputs.cache-primary-key }}
 
     - name: Install zig
       # Builds for other platforms go through `zig cc`. The tarball is

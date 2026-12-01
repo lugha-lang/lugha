@@ -24,8 +24,16 @@ pub use report::{compare, format_malformed, format_report};
 
 /// How long one program may take, built and run, before it is killed: on
 /// Windows longer, as the first program needing a runtime not yet cached
-/// waits while zig compiles it, near two minutes on CI's machine alone.
-pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(if cfg!(windows) { 300 } else { 10 });
+/// waits while zig compiles it, near two minutes on CI's machine alone; on
+/// a Mac a minute, as CI's three-core Mac took over ten seconds for a
+/// hundred thousand tasks at once beside the rest of the suite.
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(if cfg!(windows) {
+    300
+} else if cfg!(target_os = "macos") {
+    60
+} else {
+    10
+});
 
 /// The cases expected to fail where the tests run: on Windows, those
 /// `tests/windows/known.txt` names (`<case> — <reason>` lines); elsewhere

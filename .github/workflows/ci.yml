@@ -1,12 +1,17 @@
-# fmt, clippy and the full test suite, on every push to main: a background
-# safety net that merges never wait on. Runs in the same Ubuntu release as
+# CI: on every push to main, what says whether main is broken, in about
+# ten minutes; nightly and by hand, everything else. A background safety
+# net that merges never wait on. Runs in the same Ubuntu release as
 # development, so LLVM 21 comes from the stock archive, with no third-party
 # apt source.
 #
-# One job builds the tests once and archives them with cargo-nextest; four
-# jobs run a quarter of them each from that archive, at the same time, and
-# every test runs even after a failure. The VS Code extension's tests run
-# beside them.
+# On every push: fmt, clippy and doc tests, then lughac's tests from one
+# nextest archive in four parts at once, but the sweeps and the longest
+# checks for other targets (DEEP, in the test job); each system's programs
+# built on Linux from that archive (cases-*) and run on its own runner.
+# Nightly and by hand, also: DEEP's tests, and lughac itself built and
+# tested on a Mac and on Windows. A failing nightly run is fixed or its
+# test quarantined, with why, the next day. Caches are saved on main only;
+# other branches and tags read main's.
 name: CI
 
 on:
@@ -14,7 +19,8 @@ on:
     branches: [main]
   # By hand: `gh workflow run CI --ref <branch>` or the Actions tab.
   workflow_dispatch:
-  # Nightly, for the jobs too slow for every push (lughac on Windows).
+  # Nightly, for the tests too slow for every push (DEEP, lughac on a Mac
+  # and on Windows).
   schedule:
     - cron: "0 2 * * *"
 
@@ -57,6 +63,8 @@ jobs:
         with:
           # Named, so probe.yml's build starts from it too.
           shared-key: build
+          # Saved on main only: other branches and tags read main's.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
@@ -83,6 +91,40 @@ jobs:
           path: nextest-archive.tar.zst
           retention-days: 1
 
+  # Each system's programs, built on Linux from the build job's lughac,
+  # each system at the same time; that system's job runs them.
+  cases-macos:
+    name: Build the Mac's programs
+    needs: build
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    env:
+      # The test binaries and lughac, unpacked from the build job's archive
+      # where they were built: no Rust here.
+      FROM_ARCHIVE: >-
+        --profile ci --archive-file nextest-archive.tar.zst
+        --extract-to . --extract-overwrite --workspace-remap .
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/system
+
+      - name: Make room for nextest
+        run: |
+          mkdir -p "$HOME/.cargo/bin"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: ${{ env.NEXTEST }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nextest-archive
+
+      - name: Unpack lughac and the tests
+        run: cargo-nextest nextest list $FROM_ARCHIVE > /dev/null
+
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         # OpenSSL for Mac builds of TLS and crypto programs: the release
         # tests/openssl.sh pins, built with zig, kept until the script
@@ -100,6 +142,64 @@ jobs:
         # For the Mac builds below: the suite's TLS, HTTP and crypto cases
         # and tests/macos/openssl/.
         run: echo "LUGHA_OPENSSL_AARCH64_APPLE_DARWIN=$PWD/openssl-mac" >> "$GITHUB_ENV"
+
+      - name: Build the macOS cases
+        # Built here, on Linux, through zig; the macos job runs them on a Mac.
+        # Those in tests/macos/openssl/ need the OpenSSL above.
+        run: |
+          mkdir -p macos
+          for f in tests/macos/*.la tests/macos/openssl/*.la; do
+            name=$(basename "$f" .la)
+            target/debug/lughac build "$f" --target aarch64-apple-darwin -o "macos/$name"
+            cp "${f%.la}.stdout" "macos/$name.stdout"
+          done
+          # trust.la's certificates, made fresh here: no key is committed.
+          sh tests/certs.sh macos/trust.certs
+
+      - name: Build the program suite for a Mac
+        # Every run case in tests/programs/, a folder each, for
+        # tests/suite.sh on the runner that runs them.
+        run: |
+          LUGHA_SUITE="$PWD/macos/suite" LUGHA_SUITE_TARGET=aarch64-apple-darwin \
+            cargo-nextest nextest run $FROM_ARCHIVE -E 'binary(platform_suite)' --run-ignored only
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-programs
+          path: macos/
+          retention-days: 1
+
+  cases-windows:
+    name: Build Windows' programs
+    needs: build
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    env:
+      # The test binaries and lughac, unpacked from the build job's archive
+      # where they were built: no Rust here.
+      FROM_ARCHIVE: >-
+        --profile ci --archive-file nextest-archive.tar.zst
+        --extract-to . --extract-overwrite --workspace-remap .
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/system
+
+      - name: Make room for nextest
+        run: |
+          mkdir -p "$HOME/.cargo/bin"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: ${{ env.NEXTEST }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nextest-archive
+
+      - name: Unpack lughac and the tests
+        run: cargo-nextest nextest list $FROM_ARCHIVE > /dev/null
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         # OpenSSL for Windows builds, the same release, kept the same way.
@@ -132,22 +232,6 @@ jobs:
       - name: Name ARM64 Windows' OpenSSL
         run: echo "LUGHA_OPENSSL_AARCH64_PC_WINDOWS_GNU=$PWD/openssl-win-arm64" >> "$GITHUB_ENV"
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        # OpenSSL for 32-bit ARM Linux builds (glibc), the same release,
-        # kept the same way.
-        id: openssl-arm32
-        with:
-          path: openssl-arm32
-          key: openssl-arm32-zig-0.17.1-${{ hashFiles('tests/openssl.sh') }}
-
-      - name: Build OpenSSL for 32-bit ARM Linux
-        if: steps.openssl-arm32.outputs.cache-hit != 'true'
-        run: sh tests/openssl.sh armv7-unknown-linux-gnueabihf "$PWD/openssl-arm32"
-
-      - name: Name 32-bit ARM's OpenSSL
-        # For the 32-bit ARM suite below: its TLS, HTTP and crypto cases.
-        run: echo "LUGHA_OPENSSL_ARMV7_UNKNOWN_LINUX_GNUEABIHF=$PWD/openssl-arm32" >> "$GITHUB_ENV"
-
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         # For lughac on Windows: its own TLS and crypto builds link these.
         with:
@@ -156,6 +240,89 @@ jobs:
             openssl-win
             openssl-win-arm64
           retention-days: 1
+
+      - name: Build the Windows cases
+        # Built here, on Linux, through zig, for x86-64 (windows/) and ARM64
+        # (windows-arm64/); the windows job runs them on Windows. A case is
+        # a .la file or a folder with main.la, beside what it must print
+        # (.stdout), exit with (.exit), show on stderr (.stderr) and read
+        # (.stdin). Those in tests/windows/openssl/ need the OpenSSL above.
+        run: |
+          for pair in windows:x86_64-pc-windows-gnu windows-arm64:aarch64-pc-windows-gnu; do
+            dir=${pair%%:*}
+            target=${pair#*:}
+            mkdir -p "$dir"
+            for f in tests/windows/*.la tests/windows/*/main.la tests/windows/openssl/*.la; do
+              case $f in
+                */main.la) name=$(basename "$(dirname "$f")") ;;
+                *) name=$(basename "$f" .la) ;;
+              esac
+              target/debug/lughac build "$f" --target "$target" -o "$dir/$name.exe"
+              for ext in stdout exit stderr stdin; do
+                if [ -f "${f%.la}.$ext" ]; then cp "${f%.la}.$ext" "$dir/$name.$ext"; fi
+                if [ -f "tests/windows/$name.$ext" ]; then cp "tests/windows/$name.$ext" "$dir/$name.$ext"; fi
+              done
+            done
+            # trust.la's certificates, made fresh here: no key is committed.
+            sh tests/certs.sh "$dir/trust.certs"
+          done
+          # The struct shapes against zig's C, run against Windows' own on
+          # the ARM64 runner (Wine checks x86-64's in tests/windows.rs).
+          LUGHA_CASES_OUT="$PWD/windows-arm64" cargo-nextest nextest run $FROM_ARCHIVE \
+            -E 'binary(windows_arm64) & test(/extern_structs/)'
+
+      - name: Build the program suite for Windows
+        # Every run case in tests/programs/, a folder each, for
+        # tests/suite.sh on the runner that runs them.
+        run: |
+          LUGHA_SUITE="$PWD/windows/suite" LUGHA_SUITE_TARGET=x86_64-pc-windows-gnu \
+            cargo-nextest nextest run $FROM_ARCHIVE -E 'binary(platform_suite)' --run-ignored only
+          LUGHA_SUITE="$PWD/windows-arm64/suite" LUGHA_SUITE_TARGET=aarch64-pc-windows-gnu \
+            cargo-nextest nextest run $FROM_ARCHIVE -E 'binary(platform_suite)' --run-ignored only
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-programs
+          path: windows/
+          retention-days: 1
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-arm64-programs
+          path: windows-arm64/
+          retention-days: 1
+
+  cases-android:
+    name: Build Android's programs, Kotlin's and Java's
+    needs: build
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    env:
+      # The test binaries and lughac, unpacked from the build job's archive
+      # where they were built: no Rust here.
+      FROM_ARCHIVE: >-
+        --profile ci --archive-file nextest-archive.tar.zst
+        --extract-to . --extract-overwrite --workspace-remap .
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/system
+
+      - name: Make room for nextest
+        run: |
+          mkdir -p "$HOME/.cargo/bin"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: ${{ env.NEXTEST }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nextest-archive
+
+      - name: Unpack lughac and the tests
+        run: cargo-nextest nextest list $FROM_ARCHIVE > /dev/null
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         # Android's NDK, the release tests/ndk.sh pins (its SHA-256 checked),
@@ -188,7 +355,7 @@ jobs:
 
       - name: Android's builds
         # The test jobs leave tests/android.rs out: only this job has the NDK.
-        run: cargo test --test android
+        run: cargo-nextest nextest run $FROM_ARCHIVE -E 'binary(android)'
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         # Kotlin's compiler, the release tests/kotlin.sh pins (its SHA-256
@@ -206,7 +373,7 @@ jobs:
         # The test jobs leave tests/jni.rs out: only this job has kotlinc.
         run: |
           export PATH="$PWD/kotlin/kotlinc/bin:$PATH"
-          cargo test --test jni
+          cargo-nextest nextest run $FROM_ARCHIVE -E 'binary(jni)'
           # The same, for the android job's emulator: the library for x86-64
           # Android and the Kotlin program, made DEX there.
           mkdir -p android/jni
@@ -214,48 +381,6 @@ jobs:
             --target x86_64-linux-android -o android/jni/libwords.so
           kotlinc android/jni/com/example/Words.kt tests/jni/Main.kt \
             -include-runtime -d android/jni/main.jar
-
-      - name: Build the macOS cases
-        # Built here, on Linux, through zig; the macos job runs them on a Mac.
-        # Those in tests/macos/openssl/ need the OpenSSL above.
-        run: |
-          mkdir -p macos
-          for f in tests/macos/*.la tests/macos/openssl/*.la; do
-            name=$(basename "$f" .la)
-            target/debug/lughac build "$f" --target aarch64-apple-darwin -o "macos/$name"
-            cp "${f%.la}.stdout" "macos/$name.stdout"
-          done
-          # trust.la's certificates, made fresh here: no key is committed.
-          sh tests/certs.sh macos/trust.certs
-
-      - name: Build the Windows cases
-        # Built here, on Linux, through zig, for x86-64 (windows/) and ARM64
-        # (windows-arm64/); the windows job runs them on Windows. A case is
-        # a .la file or a folder with main.la, beside what it must print
-        # (.stdout), exit with (.exit), show on stderr (.stderr) and read
-        # (.stdin). Those in tests/windows/openssl/ need the OpenSSL above.
-        run: |
-          for pair in windows:x86_64-pc-windows-gnu windows-arm64:aarch64-pc-windows-gnu; do
-            dir=${pair%%:*}
-            target=${pair#*:}
-            mkdir -p "$dir"
-            for f in tests/windows/*.la tests/windows/*/main.la tests/windows/openssl/*.la; do
-              case $f in
-                */main.la) name=$(basename "$(dirname "$f")") ;;
-                *) name=$(basename "$f" .la) ;;
-              esac
-              target/debug/lughac build "$f" --target "$target" -o "$dir/$name.exe"
-              for ext in stdout exit stderr stdin; do
-                if [ -f "${f%.la}.$ext" ]; then cp "${f%.la}.$ext" "$dir/$name.$ext"; fi
-                if [ -f "tests/windows/$name.$ext" ]; then cp "tests/windows/$name.$ext" "$dir/$name.$ext"; fi
-              done
-            done
-            # trust.la's certificates, made fresh here: no key is committed.
-            sh tests/certs.sh "$dir/trust.certs"
-          done
-          # The struct shapes against zig's C, run against Windows' own on
-          # the ARM64 runner (Wine checks x86-64's in tests/windows.rs).
-          LUGHA_CASES_OUT="$PWD/windows-arm64" cargo test --test windows_arm64 extern_structs
 
       - name: Build the Android cases
         # Built here, with the NDK, for x86-64 Android; the android job runs
@@ -272,38 +397,12 @@ jobs:
             done
           done
 
-      - name: Build the program suite for a Mac, Windows, Android and 32-bit ARM
+      - name: Build the program suite for Android
         # Every run case in tests/programs/, a folder each, for
-        # tests/suite.sh on the macos, windows, android and arm32 jobs.
+        # tests/suite.sh on the runner that runs them.
         run: |
-          LUGHA_SUITE="$PWD/macos/suite" LUGHA_SUITE_TARGET=aarch64-apple-darwin \
-            cargo test --test platform_suite -- --ignored
-          LUGHA_SUITE="$PWD/windows/suite" LUGHA_SUITE_TARGET=x86_64-pc-windows-gnu \
-            cargo test --test platform_suite -- --ignored
-          LUGHA_SUITE="$PWD/windows-arm64/suite" LUGHA_SUITE_TARGET=aarch64-pc-windows-gnu \
-            cargo test --test platform_suite -- --ignored
           LUGHA_SUITE="$PWD/android/suite" LUGHA_SUITE_TARGET=x86_64-linux-android \
-            cargo test --test platform_suite -- --ignored
-          LUGHA_SUITE="$PWD/arm32/suite" LUGHA_SUITE_TARGET=armv7-unknown-linux-gnueabihf \
-            cargo test --test platform_suite -- --ignored
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: macos-programs
-          path: macos/
-          retention-days: 1
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: windows-programs
-          path: windows/
-          retention-days: 1
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: windows-arm64-programs
-          path: windows-arm64/
-          retention-days: 1
+            cargo-nextest nextest run $FROM_ARCHIVE -E 'binary(platform_suite)' --run-ignored only
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -311,11 +410,67 @@ jobs:
           path: android/
           retention-days: 1
 
+  cases-arm32:
+    name: Build 32-bit ARM's programs
+    needs: build
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    env:
+      # The test binaries and lughac, unpacked from the build job's archive
+      # where they were built: no Rust here.
+      FROM_ARCHIVE: >-
+        --profile ci --archive-file nextest-archive.tar.zst
+        --extract-to . --extract-overwrite --workspace-remap .
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/system
+
+      - name: Make room for nextest
+        run: |
+          mkdir -p "$HOME/.cargo/bin"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: ${{ env.NEXTEST }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nextest-archive
+
+      - name: Unpack lughac and the tests
+        run: cargo-nextest nextest list $FROM_ARCHIVE > /dev/null
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        # OpenSSL for 32-bit ARM Linux builds (glibc), the same release,
+        # kept the same way.
+        id: openssl-arm32
+        with:
+          path: openssl-arm32
+          key: openssl-arm32-zig-0.17.1-${{ hashFiles('tests/openssl.sh') }}
+
+      - name: Build OpenSSL for 32-bit ARM Linux
+        if: steps.openssl-arm32.outputs.cache-hit != 'true'
+        run: sh tests/openssl.sh armv7-unknown-linux-gnueabihf "$PWD/openssl-arm32"
+
+      - name: Name 32-bit ARM's OpenSSL
+        # For the 32-bit ARM suite below: its TLS, HTTP and crypto cases.
+        run: echo "LUGHA_OPENSSL_ARMV7_UNKNOWN_LINUX_GNUEABIHF=$PWD/openssl-arm32" >> "$GITHUB_ENV"
+
+      - name: Build the program suite for 32-bit ARM
+        # Every run case in tests/programs/, a folder each, for
+        # tests/suite.sh on the runner that runs them.
+        run: |
+          LUGHA_SUITE="$PWD/arm32/suite" LUGHA_SUITE_TARGET=armv7-unknown-linux-gnueabihf \
+            cargo-nextest nextest run $FROM_ARCHIVE -E 'binary(platform_suite)' --run-ignored only
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arm32-programs
           path: arm32/
           retention-days: 1
+
 
   test:
     name: Tests ${{ matrix.part }}/4
@@ -348,12 +503,15 @@ jobs:
         with:
           tool: ${{ env.NEXTEST }}
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         # zig's own cache (its C libraries and unwinder per target), kept
-        # in lughac's cache root between runs.
+        # in lughac's cache root between runs: one for every part, saved
+        # by the first part on main (below), which other branches and tags
+        # read too.
+        id: zig-cache
         with:
           path: ~/.cache/lugha/zig
-          key: zig-0.17.1-${{ hashFiles('runtime/**', 'src/link/zig.rs') }}-${{ matrix.part }}
+          key: zig-0.17.1-${{ hashFiles('runtime/**', 'src/link/zig.rs') }}
           restore-keys: zig-0.17.1-
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -365,19 +523,54 @@ jobs:
         # were compiled with (`env!("CARGO_BIN_EXE_lughac")`).
         # No core dumps: the runner pipes each to its crash collector, which
         # made a test that dies by SIGSEGV on purpose take over 10 seconds.
-        # tests/android.rs and tests/jni.rs run in the build job, which has
-        # the NDK and Kotlin's compiler.
+        # tests/android.rs and tests/jni.rs run in cases-android, which has
+        # the NDK and Kotlin's compiler. On a push, not DEEP's tests.
+        env:
+          # The sweeps over every program and the longest checks for other
+          # targets, nightly and by hand: a push keeps each target's quick
+          # tests, and each system's job runs its program suite.
+          DEEP: >-
+            test(=programs_free_everything_they_make)
+            | test(=concurrency_programs_pass_the_owner_check)
+            | test(=concurrency_programs_behave_on_four_workers)
+            | test(=run_programs_agree_at_o0_and_o2)
+            | test(=parsing_never_panics_on_any_token_prefix)
+            | test(=a_windows_dll_is_called_as_on_linux)
+            | test(=a_shared_library_links_for_every_target)
+            | test(=extern_structs_cross_to_c_by_value_on_arm)
+            | test(=programs_run_on_arm_as_they_do_on_x86_64)
+            | test(=programs_built_for_arm64_musl_run_under_qemu)
+            | test(=run_and_test_for_arm64_musl_go_through_qemu)
+            | test(=every_windows_case_builds_and_runs_under_wine)
+            | test(=extern_structs_cross_to_c_by_value_on_windows)
+            | test(=a_windows_executable_imports_only_what_windows_has)
+            | binary(windows_arm64) | binary(arm32)
+            | test(=a_module_gives_the_answers_the_native_build_gives)
+            | test(=a_call_to_c_nothing_defines_fails_the_link_naming_it)
         run: |
           ulimit -c 0
+          filter='not binary(android) and not binary(jni)'
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            filter="$filter and not ($DEEP)"
+          fi
           cargo-nextest nextest run --profile ci \
             --archive-file nextest-archive.tar.zst \
             --extract-to . --extract-overwrite --workspace-remap . \
             --partition slice:${{ matrix.part }}/4 \
-            -E 'not binary(android) and not binary(jni)'
+            -E "$filter"
+
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        # Whatever the tests did: zig's cache is as full after a failure.
+        if: >-
+          always() && github.ref == 'refs/heads/main' && matrix.part == 1
+          && steps.zig-cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/lugha/zig
+          key: ${{ steps.zig-cache.outputs.cache-primary-key }}
 
   android:
     name: Android (x86-64)
-    needs: build
+    needs: cases-android
     # Outside the container: the emulator needs the runner's KVM.
     runs-on: ubuntu-latest
     steps:
@@ -415,7 +608,7 @@ jobs:
 
   arm32:
     name: Linux on 32-bit ARM (qemu)
-    needs: build
+    needs: cases-arm32
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     steps:
@@ -443,7 +636,7 @@ jobs:
 
   macos:
     name: macOS (Apple Silicon)
-    needs: build
+    needs: cases-macos
     # Apple Silicon, macOS 15: the programs need 14.4 or newer.
     runs-on: macos-15
     steps:
@@ -506,6 +699,10 @@ jobs:
     name: lughac on macOS
     # lughac itself built and tested on a Mac, from source: LLVM 21 and
     # OpenSSL from Homebrew, Apple's cc for the Mac's own programs.
+    # Nightly and by hand, not on every push: the compiler's own logic is
+    # the same here as on Linux, which tests it on every push; this shows
+    # lughac itself builds and works on a Mac.
+    if: github.event_name != 'push'
     runs-on: macos-15
     env:
       # No zig, qemu or Wine here: the tests building for other systems
@@ -523,6 +720,8 @@ jobs:
         run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
@@ -535,13 +734,17 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Tests
-        # Every test, the program suite among them.
-        run: cargo-nextest nextest run --profile ci
+        # Every test but the sweeps checking the runtime's memory (leaks,
+        # owner check, cycles) and -O0 against -O2, which Linux runs: the
+        # runtime's behaviour on a Mac is the macos job's to show.
+        run: >-
+          cargo-nextest nextest run --profile ci -E 'not (binary(leaks) | binary(rc_check)
+          | binary(rc_cycles) | test(=run_programs_agree_at_o0_and_o2))'
 
   lughac-windows:
     name: lughac on Windows (${{ matrix.cpu }})
-    # The OpenSSL the build job made for Windows, for TLS and crypto.
-    needs: build
+    # The OpenSSL made for Windows' programs, for TLS and crypto.
+    needs: cases-windows
     # Nightly and by hand, not on every push: building and testing lughac
     # on Windows takes most of an hour.
     if: github.event_name != 'push'
@@ -591,7 +794,9 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        # Saved on main only (after the install below); other branches and
+        # tags read main's.
         id: llvm
         with:
           path: C:/llvm-21
@@ -623,6 +828,12 @@ jobs:
           "$VCPKG_INSTALLATION_ROOT/vcpkg" install "libxml2[core]:${{ matrix.vcpkg }}"
           cp "$VCPKG_INSTALLATION_ROOT/installed/${{ matrix.vcpkg }}/lib/libxml2.lib" /c/llvm-21/lib/libxml2s.lib
           cp /c/llvm-21/lib/libxml2s.lib /c/llvm-21/lib/xml2s.lib
+
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.llvm.outputs.cache-hit != 'true'
+        with:
+          path: C:/llvm-21
+          key: ${{ steps.llvm.outputs.cache-primary-key }}
 
       - name: Install Rust
         run: rustup toolchain install
@@ -672,7 +883,7 @@ jobs:
 
   windows:
     name: Windows (${{ matrix.cpu }})
-    needs: build
+    needs: cases-windows
     # The same steps on each CPU, each running what the build job made
     # for it.
     strategy:
