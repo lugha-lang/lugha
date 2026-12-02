@@ -193,6 +193,7 @@ Never deleted. Older entries are never modified.
 
 ### Changed
 - A Windows build writes only its `.exe` (milestone 276, PRP-301): no 2.4 MB `.pdb` beside it, which described only zig's C libraries, since lughac emits no debug information for Lugha code. The `.exe` is about a third smaller; panics unwind as before.
+- `lughac`'s version is `0.18.33`: actors build their own state, so an actor can own what isn't sendable (milestone 306, PRP-322).
 - `lughac`'s version is `0.18.32`: scopes C opens and closes, so a library's tasks and actors outlive the call that starts them (milestone 305, PRP-321).
 - `lughac`'s version is `0.18.31`: inclusive range loops (`for i in 1..=n`) and W0109 for a conditional pattern that always matches (milestone 304, PRP-320).
 - `lughac`'s version is `0.18.30`: Lugha values C holds between calls (milestone 303, PRP-319); CI no longer runs on pushes to `main`.
