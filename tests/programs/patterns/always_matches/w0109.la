@@ -1,0 +1,18 @@
+// A conditional pattern that can't fail is warned of; the program still runs.
+fun main(console: Console) {
+    let pair = (1, 2);
+    if let (a, b) = pair {
+        console.println(a + b);
+    } else {
+        console.println("never");
+    }
+    let mut k = 0;
+    while let x = k {
+        k += 1;
+        if x == 2 { break; }
+    }
+    let y = k else { return; };
+    console.println(y);
+    let o = Some(4);
+    if let .Some(n) = o { console.println(n); }
+}

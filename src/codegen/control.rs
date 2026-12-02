@@ -218,8 +218,7 @@ impl<'ctx> Lowerer<'ctx> {
     pub(super) fn for_range(
         &mut self,
         var: &Ident,
-        start: &Expr,
-        end: &Expr,
+        (start, end, inclusive): (&Expr, &Expr, bool),
         body: &Block,
     ) -> Result<(), CodegenError> {
         let ty = [self.ty(start), self.ty(end)]
@@ -257,10 +256,11 @@ impl<'ctx> Lowerer<'ctx> {
         self.preempt_point();
         let i = self.load(&counter, "i").into_int_value();
         let bound = self.load(&end_slot, "end").into_int_value();
-        let less = if is_signed(&ty) {
-            IntPredicate::SLT
-        } else {
-            IntPredicate::ULT
+        let less = match (is_signed(&ty), inclusive) {
+            (true, false) => IntPredicate::SLT,
+            (false, false) => IntPredicate::ULT,
+            (true, true) => IntPredicate::SLE,
+            (false, true) => IntPredicate::ULE,
         };
         let more = self
             .builder
@@ -287,6 +287,19 @@ impl<'ctx> Lowerer<'ctx> {
 
         self.builder.position_at_end(step);
         let i = self.load(&counter, "i").into_int_value();
+        if inclusive {
+            // Stop at `end` itself, never adding past it: `0..=255` on a `u8`.
+            let bound = self.load(&end_slot, "end").into_int_value();
+            let at_end = self
+                .builder
+                .build_int_compare(IntPredicate::EQ, i, bound, "last");
+            let add = self.append("for.add");
+            let at_end = at_end.expect(POSITIONED);
+            self.builder
+                .build_conditional_branch(at_end, exit, add)
+                .expect(POSITIONED);
+            self.builder.position_at_end(add);
+        }
         // Can't overflow: `i < end` held, so `i + 1 <= end`.
         let next =
             self.builder

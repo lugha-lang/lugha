@@ -215,7 +215,9 @@ impl<'a> Pass<'a> {
             }
             StmtKind::For { iter, body, .. } => {
                 match iter {
-                    ForIter::Range(a, b) => {
+                    ForIter::Range {
+                        start: a, end: b, ..
+                    } => {
                         self.expr(a);
                         self.expr(b);
                     }

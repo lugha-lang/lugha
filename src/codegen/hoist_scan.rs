@@ -158,7 +158,7 @@ impl<'ctx> Lowerer<'ctx> {
                     var, iter, body, ..
                 } => {
                     match iter {
-                        ForIter::Range(start, end) => {
+                        ForIter::Range { start, end, .. } => {
                             self.scan_read(scan, start);
                             self.scan_read(scan, end);
                         }

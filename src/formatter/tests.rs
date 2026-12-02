@@ -217,8 +217,8 @@ fn self_and_types_print_as_written() {
 #[test]
 fn statements_loops_and_lets() {
     check(
-        "fun f(){for i in 0..n{}for x of xs{}for y of mut ys{}for (i,w) of zs{}let (a,b)=t;let .Some(v)=o else{return;};while let .Some(x)=it.next(){}if let .Ok(v)=r{}}",
-        "fun f() {\n    for i in 0..n {}\n    for x of xs {}\n    for y of mut ys {}\n    for (i, w) of zs {}\n    let (a, b) = t;\n    let .Some(v) = o else {\n        return;\n    };\n    while let .Some(x) = it.next() {}\n    if let .Ok(v) = r {}\n}\n",
+        "fun f(){for i in 0..n{}for j in 0..=n{}for x of xs{}for y of mut ys{}for (i,w) of zs{}let (a,b)=t;let .Some(v)=o else{return;};while let .Some(x)=it.next(){}if let .Ok(v)=r{}}",
+        "fun f() {\n    for i in 0..n {}\n    for j in 0..=n {}\n    for x of xs {}\n    for y of mut ys {}\n    for (i, w) of zs {}\n    let (a, b) = t;\n    let .Some(v) = o else {\n        return;\n    };\n    while let .Some(x) = it.next() {}\n    if let .Ok(v) = r {}\n}\n",
     );
     check(
         "fun f():i64{x?.y[0];return 1;}",

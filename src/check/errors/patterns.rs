@@ -1,6 +1,6 @@
 //! Diagnostics for patterns: or-patterns and `mut` (E0428, E0429), refutable
-//! patterns where every value must match (E0433), ranges (E0516) and
-//! constants (E0468, E0517).
+//! patterns where every value must match (E0433), conditional patterns that
+//! always match (W0109), ranges (E0516) and constants (E0468, E0517).
 
 use crate::diagnostic::Diagnostic;
 use crate::span::Span;
@@ -27,6 +27,28 @@ pub(in crate::check) fn let_else_finishes(span: Span) -> Diagnostic {
 pub(in crate::check) fn refutable(span: Span) -> Diagnostic {
     Diagnostic::error("E0433", "this pattern doesn't match every value", span)
         .with_help("use `let … else { … };`, or `match`, for a pattern that can fail")
+}
+
+/// W0109: the pattern of an `if let`, a `while let` or a `let … else`
+/// matches every value, so testing it decides nothing.
+pub(in crate::check) fn always_matches(form: &str, span: Span) -> Diagnostic {
+    let (label, help) = match form {
+        "if let" => (
+            "always matches, so the `if` is always taken",
+            "a plain `let p = e;` binds the same names; drop the `if` and any `else`",
+        ),
+        "while let" => (
+            "always matches, so only a `break` ends the loop",
+            "write `loop { let p = e; … }`",
+        ),
+        _ => (
+            "always matches, so the `else` never runs",
+            "drop the `else`: `let p = e;`",
+        ),
+    };
+    Diagnostic::warning("W0109", "this pattern always matches", span)
+        .with_primary_label(label)
+        .with_help(help)
 }
 
 /// E0516: a range pattern no value is in: `9..=0`, `5..5`.

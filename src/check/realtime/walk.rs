@@ -54,7 +54,7 @@ pub(super) fn stmt_children(stmt: &Stmt) -> Vec<Child<'_>> {
         } => vec![E(scrutinee), B(body)],
         StmtKind::For { iter, body, .. } => {
             let mut out = match iter {
-                ForIter::Range(a, b) => vec![E(a), E(b)],
+                ForIter::Range { start, end, .. } => vec![E(start), E(end)],
                 ForIter::Array(e) | ForIter::MutOf(e) => vec![E(e)],
             };
             out.push(B(body));

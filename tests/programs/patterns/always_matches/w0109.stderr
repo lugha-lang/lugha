@@ -1,0 +1,25 @@
+warning[W0109]: this pattern always matches
+  --> tests/programs/patterns/always_matches/w0109.la:4:12
+  |
+4 |     if let (a, b) = pair {
+  |            ^^^^^^ always matches, so the `if` is always taken
+  |
+  = help: a plain `let p = e;` binds the same names; drop the `if` and any `else`
+
+warning[W0109]: this pattern always matches
+   --> tests/programs/patterns/always_matches/w0109.la:10:15
+   |
+10 |     while let x = k {
+   |               ^ always matches, so only a `break` ends the loop
+   |
+   = help: write `loop { let p = e; … }`
+
+warning[W0109]: this pattern always matches
+   --> tests/programs/patterns/always_matches/w0109.la:14:9
+   |
+14 |     let y = k else { return; };
+   |         ^ always matches, so the `else` never runs
+   |
+   = help: drop the `else`: `let p = e;`
+
+For more about W0109, run `lughac explain W0109`.

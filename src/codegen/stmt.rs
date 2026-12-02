@@ -63,10 +63,15 @@ impl<'ctx> Lowerer<'ctx> {
             } => self.let_else(pattern, init, else_.as_deref())?,
             StmtKind::For {
                 var,
-                iter: ForIter::Range(start, end),
+                iter:
+                    ForIter::Range {
+                        start,
+                        end,
+                        inclusive,
+                    },
                 body,
                 ..
-            } => self.for_range(var, start, end, body)?,
+            } => self.for_range(var, (start, end, *inclusive), body)?,
             StmtKind::For {
                 var,
                 iter: ForIter::Array(iter),

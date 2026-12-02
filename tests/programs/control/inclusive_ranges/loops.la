@@ -1,0 +1,31 @@
+// `..=` includes its end, and reaches the top of a type without overflowing.
+fun main(console: Console) {
+    let n = 3;
+    let mut seen = "";
+    for i in 1..=n { seen = seen + "{i} "; }
+    console.println(seen);
+
+    let mut bytes = 0;
+    let mut last: u8 = 0;
+    for b in (0 as u8)..=255 { bytes += 1; last = b; }
+    console.println("{bytes} {last}");
+
+    let top = i64.MAX;
+    let mut count = 0;
+    for i in (top - 1)..=top { count += 1; }
+    console.println("{count}");
+    let utop = u64.MAX;
+    for u in (utop - 1)..=utop { count += 1; }
+    console.println("{count}");
+
+    for i in 5..=4 { console.println("never {i}"); }
+
+    let mut odd = "";
+    outer: for i in 0..=9 {
+        if i % 2 == 0 { continue; }
+        if i > 7 { break outer; }
+        odd = odd + "{i} ";
+    }
+    console.println(odd);
+    for (i in 2..=2) { console.println("one {i}"); }
+}

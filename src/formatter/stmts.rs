@@ -123,10 +123,14 @@ impl Printer<'_> {
                 };
                 let mut parts = vec![text(format!("{}for {head} ", label_prefix(label)))];
                 match iter {
-                    ForIter::Range(from, to) => {
+                    ForIter::Range {
+                        start: from,
+                        end: to,
+                        inclusive,
+                    } => {
                         parts.push(text("in "));
                         parts.push(self.cond(from));
-                        parts.push(text(".."));
+                        parts.push(text(if *inclusive { "..=" } else { ".." }));
                         parts.push(self.cond(to));
                     }
                     ForIter::Array(xs) => {

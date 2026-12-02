@@ -113,13 +113,17 @@ impl Checker {
         if matches!(ty, Type::Error | Type::Never) {
             return;
         }
-        let rows: Vec<Vec<Pat>> = pats.iter().map(|p| vec![p.clone()]).collect();
-        if self
-            .space()
-            .useful(&rows, &[Pat::Wild], std::slice::from_ref(ty))
-        {
+        if !self.match_every(pats, ty) {
             self.report(errors::refutable(span));
         }
+    }
+
+    /// True if the patterns `pats` together match every value of `ty`.
+    pub(super) fn match_every(&self, pats: &[Pat], ty: &Type) -> bool {
+        let rows: Vec<Vec<Pat>> = pats.iter().map(|p| vec![p.clone()]).collect();
+        !self
+            .space()
+            .useful(&rows, &[Pat::Wild], std::slice::from_ref(ty))
     }
 }
 

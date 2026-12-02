@@ -261,8 +261,18 @@ impl Parser<'_> {
         let (var, destructure) = self.loop_var()?;
         let iter = if self.eat(&TokenKind::In) {
             let first = head(self)?;
-            self.expect(&TokenKind::DotDot)?;
-            ForIter::Range(first, head(self)?)
+            let inclusive = if self.eat(&TokenKind::DotDotEq) {
+                true
+            } else if self.eat(&TokenKind::DotDot) {
+                false
+            } else {
+                return Err(self.expected("`..` or `..=`"));
+            };
+            ForIter::Range {
+                start: first,
+                end: head(self)?,
+                inclusive,
+            }
         } else if self.eat(&TokenKind::Of) {
             match self.eat(&TokenKind::Mut) {
                 true => ForIter::MutOf(head(self)?),
@@ -330,6 +340,10 @@ mod tests {
         );
         assert_eq!(body("for x of xs { }"), "(block (for x (of xs) (block)))");
         assert_eq!(
+            body("for i in 1..=n { } for (i in 0..=9) { }"),
+            "(block (for i (range= 1 n) (block)) (for i (range= 0 9) (block)))"
+        );
+        assert_eq!(
             body("return; return x; break; continue;"),
             "(block (return) (return x) (break) (continue))"
         );
@@ -349,6 +363,7 @@ mod tests {
         );
         assert_eq!(errors("fun t() { let x = ); }"), [("E0201", ")")]);
         assert_eq!(errors("fun t() { let x = 1;; }"), [("E0201", ";")]);
+        assert_eq!(errors("fun t() { for i in 0 9 { } }"), [("E0201", "9")]);
     }
 
     #[test]

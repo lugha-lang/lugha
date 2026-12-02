@@ -172,7 +172,7 @@ impl Walk<'_> {
                 // counting them as inside the loop only errs towards copying.
                 self.loops.push(stmt.span);
                 match iter {
-                    ForIter::Range(start, end) => {
+                    ForIter::Range { start, end, .. } => {
                         self.expr(start);
                         self.expr(end);
                     }

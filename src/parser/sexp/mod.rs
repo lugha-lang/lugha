@@ -81,7 +81,14 @@ fn stmt(s: &Stmt) -> String {
             body,
         } => {
             let iter = match iter {
-                ForIter::Range(a, b) => format!("(range {} {})", expr(a), expr(b)),
+                ForIter::Range {
+                    start,
+                    end,
+                    inclusive,
+                } => {
+                    let op = if *inclusive { "range=" } else { "range" };
+                    format!("({op} {} {})", expr(start), expr(end))
+                }
                 ForIter::Array(xs) => format!("(of {})", expr(xs)),
                 ForIter::MutOf(xs) => format!("(of-mut {})", expr(xs)),
             };

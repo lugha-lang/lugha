@@ -444,8 +444,15 @@ pub enum StmtKind {
 /// What a `for` loop iterates over.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ForIter {
-    /// `in start..end` (half-open).
-    Range(Expr, Expr),
+    /// `in start..end` (half-open) or `in start..=end` (both ends included).
+    Range {
+        /// The first value.
+        start: Expr,
+        /// Where the loop stops.
+        end: Expr,
+        /// True for `..=`: `end` itself is visited.
+        inclusive: bool,
+    },
     /// `of array`.
     Array(Expr),
     /// `of mut place`: an iterator advanced in place, or an array
