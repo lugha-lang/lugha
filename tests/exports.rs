@@ -428,3 +428,43 @@ fn a_shared_library_links_for_every_target() {
         assert!(out.is_file() && dir.join("lib.h").is_file(), "{target}");
     }
 }
+
+const MANY_HOST: &str = r#"#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include "lib.h"
+
+static void *caller(void *arg) {
+    int64_t sum = 0;
+    for (int i = 0; i < 20000; i++) {
+        sum += add(i, 1);
+    }
+    *(int64_t *)arg = sum;
+    return NULL;
+}
+
+int main(void) {
+    // A call that never comes back fails the test rather than hanging it.
+    alarm(60);
+    int64_t one = 0, two = 0, three = 0;
+    caller(&one);
+    printf("%lld\n", (long long)one);
+    pthread_t a, b;
+    pthread_create(&a, NULL, caller, &two);
+    pthread_create(&b, NULL, caller, &three);
+    pthread_join(a, NULL);
+    pthread_join(b, NULL);
+    printf("%lld %lld\n", (long long)two, (long long)three);
+    return 0;
+}
+"#;
+
+/// C calling in many times in a row, from one thread and then two, each
+/// call a task a worker must be woken for: every call comes back.
+#[cfg(unix)]
+#[test]
+fn many_calls_in_a_row_each_come_back() {
+    let sum = "200010000";
+    prints(VALUES, MANY_HOST, &format!("{sum}\n{sum} {sum}\n"));
+}

@@ -75,22 +75,27 @@ static void virtual_wait(void) {
 }
 
 /* One more look at every queue: true (and spinning again) if there is
- * work, after this worker parked and stopped counting as spinning. */
+ * work, after this worker parked and stopped counting as spinning. The
+ * shared queue too: a thread C made puts its fiber there and wakes nobody
+ * while a worker spins, so a fiber put after this worker's look under the
+ * lock is this worker's to find. */
 static bool work_left(Worker *w) {
+    bool found = __atomic_load_n(&shared_len, __ATOMIC_ACQUIRE) > 0;
     int n = __atomic_load_n(&workers_running, __ATOMIC_ACQUIRE);
-    for (int i = 0; i < n; i++) {
+    for (int i = 0; i < n && !found; i++) {
         Worker *v = __atomic_load_n(&all_workers[i], __ATOMIC_ACQUIRE);
-        if (v != NULL && runq_any(v)) {
-            lock_take(&sched_lock);
-            if (unpark_locked(w)) {
-                w->spinning = true;
-                __atomic_add_fetch(&spinning_workers, 1, __ATOMIC_ACQ_REL);
-            }
-            lock_give(&sched_lock);
-            return true;
-        }
+        found = v != NULL && runq_any(v);
     }
-    return false;
+    if (!found) {
+        return false;
+    }
+    lock_take(&sched_lock);
+    if (unpark_locked(w)) {
+        w->spinning = true;
+        __atomic_add_fetch(&spinning_workers, 1, __ATOMIC_ACQ_REL);
+    }
+    lock_give(&sched_lock);
+    return true;
 }
 
 /* True if no parked worker was woken since `unparks` was `seen`: read
