@@ -1,6 +1,6 @@
 ## FEATURE: Bindings that work on 32-bit Android: views of C's integer types (`View<c_size>`), and a folder of C libraries for each target (`LUGHA_LIBS_<TARGET>`); a milestone of v18
 
-**Status:** approved 2026-12-02. Asked for by the user (2026-12-02), after Rapidkoi ran lugha-wasmtime on a 32-bit Android phone and hit both.
+**Status:** built 2026-12-02 (milestone 302, decision 237); approved 2026-12-02. Asked for by the user (2026-12-02), after Rapidkoi ran lugha-wasmtime on a 32-bit Android phone and hit both.
 
 ## OBJECTIVE
 **1. A view holds C's own integer types.** Reading a `size_t` C keeps in memory, at C's width on each target:
@@ -65,13 +65,13 @@ Today that's E0331 ("unable to find library -lwasmtime"): the NDK's linker searc
   4. **One PRP for both:** each is small, and both are what a binding needs to work on 32-bit Android; the user asked for them together.
 
 ## TESTS
-- [ ] `src/check/c_ints.rs`: `View<c_size>`, `MutView<c_ulong>` in a closure and a callback check; `c_size[]` and a local `c_size` stay E0488.
-- [ ] `tests/c_memory.rs`: a C buffer of `size_t`, `long` and `uintptr_t` read through views gives the numbers; a `MutView<c_long>` written from Lugha reaches C; on 32-bit ARM (`tests/c_sized.rs`'s cross runs, under qemu) the same program reads 4-byte elements; writing a value too big for a 32-bit `long` panics there.
+- [x] `src/check/c_ints.rs`: `View<c_size>`, `MutView<c_ulong>` in a closure and a callback check; `c_size[]` and a local `c_size` stay E0488.
+- [x] `tests/c_sized.rs` (with the C-sized cases, not `tests/c_memory.rs`): a C buffer of `size_t`, `long` and `uintptr_t` read through views gives the numbers; a `MutView<c_long>` written from Lugha reaches C; on 32-bit ARM (`tests/c_sized.rs`'s cross runs, under qemu) the same program reads 4-byte elements; writing a value too big for a 32-bit `long` panics there.
 - [x] `tests/c_sized.rs`: a callback taking `View<u32>` and a `u32` after it gets both whole, here and on 32-bit ARM.
-- [ ] `src/link/target_libs.rs`: the variable's name per triple; folders split; a relative path, a missing folder and an empty part are E0340.
-- [ ] `tests/android.rs`: a library with `[link] libs = ["x"]` and `LUGHA_LIBS_AARCH64_LINUX_ANDROID` naming a folder with a `libx.so` built by the NDK links; without the variable it's E0331.
+- [x] `src/link/target_libs.rs`: the variable's name per triple; folders split; a relative path, a missing folder and an empty part are E0340.
+- [x] `tests/android.rs`: a library with `[link] libs = ["x"]` and `LUGHA_LIBS_AARCH64_LINUX_ANDROID` naming a folder with a `libx.so` built by the NDK links; without the variable it's E0331.
 
 ## ACCEPTANCE
 - [ ] lugha-wasmtime's `vec_size` written as `View<c_size>` runs on a 32-bit Android phone, and the probe builds with `LUGHA_LIBS_ARMV7_LINUX_ANDROIDEABI` and no `LUGHA_CC`.
 - [ ] `cargo test --lib` and the touched integration tests pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean.
-- [ ] Spec (sections 8 and 9, §11, the change list), E0340 and E0488 pages, CHANGELOG, the skill updated.
+- [x] Spec (sections 8 and 9, §11, the change list), E0340 and E0488 pages, CHANGELOG, the skill updated.

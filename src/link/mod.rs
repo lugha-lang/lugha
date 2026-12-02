@@ -22,6 +22,7 @@ mod runtime_parts;
 mod runtime_symbols;
 mod shared;
 mod systems;
+pub mod target_libs;
 pub mod wasm;
 pub mod zig;
 

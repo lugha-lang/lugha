@@ -142,6 +142,23 @@ impl Plan {
             .map(|line| line.span)
     }
 
+    /// The first `libs` line naming a library in `links`: where E0340
+    /// points when the target's library folders can't be used.
+    pub fn libs_line(links: &[PackageLink]) -> Option<Span> {
+        links
+            .iter()
+            .filter(|l| !l.table.values(LinkKey::Libs).is_empty())
+            .find_map(|l| l.table.line_of(LinkKey::Libs))
+            .map(|line| line.span)
+    }
+
+    /// Adds `folders` to search after the tables' own `paths`, each once.
+    pub fn search_also(&mut self, folders: Vec<PathBuf>) {
+        for folder in folders {
+            self.add_search(folder);
+        }
+    }
+
     /// True when no table lists anything: the link is lughac's own.
     pub fn is_empty(&self) -> bool {
         self.at.is_none()

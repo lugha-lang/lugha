@@ -135,6 +135,16 @@ fn build_with(
     let mut plan = link::Plan::new(&front.links, &mut link::pkg_config::run)
         .map_err(|e| Failure::Program(front.source.clone(), vec![e.diagnostic()]))?;
     (plan.tls, plan.crypto, plan.openssl) = (tls, crypto, openssl);
+    // The target's own library folders, for the tables' `libs`.
+    if let Some(line) = link::Plan::libs_line(&front.links) {
+        let triple = target.triple();
+        let folders =
+            link::target_libs::find(triple, &|name| std::env::var_os(name)).map_err(|bad| {
+                let refused = link::target_libs::bad_folder(&bad, line, triple);
+                Failure::Program(front.source.clone(), vec![refused])
+            })?;
+        plan.search_also(folders);
+    }
     let temp = TempDir::new().map_err(|e| internal(&front.source, temp_error(e)))?;
     if let Some((symbols, glue)) = shared {
         if let Some(glue) = glue {
@@ -162,6 +172,10 @@ fn build_with(
     let system = link::System::of(target.triple());
     link::link_with(&[&object], &plan, (&temp.path, cc, system), exe).map_err(|e| {
         match e.diagnostic() {
+            Some(d) if !target.is_native() => {
+                let d = link::target_libs::missing_hint(d, target.triple());
+                Failure::Program(front.source.clone(), vec![d])
+            }
             Some(d) => Failure::Program(front.source.clone(), vec![d]),
             None => internal(&front.source, e.to_string()),
         }

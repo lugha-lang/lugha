@@ -2427,6 +2427,14 @@ Printing sites and `==` reach a type's own plain `show`/`eq` too (`show_instance
 
 **Not now:** narrower capabilities from the host (one folder, one host name); lockdown in a host (the process is the host's); arrays or bytes across an export.
 
+### 237. Views of C's integer types, and library folders per target — milestone 302 (PRP-318)
+
+**Decision:** the user's choice (2026-12-02): C's own integer types (decision 233) may be a view's element, at C's width on the target, read as Lugha's `i64`/`u64` and narrowed with a panic on write; arrays of them stay refused. A build searches the folders `LUGHA_LIBS_<TARGET>` names for `[link] libs`, after the manifests' `paths`, for any target; a bad part is E0340. A callback's view count is C's `size_t`, which it always was in C: on 32-bit targets Lugha took it as 64 bits.
+
+**Why:** a view is the one Lugha value that is C's memory, so it's the one place C's widths belong; arrays would bring them into Lugha. Where a library built for another platform lives is this machine's business, not the package's, as with `LUGHA_OPENSSL_<TARGET>`; `:`-separated folders let one build name two C packages' libraries. Both were needed to run lugha-wasmtime on a 32-bit Android phone.
+
+**Not now:** arrays of C's integer types; per-target library paths in `lugha.toml`; packaging libraries into an app.
+
 ## OPEN — Requires human input before implementation
 
 None.

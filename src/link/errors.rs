@@ -86,7 +86,7 @@ impl LinkError {
                 // The advice follows what the linker said, not a guess.
                 let advice = if stderr.contains("multiple definition") {
                     "\na symbol is defined twice: keep it in one C file or library"
-                } else if stderr.contains("cannot find -l") {
+                } else if super::target_libs::library_missing(stderr) {
                     "\ninstall the missing library, or add the folder holding it to `paths`"
                 } else if stderr.contains("undefined reference") {
                     "\nadd the library or C file that defines it to `libs` or `c`"

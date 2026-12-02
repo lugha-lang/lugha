@@ -233,3 +233,58 @@ fn the_android_runtime_compiles_with_the_ndk_without_warnings() {
         );
     }
 }
+
+#[test]
+fn a_target_s_library_folder_is_named_by_its_variable() {
+    let Some(ndk) = ndk("android_target_libs") else {
+        return;
+    };
+    let target = "aarch64-linux-android";
+    let t = Temp::new();
+    let libs = t.0.join("libs");
+    std::fs::create_dir_all(&libs).unwrap();
+    std::fs::write(t.0.join("x.c"), "int x_answer(void) { return 42; }\n").unwrap();
+    let out = Command::new(lugha::link::ndk::clang(&ndk))
+        .arg(format!("--target={target}{}", lugha::link::ndk::API))
+        .args(["-shared", "-fPIC", "x.c", "-o"])
+        .arg(libs.join("libx.so"))
+        .current_dir(&t.0)
+        .output()
+        .expect("the NDK's clang runs");
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    std::fs::write(
+        t.0.join("lugha.toml"),
+        "[package]\nname = \"x\"\n\n[link]\nlibs = [\"x\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        t.0.join("main.la"),
+        "extern fun x_answer(): i32;\n\nfun main(console: Console) {\n    console.println(x_answer());\n}\n",
+    )
+    .unwrap();
+    let variable = "LUGHA_LIBS_AARCH64_LINUX_ANDROID";
+    let build_with = |value: Option<&std::ffi::OsStr>| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_lughac"));
+        command
+            .args(["build", "main.la", "-o", "app", "--target", target])
+            .current_dir(&t.0)
+            .env_remove("LUGHA_CC")
+            .env_remove(variable);
+        if let Some(value) = value {
+            command.env(variable, value);
+        }
+        command.output().expect("lughac runs")
+    };
+    let without = build_with(None);
+    assert_eq!(without.status.code(), Some(1), "{}", text(&without.stderr));
+    let said = text(&without.stderr);
+    assert!(said.contains("E0331") && said.contains(variable), "{said}");
+    let with = build_with(Some(libs.as_os_str()));
+    assert!(with.status.success(), "{}", text(&with.stderr));
+    let relative = build_with(Some(std::ffi::OsStr::new("libs")));
+    assert!(
+        text(&relative.stderr).contains("E0340"),
+        "{}",
+        text(&relative.stderr)
+    );
+}

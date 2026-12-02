@@ -46,7 +46,8 @@ hello from C
     is 4 bytes on 32-bit and Windows): `extern fun strlen(s: string):
     c_size;`. Lugha code sees them as `i64` (`u64` for the unsigned ones);
     a value too big for C's width panics. Written only where Lugha meets C
-    (E0488).
+    (E0488), and as a view's element: `p.view(1, fun(v: View<c_size>): i64
+    = v[0])` reads a `size_t` C keeps in memory.
 - **Text from C:** an extern may return `string` (copied, invalid UTF-8
   replaced) or `Option<string>` when C may return `NULL`.
 - **Handles:** `extern type Window;` declares an opaque C pointer type, used
@@ -60,6 +61,9 @@ hello from C
   pkg-config = ["gtk4"]
   c = ["glue.c"]
   ```
+  Building for another platform, `LUGHA_LIBS_<TARGET>` (the triple in
+  capitals, `-` as `_`) names the folders holding `libs` built for it:
+  `LUGHA_LIBS_AARCH64_LINUX_ANDROID=/home/me/x/arm64`.
 - **Blocking calls:** `extern blocking fun` marks a C function that may take
   a while (a database query, a blocking read). It runs on a helper thread
   while its task waits, so other tasks keep running.
