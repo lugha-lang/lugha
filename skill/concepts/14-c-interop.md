@@ -88,6 +88,13 @@ hello from C
   capabilities as `main` does (`extern fun save(fs: Fs, path: string)`):
   the runtime makes them, and C passes only the rest. `lughac build --shared lib.la` makes `liblib.so` (and
   `lib.h`) from a file with such functions and no `main`.
+- **Lugha values C keeps between calls:** an export returns
+  `Held.new(value)` as a `Held<T>` (`T` sendable); C gets a `LughaHeld`
+  (`uint64_t`, Kotlin's `Long`), passes it back to later calls, where
+  `h.value()` reads the value, and frees it with
+  `lugha_held_release(h)` (Kotlin's `Words.releaseHeld(h)`). A released
+  or wrong handle panics instead of reading freed memory. Not in
+  WebAssembly modules (E0515).
 - **WebAssembly for a host that gives nothing:** `lughac build --shared
   --target=wasm32-unknown-unknown lib.la` makes `lib.wasm`, which imports
   nothing and exports the same functions and `memory`. The host calls one
