@@ -19,5 +19,8 @@ public class Main {
             System.out.println("Panic: " + e.getMessage());
         }
         System.out.println(Words.pick(2));
+        long t = Words.openTally("laps", 3L);
+        System.out.println(Words.describe(t));
+        Words.releaseHeld(t);
     }
 }

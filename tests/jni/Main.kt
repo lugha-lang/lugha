@@ -36,4 +36,7 @@ fun main() {
     threads.forEach { it.join() }
     println("four threads answered")
     println(Words.ticking(7))
+    val t = Words.openTally("laps", 3L)
+    println(Words.describe(t))
+    Words.releaseHeld(t)
 }

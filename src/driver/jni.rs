@@ -51,6 +51,8 @@ pub(super) enum Kind {
     OptStr,
     /// A handle, or `Option` of one: the pointer as a `long`.
     Handle,
+    /// A held value, `Held<T>` or `Option` of one: its handle's word.
+    Held,
 }
 
 impl Kind {
@@ -60,7 +62,7 @@ impl Kind {
             Kind::Byte => "int8_t",
             Kind::Short => "int16_t",
             Kind::Int | Kind::Char => "int32_t",
-            Kind::Long | Kind::Handle => "int64_t",
+            Kind::Long | Kind::Handle | Kind::Held => "int64_t",
             Kind::Float => "float",
             Kind::Double => "double",
             Kind::Boolean => "uint8_t",
@@ -82,6 +84,7 @@ impl Kind {
             Kind::Str if result => "char *",
             Kind::Str | Kind::OptStr => "const char *",
             Kind::Handle => "void *",
+            Kind::Held => "uint64_t",
         }
     }
 
@@ -90,7 +93,7 @@ impl Kind {
             Kind::Byte => "Byte",
             Kind::Short => "Short",
             Kind::Int | Kind::Char => "Int",
-            Kind::Long | Kind::Handle => "Long",
+            Kind::Long | Kind::Handle | Kind::Held => "Long",
             Kind::Float => "Float",
             Kind::Double => "Double",
             Kind::Boolean => "Boolean",
@@ -104,7 +107,7 @@ impl Kind {
             Kind::Byte => "byte",
             Kind::Short => "short",
             Kind::Int | Kind::Char => "int",
-            Kind::Long | Kind::Handle => "long",
+            Kind::Long | Kind::Handle | Kind::Held => "long",
             Kind::Float => "float",
             Kind::Double => "double",
             Kind::Boolean => "boolean",
@@ -114,11 +117,14 @@ impl Kind {
 }
 
 /// What Java can take: for E0487's help.
-const JAVA_TAKES: &str = "Java takes `i8`, `i16`, `i32`, `i64`, `f32`, `f64`, `bool`, `char` (an `int`), `string`, `Option<string>` and handles (a `long`); it has no unsigned integers and no struct values";
+const JAVA_TAKES: &str = "Java takes `i8`, `i16`, `i32`, `i64`, `f32`, `f64`, `bool`, `char` (an `int`), `string`, `Option<string>`, handles and held values (a `long`); it has no unsigned integers and no struct values";
 
-/// How `ty` crosses to Java, given the extern types (`handles`); `None`
-/// when it can't.
-fn kind(ty: &Type, handles: &HashSet<String>) -> Option<Kind> {
+/// How `ty` crosses to Java, given the extern types (`handles`) and the
+/// module's own type names (`shadowed`); `None` when it can't.
+fn kind(ty: &Type, handles: &HashSet<String>, shadowed: &HashSet<String>) -> Option<Kind> {
+    if super::c_header::held_written(ty, shadowed) {
+        return Some(Kind::Held);
+    }
     let handle = |t: &Type| match &t.kind {
         TypeKind::Named(n) => handles.contains(n),
         TypeKind::Applied(a) => handles.contains(&a.name.name),
@@ -295,14 +301,14 @@ pub(super) fn door(
             .iter()
             .filter(|p| !super::given::given(&p.ty, &shadowed))
         {
-            match kind(&p.ty, &handles) {
+            match kind(&p.ty, &handles, &shadowed) {
                 Some(k) => params.push((camel(&p.name.name), k)),
                 None => errors.push(refuse(format!("`{}`", p.ty.written()), p.ty.span)),
             }
         }
         let ret = match &f.ret {
             None => None,
-            Some(t) => match kind(t, &handles) {
+            Some(t) => match kind(t, &handles, &shadowed) {
                 Some(Kind::OptStr) | None => {
                     errors.push(refuse(format!("`{}` as a result", t.written()), t.span));
                     None
@@ -343,11 +349,36 @@ pub(super) fn door(
             ret,
         });
     }
+    // How Kotlin or Java lets go of a held value, beside the exports.
+    if let Some(f) = methods.iter().find(|m| m.name == RELEASE_HELD).map(|m| m.f) {
+        errors.push(
+            Diagnostic::error(
+                "E0487",
+                format!("Java would see two methods `{RELEASE_HELD}`"),
+                f.name.span,
+            )
+            .with_help("rename the Lugha function: every library's class has `releaseHeld`"),
+        );
+    }
     if !errors.is_empty() {
         return Err(errors);
     }
-    let symbols = methods.iter().map(|m| jni_name(class, &m.name)).collect();
-    let glue = super::jni_glue::glue(class, &methods_view(&methods));
+    let mut symbols: Vec<String> = methods.iter().map(|m| jni_name(class, &m.name)).collect();
+    symbols.push(jni_name(class, RELEASE_HELD));
+    let mut view = methods_view(&methods);
+    view.push(super::jni_glue::Export {
+        method: RELEASE_HELD.to_string(),
+        symbol: super::linking::HELD_RELEASE.to_string(),
+        params: vec![super::jni_glue::Param {
+            name: "held".to_string(),
+            jni: Kind::Held.jni(),
+            c: Kind::Held.c(false),
+            string: false,
+            nullable: false,
+        }],
+        ret: None,
+    });
+    let glue = super::jni_glue::glue(class, &view);
     let (package, simple) = match class.rsplit_once('.') {
         Some((package, simple)) => (Some(package), simple),
         None => (None, class),
@@ -366,6 +397,9 @@ pub(super) fn door(
         symbols,
     })
 }
+
+/// The method every library's class has for letting go of a held value.
+pub(super) const RELEASE_HELD: &str = "releaseHeld";
 
 /// What the glue needs of each method.
 fn methods_view(methods: &[Method]) -> Vec<super::jni_glue::Export> {

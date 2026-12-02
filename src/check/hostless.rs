@@ -29,14 +29,35 @@ pub(super) fn check(units: &[Unit], checker: &Checker) -> Vec<Diagnostic> {
                     let key = qualify(unit.path, &f.name.name);
                     // No host gives it the capabilities it takes; what it
                     // then reaches through them would only say so again.
-                    let types = checker.functions.get(&key).map(|s| &s.params);
+                    let sig = checker.functions.get(&key);
+                    let types = sig.map(|s| &s.params);
                     let before = found.len();
+                    let mut refuse = |reason: String, span| {
+                        let path = path_text(std::slice::from_ref(&f.name.name), &reason);
+                        found.push(super::errors::hostless(&path, span));
+                    };
                     for (p, ty) in f.params.iter().zip(types.into_iter().flatten()) {
                         if super::export_capability(ty).is_some() {
-                            let reason = format!("takes `{}`, a capability", p.ty.written());
-                            let path = path_text(std::slice::from_ref(&f.name.name), &reason);
-                            found.push(super::errors::hostless(&path, p.ty.span));
+                            refuse(
+                                format!("takes `{}`, a capability", p.ty.written()),
+                                p.ty.span,
+                            );
+                        } else if super::held::crosses_as_held(ty) {
+                            // A held value lives in the runtime's table, which
+                            // only a host that keeps the module between calls has.
+                            refuse(
+                                format!("takes `{}`, a held value", p.ty.written()),
+                                p.ty.span,
+                            );
                         }
+                    }
+                    if let (Some(sig), Some(ret)) = (sig, &f.ret)
+                        && super::held::crosses_as_held(&sig.ret)
+                    {
+                        refuse(
+                            format!("returns `{}`, a held value", ret.written()),
+                            ret.span,
+                        );
                     }
                     if found.len() == before {
                         exports.push(key);

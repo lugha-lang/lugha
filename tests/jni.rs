@@ -131,7 +131,11 @@ fn kotlin_calls_the_library_through_the_object_lughac_writes() {
         lines[11],
         "refused: a string holding a NUL character can't reach Lugha"
     );
-    assert_eq!(lines[12..], ["2", "four threads answered", "7"], "{out}");
+    assert_eq!(
+        lines[12..],
+        ["2", "four threads answered", "7", "laps from 3"],
+        "{out}"
+    );
 }
 
 #[test]
@@ -165,7 +169,7 @@ fn java_calls_the_library_through_the_class_lughac_writes() {
         "{out}"
     );
     assert!(lines[4].starts_with("Panic: index out of bounds"), "{out}");
-    assert_eq!(lines[5], "3");
+    assert_eq!(lines[5..], ["3", "laps from 3"], "{out}");
 }
 
 #[test]

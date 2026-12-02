@@ -14,3 +14,10 @@ extern fun same(d: Db): Option<Db> = Some(d);
 extern fun half(x: f64): f64 = x / 2.0;
 extern fun nothing() {}
 extern fun ticking(n: i32, clock: Clock): i32 = if clock.now_ms() > 0 { n } else { 0 };
+struct Tally { name: string, start: i64 }
+extern fun open_tally(name: string, start: i64): Held<Tally> =
+    Held.new(Tally { name: name, start: start });
+extern fun describe(t: Held<Tally>): string {
+    let v = t.value();
+    "{v.name} from {v.start}"
+}

@@ -309,7 +309,8 @@ fn only_the_exports_are_visible() {
         .filter_map(|l| l.split_whitespace().nth(2))
         .map(|symbol| symbol.strip_prefix(prefix).unwrap_or(symbol).to_string())
         .collect();
-    assert_eq!(shown, ["one"]);
+    // With how C lets go of a held value, which every library has.
+    assert_eq!(shown, ["lugha_held_release", "one"]);
 }
 
 #[test]

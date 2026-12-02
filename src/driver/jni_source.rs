@@ -70,7 +70,11 @@ pub(super) fn kotlin(package: Option<&str>, class: &str, lib: &str, methods: &[M
             params.join(", ")
         ));
     }
-    out.push_str("}\n");
+    out.push_str(&format!(
+        "\n    /** Lets go of a held value a call gave: once, and never used again. */\n    \
+         @JvmStatic external fun {}(held: Long)\n}}\n",
+        super::jni::RELEASE_HELD
+    ));
     out
 }
 
@@ -109,6 +113,10 @@ pub(super) fn java(package: Option<&str>, class: &str, lib: &str, methods: &[Met
             params.join(", ")
         ));
     }
-    out.push_str("}\n");
+    out.push_str(&format!(
+        "\n    /** Lets go of a held value a call gave: once, and never used again. */\n    \
+         public static native void {}(long held);\n}}\n",
+        super::jni::RELEASE_HELD
+    ));
     out
 }

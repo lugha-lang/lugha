@@ -152,7 +152,12 @@ int main(void) {
 #[test]
 fn c_holds_a_lugha_value_between_calls() {
     let out = run(LIB, HOST);
-    assert!(out.status.success(), "{:?}: {}", out.status, text(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{:?}: {}",
+        out.status,
+        text(&out.stderr)
+    );
     assert_eq!(
         text(&out.stdout),
         "taps: 42\ntaps: 43\ntwo threads\nnone\ntaps\n1 1\n\
@@ -194,7 +199,12 @@ fn a_made_up_handle_or_another_type_panics() {
         "free(describe(other(), 1));",
     ] {
         let out = misuse(statement);
-        assert_eq!(out.status.code(), Some(101), "{statement}: {}", text(&out.stderr));
+        assert_eq!(
+            out.status.code(),
+            Some(101),
+            "{statement}: {}",
+            text(&out.stderr)
+        );
         assert!(text(&out.stderr).contains(GONE), "{}", text(&out.stderr));
     }
 }

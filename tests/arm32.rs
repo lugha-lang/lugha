@@ -4,7 +4,8 @@
 //! expectation files, green threads, actors, panics and counting included,
 //! with 4-byte pointers; `extern struct`s cross to C by value as AAPCS's VFP
 //! variant passes them, against C compiled by zig for ARM; and times past
-//! 2038 work, with glibc too. Without `zig` and `qemu-arm` each test prints
+//! 2038 work, with glibc too; C holds Lugha values (`Held<T>`) through
+//! exports. Without `zig` and `qemu-arm` each test prints
 //! a note and passes, as on a machine that can't build for ARM, unless
 //! `LUGHA_CROSS_TESTS=required`; the glibc builds also need a 32-bit ARM
 //! glibc for qemu to load (`/usr/arm-linux-gnueabihf`, Ubuntu's
@@ -285,5 +286,62 @@ fn run_and_test_start_32_bit_arm_builds_under_qemu() {
             text(&out.stderr)
         );
         assert!(stdout.contains("1 passed, 1 failed"), "{target}: {stdout}");
+    }
+}
+
+/// A program whose own C, on a thread of its own, holds Lugha values
+/// through its exports: each handle is a `u64`, two registers on 32-bit ARM.
+const HELD_MAIN: &str = "struct Tally { name: string, start: i64 }
+
+extern fun open_tally(start: i64): Held<Tally> = Held.new(Tally { name: \"laps\", start: start });
+extern fun first(t: Held<Tally>, add: i64): i64 = t.value().start + add;
+extern fun maybe(t: Option<Held<Tally>>): i64 = match t {
+    .Some(h) => h.value().start,
+    .None => -1,
+};
+extern blocking fun host(): i64;
+
+fun main(console: Console) {
+    console.println(\"{host()}\");
+}
+";
+
+/// The C side of [`HELD_MAIN`]: a thousand opens, reads and releases, and
+/// `0` as `None`.
+const HELD_SIDE: &str = "#include <stdint.h>
+typedef uint64_t LughaHeld;
+LughaHeld open_tally(int64_t start);
+int64_t first(LughaHeld t, int64_t add);
+int64_t maybe(LughaHeld t);
+void lugha_held_release(LughaHeld held);
+
+int64_t host(void) {
+    int64_t sum = 0;
+    for (int i = 0; i < 1000; i++) {
+        LughaHeld t = open_tally(i);
+        sum += first(t, 5000000000LL);
+        sum += maybe(t);
+        lugha_held_release(t);
+    }
+    return sum + maybe(0);
+}
+";
+
+#[test]
+fn c_holds_lugha_values_on_32_bit_arm() {
+    for target in targets("held_arm32") {
+        let t = project(HELD_MAIN);
+        std::fs::write(t.0.join("side.c"), HELD_SIDE).unwrap();
+        std::fs::write(t.0.join("lugha.toml"), "[link]\nc = [\"side.c\"]\n").unwrap();
+        for opt in ["-O0", "-O2"] {
+            build(&t.0, "main.la", target, &t.0.join("prog"), opt);
+            let out = qemu(target, &t.0.join("prog"), &[]);
+            assert_eq!(
+                (out.status.code(), text(&out.stdout)),
+                (Some(0), "5000000998999\n".to_string()),
+                "{opt} ({target}): {}",
+                text(&out.stderr)
+            );
+        }
     }
 }

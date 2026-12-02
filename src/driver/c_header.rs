@@ -87,7 +87,7 @@ pub(super) fn header(stem: &str, modules: &[Module]) -> String {
 
 /// True for the prelude's `Held<T>` written in a signature, or an
 /// `Option` of one, unless the module has a type of its own named `Held`.
-fn held_written(ty: &Type, shadowed: &HashSet<String>) -> bool {
+pub(super) fn held_written(ty: &Type, shadowed: &HashSet<String>) -> bool {
     let inner = match &ty.kind {
         TypeKind::Option(inner) => inner,
         _ => ty,
