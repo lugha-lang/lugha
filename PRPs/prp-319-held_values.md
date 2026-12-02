@@ -1,6 +1,6 @@
 ## FEATURE: Lugha values C holds between calls: an exported function gives C a `Held<T>`, a handle to a Lugha value kept alive until C releases it, and takes it back in later calls; a milestone of v18 (303)
 
-**Status:** draft 2026-12-02, for the user's review. Asked for by the user (2026-12-02), for Rapidkoi on Android: a running app must stay alive from one tap to the next.
+**Status:** approved 2026-12-02. Asked for by the user (2026-12-02), for Rapidkoi on Android: a running app must stay alive from one tap to the next.
 
 ## OBJECTIVE
 A library keeps a Lugha value alive between C's (or Kotlin's) calls:
