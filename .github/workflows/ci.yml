@@ -10,14 +10,16 @@
 # built on Linux from that archive (cases-*) and run on its own runner.
 # Nightly and by hand, also: DEEP's tests, and lughac itself built and
 # tested on a Mac and on Windows. A failing nightly run is fixed or its
-# test quarantined, with why, the next day. Caches are saved on main only;
+# test quarantined, with why, the next day. A push to main runs nothing:
+# what reaches it was green on its branch, and a release commit only
+# bumps the version. Caches are saved on main only, by its nightly run;
 # other branches and tags read main's.
 name: CI
 
 on:
   push:
-    # Every branch but probe/*, which probe.yml runs.
-    branches: ["**", "!probe/**"]
+    # Every branch but main and probe/*, which probe.yml runs.
+    branches: ["**", "!main", "!probe/**"]
     # Writing no test reads: plans, records and notes.
     paths-ignore:
       - "PRPs/**"
