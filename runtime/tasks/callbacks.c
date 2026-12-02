@@ -409,7 +409,8 @@ void lugha_rt_cb_task_panicked(LughaString *text) {
         lugha_rt_rc_retain(name);
         s->panic_handler(text, name, s->handler_code, s->handler_env);
     }
-    lugha_rt_task_panicked(text, policy == POLICY_ALL || policy == POLICY_ROOT);
+    lugha_rt_task_panicked(text,
+                           policy == POLICY_ALL || policy == POLICY_ROOT || policy == POLICY_C);
 }
 
 /* A task that reports a direct callback's panic, `env` its message. */

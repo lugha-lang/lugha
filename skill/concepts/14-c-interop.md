@@ -95,6 +95,13 @@ hello from C
   `lugha_held_release(h)` (Kotlin's `Words.releaseHeld(h)`). A released
   or wrong handle panics instead of reading freed memory. Not in
   WebAssembly modules (E0515).
+- **Work that outlives a call:** C opens a scope, `LughaScope s =
+  lugha_scope_open();` (Kotlin's `Words.openScope()`), and passes it to
+  an export taking `s: Scope`; tasks and actors `s.spawn(…)` starts there
+  keep running between calls. A task can own what isn't sendable while C
+  holds a `Held<Sender<…>>` to talk to it. `lugha_scope_close(s)`
+  (`Words.closeScope(s)`) cancels and waits for them, answering `NULL` or
+  the first failure's text. Not in WebAssembly modules (E0515).
 - **WebAssembly for a host that gives nothing:** `lughac build --shared
   --target=wasm32-unknown-unknown lib.la` makes `lib.wasm`, which imports
   nothing and exports the same functions and `memory`. The host calls one

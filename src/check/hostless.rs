@@ -49,6 +49,12 @@ pub(super) fn check(units: &[Unit], checker: &Checker) -> Vec<Diagnostic> {
                                 format!("takes `{}`, a held value", p.ty.written()),
                                 p.ty.span,
                             );
+                        } else if super::c_scope(ty) {
+                            // A scope's tasks need a host that runs them.
+                            refuse(
+                                format!("takes `{}`, a scope C opened", p.ty.written()),
+                                p.ty.span,
+                            );
                         }
                     }
                     if let (Some(sig), Some(ret)) = (sig, &f.ret)

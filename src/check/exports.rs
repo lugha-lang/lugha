@@ -7,7 +7,7 @@ use super::{Checker, Type, errors};
 use crate::ast::{FunDecl, Param, Program, TypeKind};
 
 /// What C can pass an exported function, and take back from one.
-const CAN_CROSS: &str = "numbers, `bool`, `char`, `string`, `Option<string>` (a parameter only), handles, `Option` of a handle and extern structs";
+const CAN_CROSS: &str = "numbers, `bool`, `char`, `string`, `Option<string>` (a parameter only), handles, `Option` of a handle, extern structs, held values and, as a parameter, a `Scope` C opened";
 
 /// The prelude function making capability `ty` for an exported function:
 /// those `main` may take, but the root scope, which is `main`'s own.
@@ -27,8 +27,15 @@ pub fn export_capability_named(name: &str) -> bool {
     export_capability(&Type::Interface(key, Vec::new())).is_some()
 }
 
-/// The root scope's key, which an exported function can't take.
+/// The scope handle's key: an exported function takes one C opened, never
+/// the root scope `main` takes.
 const SCOPE: &str = "$prelude.Scope";
+
+/// True for `Scope` (`Scope<Error>`): an exported function's parameter
+/// that C passes, the handle of a scope C opened.
+pub fn c_scope(ty: &Type) -> bool {
+    matches!(ty, Type::Struct(key, args) if key == SCOPE && args[..] == [super::scopes::error_type()])
+}
 
 impl Checker {
     /// The parameters of exported `f` and their types; one C can't pass is
@@ -109,7 +116,9 @@ impl Checker {
 
     /// True for what C may pass in: a result's types, and C's text, copied.
     fn crosses_from_c(&self, ty: &Type) -> bool {
-        self.crosses_into_c(ty) || matches!(ty, Type::Option(inner) if **inner == Type::String)
+        self.crosses_into_c(ty)
+            || matches!(ty, Type::Option(inner) if **inner == Type::String)
+            || c_scope(ty)
     }
 
     /// True for what an exported function may give C: numbers, `bool`,
@@ -197,7 +206,7 @@ mod tests {
     fn a_capability_main_cant_take_or_one_taken_twice_is_e0485() {
         for (src, at) in [
             ("extern fun f(d: Dir) {}", "Dir"),
-            ("extern fun f(s: Scope<Error>) {}", "Scope<Error>"),
+            ("extern fun f(s: Scope<Stopped>) {}", "Scope<Stopped>"),
             ("extern fun f(fs: Fs, again: Fs) {}", "Fs"),
         ] {
             assert_eq!(
@@ -206,6 +215,14 @@ mod tests {
                 "{src}"
             );
         }
+    }
+
+    #[test]
+    fn an_export_takes_scopes_c_opened() {
+        ok("fun work() {}\nextern fun start(s: Scope, n: i64) { s.spawn(work()); }\nfun main() {}");
+        ok("extern fun two(a: Scope<Error>, b: Scope) {}\nfun main() {}");
+        // From Lugha, a scope is passed as any argument.
+        ok("extern fun f(s: Scope) {}\nfun main(root: Scope) { f(root); }");
     }
 
     #[test]

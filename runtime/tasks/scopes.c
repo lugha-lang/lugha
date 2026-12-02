@@ -103,6 +103,10 @@ static void scope_stop_actors(LughaScope *s);
 static void actor_task_ended(bool panicked);
 static void deadline_start(LughaScope *s, int64_t within, int64_t until);
 static void deadline_stop(LughaScope *s);
+static bool c_scope_of(const LughaScope *s);
+static bool c_scope_closing(const LughaScope *s);
+static void c_scope_failed_by(LughaScope *s, LughaTask *t);
+static bool scope_leaving(const LughaScope *s);
 
 /* Whether `f`'s cancellation, made by `cancelled_by`, reaches its scope
  * `s`: it does when it was made by `s` or a scope `f` opened outside it,
@@ -167,13 +171,13 @@ static void cancel_tasks(LughaScope *s, int32_t reason) {
 }
 
 /* `s` failed: the first failure is kept, the rest are cancelled. Takes
- * the error's box or the message over. */
-static void scope_fail(LughaScope *s, int32_t outcome, void *table, void *box,
+ * the error's box or the message over. True if it was the first. */
+static bool scope_fail(LughaScope *s, int32_t outcome, void *table, void *box,
                        LughaString *panic, LughaString *task) {
     if (s->failed != TASK_OK) {
         lugha_rt_rc_release(box);
         lugha_rt_rc_release(panic);
-        return;
+        return false;
     }
     // Made by the failing task, read by the scope's owner.
     lugha_rt_rc_mark(box);
@@ -186,9 +190,12 @@ static void scope_fail(LughaScope *s, int32_t outcome, void *table, void *box,
     lugha_rt_rc_retain(task);
     s->failed_task = task;
     cancel_tasks(s, REASON_SIBLING);
-    if (s->owner != current) {
+    // A scope C opened has no body to cancel: its owner, once closing,
+    // only waits.
+    if (s->owner != current && !c_scope_of(s)) {
         cancel_fiber(s->owner, REASON_SIBLING, NULL, s);
     }
+    return true;
 }
 
 /* Waits until no more than `left` of `s`'s tasks still run. */
@@ -333,8 +340,7 @@ static LughaTask *spawn_into(LughaScope *s, void (*entry)(void *, void *, void *
     s->tasks = task;
     s->running++;
     bool failed = __atomic_load_n(&s->failed, __ATOMIC_ACQUIRE) != TASK_OK;
-    bool leaving = __atomic_load_n(&s->owner->cancelled, __ATOMIC_ACQUIRE) != REASON_NONE &&
-                   cancel_reaches(s->owner, s);
+    bool leaving = scope_leaving(s);
     lock_give(&s->lock);
     // A scope already failed, or leaving, stops what it starts at once:
     // under the scopes lock, which comes before the scope's. One failing
@@ -343,11 +349,21 @@ static LughaTask *spawn_into(LughaScope *s, void (*entry)(void *, void *, void *
         RT_SECTION();
         if (s->failed != TASK_OK) {
             cancel_fiber(f, REASON_SIBLING, NULL, s);
-        } else if (s->owner->cancelled != REASON_NONE && cancel_reaches(s->owner, s)) {
+        } else if (scope_leaving(s)) {
             cancel_fiber(f, REASON_PARENT, NULL, s);
         }
     }
     return task;
+}
+
+/* True if `s` is being left: its body cancelled by it or from outside, or,
+ * for a scope C opened, which has no body until closing, once closing. */
+static bool scope_leaving(const LughaScope *s) {
+    if (c_scope_of(s)) {
+        return c_scope_closing(s);
+    }
+    return __atomic_load_n(&s->owner->cancelled, __ATOMIC_ACQUIRE) != REASON_NONE &&
+           cancel_reaches(s->owner, s);
 }
 
 /* The body has finished: its callbacks stop, and it waits for every

@@ -22,5 +22,16 @@ public class Main {
         long t = Words.openTally("laps", 3L);
         System.out.println(Words.describe(t));
         Words.releaseHeld(t);
+        long quiet = Words.openScope();
+        System.out.println(Words.closeScope(quiet));
+        long failing = Words.openScope();
+        Words.crash(failing, "kaboom");
+        System.out.println(Words.closeScope(failing).startsWith("task `boom` panicked: kaboom"));
+        try {
+            Words.closeScope(failing);
+            System.out.println("not reached");
+        } catch (Words.Panic e) {
+            System.out.println("Panic: " + e.getMessage());
+        }
     }
 }

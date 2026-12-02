@@ -51,7 +51,8 @@ pub(super) enum Kind {
     OptStr,
     /// A handle, or `Option` of one: the pointer as a `long`.
     Handle,
-    /// A held value, `Held<T>` or `Option` of one: its handle's word.
+    /// A held value, `Held<T>` or `Option` of one, or a scope C opened:
+    /// its handle's word.
     Held,
 }
 
@@ -117,12 +118,12 @@ impl Kind {
 }
 
 /// What Java can take: for E0487's help.
-const JAVA_TAKES: &str = "Java takes `i8`, `i16`, `i32`, `i64`, `f32`, `f64`, `bool`, `char` (an `int`), `string`, `Option<string>`, handles and held values (a `long`); it has no unsigned integers and no struct values";
+const JAVA_TAKES: &str = "Java takes `i8`, `i16`, `i32`, `i64`, `f32`, `f64`, `bool`, `char` (an `int`), `string`, `Option<string>`, handles, held values and scopes (a `long`); it has no unsigned integers and no struct values";
 
 /// How `ty` crosses to Java, given the extern types (`handles`) and the
 /// module's own type names (`shadowed`); `None` when it can't.
 fn kind(ty: &Type, handles: &HashSet<String>, shadowed: &HashSet<String>) -> Option<Kind> {
-    if super::c_header::held_written(ty, shadowed) {
+    if super::c_header::held_written(ty, shadowed) || super::c_header::scope_written(ty, shadowed) {
         return Some(Kind::Held);
     }
     let handle = |t: &Type| match &t.kind {
@@ -349,35 +350,32 @@ pub(super) fn door(
             ret,
         });
     }
-    // How Kotlin or Java lets go of a held value, beside the exports.
-    if let Some(f) = methods.iter().find(|m| m.name == RELEASE_HELD).map(|m| m.f) {
-        errors.push(
-            Diagnostic::error(
-                "E0487",
-                format!("Java would see two methods `{RELEASE_HELD}`"),
-                f.name.span,
-            )
-            .with_help("rename the Lugha function: every library's class has `releaseHeld`"),
-        );
+    // The methods every library's class has beside the exports: letting go
+    // of a held value, opening a scope and closing it.
+    for name in LIBRARY_METHODS {
+        if let Some(f) = methods.iter().find(|m| m.name == name).map(|m| m.f) {
+            errors.push(
+                Diagnostic::error(
+                    "E0487",
+                    format!("Java would see two methods `{name}`"),
+                    f.name.span,
+                )
+                .with_help(format!(
+                    "rename the Lugha function: every library's class has `{name}`"
+                )),
+            );
+        }
     }
     if !errors.is_empty() {
         return Err(errors);
     }
     let mut symbols: Vec<String> = methods.iter().map(|m| jni_name(class, &m.name)).collect();
-    symbols.push(jni_name(class, RELEASE_HELD));
+    symbols.extend(LIBRARY_METHODS.iter().map(|name| jni_name(class, name)));
     let mut view = methods_view(&methods);
-    view.push(super::jni_glue::Export {
-        method: RELEASE_HELD.to_string(),
-        symbol: super::linking::HELD_RELEASE.to_string(),
-        params: vec![super::jni_glue::Param {
-            name: "held".to_string(),
-            jni: Kind::Held.jni(),
-            c: Kind::Held.c(false),
-            string: false,
-            nullable: false,
-        }],
-        ret: None,
-    });
+    view.extend(super::jni_glue::library_methods(
+        Kind::Held.jni(),
+        Kind::Held.c(false),
+    ));
     let glue = super::jni_glue::glue(class, &view);
     let (package, simple) = match class.rsplit_once('.') {
         Some((package, simple)) => (Some(package), simple),
@@ -400,6 +398,11 @@ pub(super) fn door(
 
 /// The method every library's class has for letting go of a held value.
 pub(super) const RELEASE_HELD: &str = "releaseHeld";
+/// The methods every library's class has for opening a scope and closing it.
+pub(super) const OPEN_SCOPE: &str = "openScope";
+pub(super) const CLOSE_SCOPE: &str = "closeScope";
+/// Every method a library's class has beside its exports.
+const LIBRARY_METHODS: [&str; 3] = [RELEASE_HELD, OPEN_SCOPE, CLOSE_SCOPE];
 
 /// What the glue needs of each method.
 fn methods_view(methods: &[Method]) -> Vec<super::jni_glue::Export> {
@@ -425,6 +428,7 @@ fn methods_view(methods: &[Method]) -> Vec<super::jni_glue::Export> {
                     jni: k.jni(),
                     c: k.c(true),
                     string: k == Kind::Str,
+                    nullable: false,
                 }),
             }
         })

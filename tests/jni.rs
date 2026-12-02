@@ -133,7 +133,15 @@ fn kotlin_calls_the_library_through_the_object_lughac_writes() {
     );
     assert_eq!(
         lines[12..],
-        ["2", "four threads answered", "7", "laps from 3"],
+        [
+            "2",
+            "four threads answered",
+            "7",
+            "laps from 3",
+            "null",
+            "true",
+            "Panic: this scope was closed, or isn't one"
+        ],
         "{out}"
     );
 }
@@ -169,7 +177,17 @@ fn java_calls_the_library_through_the_class_lughac_writes() {
         "{out}"
     );
     assert!(lines[4].starts_with("Panic: index out of bounds"), "{out}");
-    assert_eq!(lines[5..], ["3", "laps from 3"], "{out}");
+    assert_eq!(
+        lines[5..],
+        [
+            "3",
+            "laps from 3",
+            "null",
+            "true",
+            "Panic: this scope was closed, or isn't one"
+        ],
+        "{out}"
+    );
 }
 
 #[test]
@@ -185,6 +203,10 @@ fn what_java_cant_call_is_e0487() {
         (
             "extern fun word_count(): i64 = 0;\nextern fun wordCount(): i64 = 1;",
             "two methods `wordCount`",
+        ),
+        (
+            "extern fun open_scope(): i64 = 0;",
+            "two methods `openScope`",
         ),
     ] {
         let file = t.0.join("lib.la");

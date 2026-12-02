@@ -29,6 +29,7 @@ impl<'ctx> Lowerer<'ctx> {
                 || op.starts_with("cell_")
                 || op.starts_with("shield_")
                 || op == "scope_remaining"
+                || op == "c_scope_keep"
                 || matches!(op, "wall_ms" | "local_offset") =>
             {
                 self.net_call(call, op, args)?

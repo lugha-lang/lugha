@@ -27,20 +27,56 @@
  * `foreign_attach` a thread C made goes through first.
  */
 
-/* One call from C: the body's thunk and frame, whether it is done, and
- * whether its caller catches a panic, whose message it then holds. */
+/* A scope C opened that a call uses, until the call ends (c_scopes.c). */
+typedef struct ScopeUse {
+    LughaScope *scope;
+    struct ScopeUse *next;
+} ScopeUse;
+
+/* One call from C: the body's thunk and frame, whether it is done,
+ * whether its caller catches a panic, whose message it then holds, and
+ * the scopes C opened that it uses. */
 typedef struct {
     void (*thunk)(void *);
     void *frame;
     uint32_t done;
     bool catches;
     char *panic;
+    ScopeUse *uses;
 } ExportCall;
 
 /* Whether this thread's next export call is caught, and the message of
  * its last caught panic, until taken. */
 static __thread bool export_catch_next;
 static __thread char *export_panic;
+/* The uses of a call running in place on this thread, else NULL. */
+static __thread ScopeUse **in_place_uses;
+
+static void c_scope_put(LughaScope *s);
+
+/* The running call uses `s` until it ends: the export task's call, or the
+ * one running in place on this thread. */
+static void export_uses(LughaScope *s) {
+    ExportCall *call = current != NULL ? current->export_call : NULL;
+    ScopeUse **list = call != NULL ? &call->uses : in_place_uses;
+    ScopeUse *use = malloc(sizeof *use);
+    if (list == NULL || use == NULL) {
+        die("panic: a scope C opened was used outside a call from C\n");
+    }
+    use->scope = s;
+    use->next = *list;
+    *list = use;
+}
+
+/* A call has ended: it no longer uses the scopes in `uses`. */
+static void uses_end(ScopeUse *uses) {
+    while (uses != NULL) {
+        ScopeUse *next = uses->next;
+        c_scope_put(uses->scope);
+        free(uses);
+        uses = next;
+    }
+}
 
 /* The task running one call: the body, then C's thread woken. */
 static void export_task(void *code, void *env, void *result) {
@@ -48,6 +84,8 @@ static void export_task(void *code, void *env, void *result) {
     (void)result;
     ExportCall *call = code;
     call->thunk(call->frame);
+    uses_end(call->uses);
+    call->uses = NULL;
     current->export_call = NULL;
     // C's thread may return as soon as it sees `done`: the wake only
     // names the word's address, which a later wait there takes as spurious.
@@ -172,7 +210,12 @@ void lugha_rt_export_run(void (*thunk)(void *), void *frame) {
 void lugha_rt_export_run(void (*thunk)(void *), void *frame) {
     Worker *w = worker;
     if (w->runtime_thread || on_helper || w->on_c_stack) {
+        ScopeUse *uses = NULL;
+        ScopeUse **outer = in_place_uses;
+        in_place_uses = &uses;
         thunk(frame);
+        in_place_uses = outer;
+        uses_end(uses);
         return;
     }
     library_start();
@@ -181,7 +224,7 @@ void lugha_rt_export_run(void (*thunk)(void *), void *frame) {
     if (!w->foreign) {
         foreign_attach(w, false);
     }
-    ExportCall call = {thunk, frame, 0, export_catch_next, NULL};
+    ExportCall call = {thunk, frame, 0, export_catch_next, NULL, NULL};
     export_catch_next = false;
     LughaTask *task;
     {
@@ -231,6 +274,8 @@ static void export_unwound(const char *text, size_t len) {
     memcpy(copy, text, len);
     copy[len] = '\0';
     call->panic = copy;
+    uses_end(call->uses);
+    call->uses = NULL;
     current->export_call = NULL;
     current->unwinding = false;
     // The caller may return as soon as it sees `done`: nothing of the call

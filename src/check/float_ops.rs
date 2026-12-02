@@ -71,6 +71,8 @@ pub fn os_signature(op: &str) -> Option<(Vec<Type>, Type)> {
         "shield_exit" => (Vec::new(), Type::Unit),
         // The root scope's record.
         "scope_root" => (Vec::new(), Type::Handle(super::input::CPTR.to_string())),
+        // A failure's text, kept by the scope C opened that the task is in.
+        "c_scope_keep" => (vec![Type::String], Type::Unit),
         "dir_open" => (vec![Type::String], result(cptr())),
         "dir_sub" => (vec![cptr(), Type::String], result(cptr())),
         "dir_read_bytes" => (vec![cptr(), Type::String], result(bytes())),

@@ -4,6 +4,38 @@ Known bugs that are understood but not fixed: what happens, why, and the ways to
 
 ---
 
+## A shared library with an interface impl doesn't link with GNU ld
+
+**Status:** open, found 2026-12-02 (lughac 0.18.30 and since), while testing scopes C opens.
+
+### What happens
+
+```
+struct Oops { what: string }
+impl Display for Oops { fun show(self): string = "oops: {self.what}"; }
+extern fun say(w: string): string = Oops { what: w }.show();
+```
+
+`lughac build --shared lib.la -o libat.so` on Linux with the system `cc` (GNU ld) fails:
+
+```
+/usr/bin/x86_64-linux-gnu-ld.bfd: libat.so: version node not found for symbol lugha_fn_Oops.show@Display
+/usr/bin/x86_64-linux-gnu-ld.bfd: failed to set dynamic section sizes: bad value
+```
+
+A program with the same impl links; so does a library without one.
+
+### Why
+
+An impl's method is named `lugha_fn_<Type>.<method>@<Interface>`. A shared library is linked with a version script (`src/link/shared.rs`) showing only the exports, and GNU ld reads a defined symbol's `@` as a symbol version, `name@VERSION`, whose node the script doesn't define. lld (the NDK's, zig's) doesn't object, so Android and cross builds weren't hit.
+
+### Fixes weighed
+
+- **Name impl methods without `@`** (another separator in the symbol prefix rules): correct everywhere, touches every impl's symbol and whatever reads those names (backtraces, the cycle collector's names, tests).
+- **Keep `@` but hide the symbols before ld sees the script** (internal linkage for everything not exported): needs codegen to know which symbols are exports, which it does; but a name with `@` may trip other tools too.
+
+---
+
 ## A channel holding its own receiver is never freed
 
 **Status:** open, analysed 2026-11-22. Spec §7 ("Not freed") and CLAUDE.md's known issues state it.

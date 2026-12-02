@@ -15,6 +15,10 @@ use crate::modules::Module;
 /// The C name every shared library gives C to let go of a held value.
 pub(super) const HELD_RELEASE: &str = "lugha_held_release";
 
+/// The C names every shared library gives C to open a scope and close it.
+pub(super) const SCOPE_OPEN: &str = "lugha_scope_open";
+pub(super) const SCOPE_CLOSE: &str = "lugha_scope_close";
+
 /// Compiles and links `front` at `opt` for `cpu` on `target` into the executable `exe`,
 /// with what its `[link]` tables add: `pkg-config` runs first, so its
 /// failures come before codegen's work.
@@ -48,9 +52,12 @@ pub(super) fn build_shared(
             _ => None,
         })
         .collect();
-    // How C lets go of a held value, in every library with a host to call it.
+    // How C lets go of a held value, and opens and closes a scope, in every
+    // library with a host to call them.
     if !code.2.is_wasm() {
         symbols.push(HELD_RELEASE.to_string());
+        symbols.push(SCOPE_OPEN.to_string());
+        symbols.push(SCOPE_CLOSE.to_string());
     }
     // `--jni`: the glue Kotlin or Java calls through, and their class.
     let lib = out.file_stem().unwrap_or(out.as_os_str()).to_string_lossy();

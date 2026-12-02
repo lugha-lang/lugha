@@ -2435,6 +2435,14 @@ Printing sites and `==` reach a type's own plain `show`/`eq` too (`show_instance
 
 **Not now:** arrays of C's integer types; per-target library paths in `lugha.toml`; packaging libraries into an app.
 
+### 238. Scopes C opens and closes — milestone 305 (PRP-321)
+
+**Decision:** the user's choice (2026-12-02): work a library starts that outlives the call lives in a scope the host owns. C opens it (`lugha_scope_open`), passes it to exports as a `Scope` parameter, and closes it (`lugha_scope_close`), which cancels what still runs, waits for it and answers the first failure as text. The scope has no body and is all-or-nothing. SCO-02 is unchanged: in Lugha the scope is only ever an argument. Closing cancels rather than waits, since a library's long-lived task usually waits for more work.
+
+**Why:** a library's state that isn't sendable (a wasmtime store) can only be kept by one task that owns it; that task must outlive the export that starts it, and only the host knows how long that is and is there to hear its failures. A scope the runtime made for the library would never end, and nothing would hear its failures. Capabilities stay the runtime's to make (decision 236): they have no lifetime to own.
+
+**Not now:** `independent` scopes, deadlines or `limit` from C; asking whether a scope has failed before closing it; a scope the runtime makes for a library; an actor that builds its own state (the next PRP).
+
 ## OPEN — Requires human input before implementation
 
 None.

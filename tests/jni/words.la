@@ -21,3 +21,5 @@ extern fun describe(t: Held<Tally>): string {
     let v = t.value();
     "{v.name} from {v.start}"
 }
+fun boom(why: string) { panic(why); }
+extern fun crash(s: Scope, why: string) { s.spawn(boom(why)); }

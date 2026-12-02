@@ -162,9 +162,11 @@ impl Checker {
             None => error_type(),
         };
         let ty = self.spawn(closure, expect, &scope_error);
-        // A task's failure may be printed: by an `independent` scope, or the root.
+        // A task's failure may be printed: by an `independent` scope, or the
+        // root; or kept as text, by a scope C opened.
         if scope.is_some() {
             self.used(expr, "$prelude.$report_failure", &[]);
+            self.used(expr, "$prelude.$keep_c_failure", &[]);
         }
         match (&ty, scope) {
             (Type::Actor(..), None) => {

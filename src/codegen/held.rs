@@ -117,9 +117,9 @@ impl<'ctx> Lowerer<'ctx> {
 
 impl<'ctx> Lowerer<'ctx> {
     /// What crosses to C for `ty`: the word, for a `Held<T>` or an
-    /// `Option<Held<T>>`; `ty` itself otherwise.
+    /// `Option<Held<T>>` and for a scope C opened; `ty` itself otherwise.
     pub(super) fn c_side(ty: &Type) -> Type {
-        if crate::check::crosses_as_held(ty) {
+        if crate::check::crosses_as_held(ty) || crate::check::c_scope(ty) {
             Type::U64
         } else {
             ty.clone()

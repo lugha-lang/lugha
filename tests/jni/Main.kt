@@ -39,4 +39,15 @@ fun main() {
     val t = Words.openTally("laps", 3L)
     println(Words.describe(t))
     Words.releaseHeld(t)
+    val quiet = Words.openScope()
+    println(Words.closeScope(quiet))
+    val failing = Words.openScope()
+    Words.crash(failing, "kaboom")
+    println(Words.closeScope(failing)?.startsWith("task `boom` panicked: kaboom"))
+    try {
+        Words.closeScope(failing)
+        println("not reached")
+    } catch (e: Words.Panic) {
+        println("Panic: ${e.message}")
+    }
 }

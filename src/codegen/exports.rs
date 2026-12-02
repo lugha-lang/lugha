@@ -133,6 +133,24 @@ impl<'ctx> Lowerer<'ctx> {
             } else if crate::check::crosses_as_held(ty) {
                 // A word, holding nothing counted.
                 self.held_from_c(value, ty)
+            } else if crate::check::c_scope(ty) {
+                // The scope's record, which the runtime keeps for this call
+                // until it ends, however it ends; a closed or made-up word
+                // panics there.
+                let rec = self
+                    .rt(
+                        "lugha_rt_c_scope_get",
+                        &[Type::U64],
+                        Some(Type::String),
+                        &[value],
+                    )
+                    .expect("lugha_rt_c_scope_get returns the record");
+                let shell = super::value::llvm_type(self.context, ty).into_struct_type();
+                self.builder
+                    .build_insert_value(shell.get_undef(), rec, 0, "scope")
+                    .expect("a scope has 1 field")
+                    .into_struct_value()
+                    .into()
             } else if converts_from_c(ty) {
                 let lugha = self.value_from_c(value, ty);
                 copied.push((lugha, ty.clone()));

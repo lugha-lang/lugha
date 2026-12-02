@@ -97,3 +97,8 @@ impl<E: Error> Error for Failure<E> {}
 fun $report_failure(f: Failure<Error>) {
     eprintln(f.show());
 }
+
+/** What a scope C opened does with a failure: keeps its text for C, if it was the first. */
+fun $keep_c_failure(f: Failure<Error>) {
+    $os.c_scope_keep(f.show());
+}

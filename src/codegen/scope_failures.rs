@@ -26,6 +26,7 @@ const ENDED_LATE: u64 = 4;
 const POLICY_PRINT: u64 = 1;
 const POLICY_HANDLER: u64 = 2;
 const POLICY_ROOT: u64 = 3;
+const POLICY_C: u64 = 4;
 
 /// How a task failed, in its entry.
 pub(super) enum TaskFailure<'ctx> {
@@ -238,7 +239,7 @@ impl<'ctx> Lowerer<'ctx> {
                 .build_int_compare(IntPredicate::EQ, policy, i32_type.const_int(p, false), name)
                 .expect(POSITIONED)
         };
-        // All-or-nothing (0) and the root fail the scope.
+        // All-or-nothing (0), the root and a scope C opened fail the scope.
         let all = self
             .builder
             .build_int_compare(IntPredicate::EQ, policy, i32_type.const_zero(), "all")
@@ -246,6 +247,10 @@ impl<'ctx> Lowerer<'ctx> {
         let fails = self
             .builder
             .build_or(all, is(self, POLICY_ROOT, "root"), "fails")
+            .expect(POSITIONED);
+        let fails = self
+            .builder
+            .build_or(fails, is(self, POLICY_C, "c"), "fails")
             .expect(POSITIONED);
         let fails = self
             .builder
@@ -297,21 +302,27 @@ impl<'ctx> Lowerer<'ctx> {
             .expect("returns the name")
             .into_pointer_value();
         let failure = self.failure_struct(&failure_type, name, kind);
-        let (report, handler, done) = (
+        let (report, handler, keep, done) = (
             self.append("failure.report"),
             self.append("failure.handler"),
+            self.append("failure.keep"),
             self.append("failure.done"),
         );
         let cases = [
             (i32_type.const_int(POLICY_PRINT, false), report),
             (i32_type.const_int(POLICY_ROOT, false), report),
             (i32_type.const_int(POLICY_HANDLER, false), handler),
+            (i32_type.const_int(POLICY_C, false), keep),
         ];
         self.builder
             .build_switch(policy, done, &cases)
             .expect(POSITIONED);
         self.builder.position_at_end(report);
-        self.report_failure_value(failure, e);
+        self.failure_to(failure, e, "$prelude.$report_failure");
+        self.branch(done);
+        // Only here can the error be shown: C's scope keeps the text.
+        self.builder.position_at_end(keep);
+        self.failure_to(failure, e, "$prelude.$keep_c_failure");
         self.branch(done);
         self.builder.position_at_end(handler);
         self.call_handler(failure, &failure_type);
@@ -321,9 +332,10 @@ impl<'ctx> Lowerer<'ctx> {
         self.function = saved;
     }
 
-    /// Prints `failure` (of `Failure<e>`) through the prelude's
-    /// `$report_failure`, as a `Failure<Error>`.
-    fn report_failure_value(&mut self, failure: BasicValueEnum<'ctx>, e: &Type) {
+    /// Hands `failure` (of `Failure<e>`), as a `Failure<Error>`, to the
+    /// prelude's `function`: `$report_failure`, which prints it, or
+    /// `$keep_c_failure`.
+    fn failure_to(&mut self, failure: BasicValueEnum<'ctx>, e: &Type, function: &str) {
         let plain = failure_types(&error_type()).0;
         let shown = if *e == error_type() {
             self.rc_retain(failure, &plain);
@@ -331,7 +343,7 @@ impl<'ctx> Lowerer<'ctx> {
         } else {
             self.as_plain_failure(failure, e)
         };
-        let function = self.monos["$prelude.$report_failure"].signature.function;
+        let function = self.monos[function].signature.function;
         let at = self.entry_alloca(&plain, "report");
         self.builder.build_store(at, shown).expect(POSITIONED);
         self.builder

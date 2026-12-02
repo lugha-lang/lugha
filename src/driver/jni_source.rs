@@ -72,8 +72,14 @@ pub(super) fn kotlin(package: Option<&str>, class: &str, lib: &str, methods: &[M
     }
     out.push_str(&format!(
         "\n    /** Lets go of a held value a call gave: once, and never used again. */\n    \
-         @JvmStatic external fun {}(held: Long)\n}}\n",
-        super::jni::RELEASE_HELD
+         @JvmStatic external fun {}(held: Long)\n\n    \
+         /** Opens a scope to pass the library's calls: what they start in it runs until it is closed. */\n    \
+         @JvmStatic external fun {}(): Long\n\n    \
+         /** Closes a scope: what runs in it is cancelled and waited for; null, or its first failure. */\n    \
+         @JvmStatic external fun {}(scope: Long): String?\n}}\n",
+        super::jni::RELEASE_HELD,
+        super::jni::OPEN_SCOPE,
+        super::jni::CLOSE_SCOPE
     ));
     out
 }
@@ -115,8 +121,14 @@ pub(super) fn java(package: Option<&str>, class: &str, lib: &str, methods: &[Met
     }
     out.push_str(&format!(
         "\n    /** Lets go of a held value a call gave: once, and never used again. */\n    \
-         public static native void {}(long held);\n}}\n",
-        super::jni::RELEASE_HELD
+         public static native void {}(long held);\n\n    \
+         /** Opens a scope to pass the library's calls: what they start in it runs until it is closed. */\n    \
+         public static native long {}();\n\n    \
+         /** Closes a scope: what runs in it is cancelled and waited for; null, or its first failure. */\n    \
+         public static native String {}(long scope);\n}}\n",
+        super::jni::RELEASE_HELD,
+        super::jni::OPEN_SCOPE,
+        super::jni::CLOSE_SCOPE
     ));
     out
 }

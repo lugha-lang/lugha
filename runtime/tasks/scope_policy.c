@@ -24,6 +24,9 @@ enum {
     POLICY_HANDLER = 2,
     /* The root scope: each failure printed, then failing it. */
     POLICY_ROOT = 3,
+    /* A scope C opened (c_scopes.c): all-or-nothing, an error's text
+     * kept for C. */
+    POLICY_C = 4,
 };
 
 /* What the current task's failure does: a `POLICY_*`. */

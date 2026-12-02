@@ -26,8 +26,54 @@ pub(super) struct Param {
 pub(super) struct Ret {
     pub jni: &'static str,
     pub c: &'static str,
-    /// A `String`, from the export's `malloc`ed copy.
+    /// A `String`, from the export's `malloc`ed copy; `nullable` when C's
+    /// `NULL` is Java's `null`.
     pub string: bool,
+    pub nullable: bool,
+}
+
+/// The methods every library's class has beside its exports, the word of
+/// a held value or scope being JNI's `word_jni` and C's `word_c`: letting
+/// go of a held value, opening a scope, and closing it (`null`, or the
+/// first failure).
+pub(super) fn library_methods(word_jni: &'static str, word_c: &'static str) -> [Export; 3] {
+    let word = |name: &str| Param {
+        name: name.to_string(),
+        jni: word_jni,
+        c: word_c,
+        string: false,
+        nullable: false,
+    };
+    [
+        Export {
+            method: super::jni::RELEASE_HELD.to_string(),
+            symbol: super::linking::HELD_RELEASE.to_string(),
+            params: vec![word("held")],
+            ret: None,
+        },
+        Export {
+            method: super::jni::OPEN_SCOPE.to_string(),
+            symbol: super::linking::SCOPE_OPEN.to_string(),
+            params: Vec::new(),
+            ret: Some(Ret {
+                jni: word_jni,
+                c: word_c,
+                string: false,
+                nullable: false,
+            }),
+        },
+        Export {
+            method: super::jni::CLOSE_SCOPE.to_string(),
+            symbol: super::linking::SCOPE_CLOSE.to_string(),
+            params: vec![word("scope")],
+            ret: Some(Ret {
+                jni: "void *",
+                c: "char *",
+                string: true,
+                nullable: true,
+            }),
+        },
+    ]
 }
 
 /// What every glue file holds before its functions: JNI's few function
@@ -283,6 +329,9 @@ fn function(class: &str, panic: &str, e: &Export) -> String {
     match &e.ret {
         None => {}
         Some(r) if r.string => {
+            if r.nullable {
+                out.push_str("    if (r == NULL) {\n        return NULL;\n    }\n");
+            }
             out.push_str("    void *j = lj_string(env, r);\n    free(r);\n    return j;\n")
         }
         Some(r) => out.push_str(&match r.c {

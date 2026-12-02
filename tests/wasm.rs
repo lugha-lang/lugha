@@ -329,7 +329,7 @@ fn a_call_to_c_nothing_defines_fails_the_link_naming_it() {
 }
 
 /// What a module can't do, each with what E0515's help says of it.
-const REFUSED: [(&str, &str); 9] = [
+const REFUSED: [(&str, &str); 10] = [
     (
         "fun work(n: i64): i64 = n * 2;\n\nextern fun go(n: i64): i64 {\n    let r = scope s {\n        s.spawn(work(n)).join().unwrap()\n    };\n    n\n}\n",
         "makes a scope",
@@ -365,6 +365,10 @@ const REFUSED: [(&str, &str); 9] = [
     (
         "struct Tally { start: i64 }\n\nextern fun none(): Option<Held<Tally>> = None;\n",
         "`none` returns `Option<Held<Tally>>`, a held value",
+    ),
+    (
+        "extern fun idle(s: Scope) {}\n",
+        "`idle` takes `Scope`, a scope C opened",
     ),
 ];
 

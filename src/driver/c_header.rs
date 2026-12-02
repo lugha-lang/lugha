@@ -74,6 +74,7 @@ pub(super) fn header(stem: &str, modules: &[Module]) -> String {
     }
     // A value C holds between calls, and how C lets go of it.
     out.push_str("/* A Lugha value C holds between calls: release it once, with lugha_held_release. */\ntypedef uint64_t LughaHeld;\n\n");
+    out.push_str("/* A scope C opened with lugha_scope_open: the tasks the library starts in it run\n   until lugha_scope_close, which answers NULL, or the first failure (free it with free()). */\ntypedef uint64_t LughaScope;\n\n");
     for s in in_dependency_order(&used) {
         out.push_str(&c_struct(s, &handles));
     }
@@ -81,6 +82,8 @@ pub(super) fn header(stem: &str, modules: &[Module]) -> String {
         out.push_str(&prototype(f, &handles, shadowed));
     }
     out.push_str("void lugha_held_release(LughaHeld held);\n");
+    out.push_str("LughaScope lugha_scope_open(void);\n");
+    out.push_str("char *lugha_scope_close(LughaScope scope);\n");
     out.push_str("\n#ifdef __cplusplus\n}\n#endif\n\n#endif\n");
     out
 }
@@ -94,6 +97,17 @@ pub(super) fn held_written(ty: &Type, shadowed: &HashSet<String>) -> bool {
     };
     matches!(&inner.kind, TypeKind::Applied(a) if a.name.name == "Held")
         && !shadowed.contains("Held")
+}
+
+/// True for the prelude's `Scope` written in a signature (`Scope` or
+/// `Scope<Error>`), unless the module has a type of its own named `Scope`.
+pub(super) fn scope_written(ty: &Type, shadowed: &HashSet<String>) -> bool {
+    let named = match &ty.kind {
+        TypeKind::Named(name) => name == "Scope",
+        TypeKind::Applied(a) => a.name.name == "Scope",
+        _ => false,
+    };
+    named && !shadowed.contains("Scope")
 }
 
 /// The name a written type refers to: `T` of `m.T` too.
@@ -142,10 +156,13 @@ fn c_type(ty: &Type, handles: &HashSet<String>, result: bool) -> String {
 fn prototype(f: &FunDecl, handles: &HashSet<String>, shadowed: &HashSet<String>) -> String {
     let export = f.export.as_ref().expect("only exports are declared");
     let symbol = export.symbol.as_ref().unwrap_or(&f.name).name.as_str();
-    // A held value is its handle's word, `LughaHeld`.
+    // A held value is its handle's word, `LughaHeld`; a scope C opened,
+    // `LughaScope`.
     let c = |t: &Type, result: bool| {
         if held_written(t, shadowed) {
             "LughaHeld".to_string()
+        } else if scope_written(t, shadowed) {
+            "LughaScope".to_string()
         } else {
             c_type(t, handles, result)
         }

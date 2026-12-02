@@ -309,8 +309,17 @@ fn only_the_exports_are_visible() {
         .filter_map(|l| l.split_whitespace().nth(2))
         .map(|symbol| symbol.strip_prefix(prefix).unwrap_or(symbol).to_string())
         .collect();
-    // With how C lets go of a held value, which every library has.
-    assert_eq!(shown, ["lugha_held_release", "one"]);
+    // With how C lets go of a held value, and opens and closes a scope,
+    // which every library has.
+    assert_eq!(
+        shown,
+        [
+            "lugha_held_release",
+            "lugha_scope_close",
+            "lugha_scope_open",
+            "one"
+        ]
+    );
 }
 
 #[test]

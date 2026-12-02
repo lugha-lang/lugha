@@ -27,7 +27,10 @@ void lugha_rt_task_failed(void *table, void *box, int32_t fails) {
     t->error_box = box;
     if (current->started_in != NULL && fails) {
         lugha_rt_rc_retain(box);
-        scope_fail(current->started_in, TASK_FAILED, table, box, NULL, t->name);
+        if (scope_fail(current->started_in, TASK_FAILED, table, box, NULL, t->name)) {
+            // Only its entry can show the error: C's scope keeps that text.
+            c_scope_failed_by(current->started_in, t);
+        }
     }
 }
 
