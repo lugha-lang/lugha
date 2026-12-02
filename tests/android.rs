@@ -288,3 +288,53 @@ fn a_target_s_library_folder_is_named_by_its_variable() {
         text(&relative.stderr)
     );
 }
+
+#[test]
+fn a_target_s_header_folder_is_named_by_its_variable() {
+    if ndk("android_target_includes").is_none() {
+        return;
+    }
+    let t = Temp::new();
+    std::fs::create_dir_all(t.0.join("headers")).unwrap();
+    std::fs::write(t.0.join("headers/answer.h"), "#define ANSWER 42\n").unwrap();
+    std::fs::write(
+        t.0.join("shim.c"),
+        "#include <answer.h>\nint shim_answer(void) { return ANSWER; }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        t.0.join("lugha.toml"),
+        "[package]\nname = \"x\"\n\n[link]\nc = [\"shim.c\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        t.0.join("main.la"),
+        "extern fun shim_answer(): i32;\n\nfun main(console: Console) {\n    console.println(shim_answer());\n}\n",
+    )
+    .unwrap();
+    for target in ["armv7-linux-androideabi", "aarch64-linux-android"] {
+        let variable =
+            lugha::link::target_libs::variable(lugha::link::target_libs::Kind::Include, target);
+        let build_with = |value: Option<PathBuf>| {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_lughac"));
+            command
+                .args(["build", "main.la", "-o", "app", "--target", target])
+                .current_dir(&t.0)
+                .env_remove("LUGHA_CC")
+                .env_remove(&variable);
+            if let Some(value) = value {
+                command.env(&variable, value);
+            }
+            command.output().expect("lughac runs")
+        };
+        let without = build_with(None);
+        let said = text(&without.stderr);
+        assert_eq!(without.status.code(), Some(1), "{target}: {said}");
+        assert!(
+            said.contains("E0330") && said.contains(&variable),
+            "{target}: {said}"
+        );
+        let with = build_with(Some(t.0.join("headers")));
+        assert!(with.status.success(), "{target}: {}", text(&with.stderr));
+    }
+}

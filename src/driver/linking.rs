@@ -149,15 +149,21 @@ fn build_with(
     let mut plan = link::Plan::new(&front.links, &mut link::pkg_config::run)
         .map_err(|e| Failure::Program(front.source.clone(), vec![e.diagnostic()]))?;
     (plan.tls, plan.crypto, plan.openssl) = (tls, crypto, openssl);
-    // The target's own library folders, for the tables' `libs`.
-    if let Some(line) = link::Plan::libs_line(&front.links) {
+    // The target's own library folders, for the tables' `libs`, and header
+    // folders, for their `c` files: before the JNI glue joins the C files,
+    // which needs neither.
+    let folders = |kind, line| {
         let triple = target.triple();
-        let folders =
-            link::target_libs::find(triple, &|name| std::env::var_os(name)).map_err(|bad| {
-                let refused = link::target_libs::bad_folder(&bad, line, triple);
-                Failure::Program(front.source.clone(), vec![refused])
-            })?;
-        plan.search_also(folders);
+        link::target_libs::find(kind, triple, &|name| std::env::var_os(name)).map_err(|bad| {
+            let refused = link::target_libs::bad_folder(kind, &bad, line, triple);
+            Failure::Program(front.source.clone(), vec![refused])
+        })
+    };
+    if let Some(line) = link::Plan::libs_line(&front.links) {
+        plan.search_also(folders(link::target_libs::Kind::Libs, line)?);
+    }
+    if let Some(line) = link::Plan::c_line(&front.links) {
+        plan.include_also(&folders(link::target_libs::Kind::Include, line)?);
     }
     let temp = TempDir::new().map_err(|e| internal(&front.source, temp_error(e)))?;
     if let Some((symbols, glue)) = shared {
@@ -168,6 +174,7 @@ fn build_with(
             plan.c_files.push(link::inputs::CFile {
                 file,
                 flags: Vec::new(),
+                own: 0,
                 span: crate::span::Span::new(0, 0),
             });
         }

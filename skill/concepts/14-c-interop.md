@@ -63,7 +63,9 @@ hello from C
   ```
   Building for another platform, `LUGHA_LIBS_<TARGET>` (the triple in
   capitals, `-` as `_`) names the folders holding `libs` built for it:
-  `LUGHA_LIBS_AARCH64_LINUX_ANDROID=/home/me/x/arm64`.
+  `LUGHA_LIBS_AARCH64_LINUX_ANDROID=/home/me/x/arm64`; and
+  `LUGHA_INCLUDE_<TARGET>` the folders holding the headers the `c` files
+  include: `LUGHA_INCLUDE_AARCH64_LINUX_ANDROID=/home/me/x/include`.
 - **Blocking calls:** `extern blocking fun` marks a C function that may take
   a while (a database query, a blocking read). It runs on a helper thread
   while its task waits, so other tasks keep running.

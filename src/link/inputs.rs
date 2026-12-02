@@ -19,8 +19,12 @@ use crate::span::Span;
 pub struct CFile {
     /// The file, under its package's folder.
     pub file: PathBuf,
-    /// `-I` for each `include` folder, then `pkg-config --cflags`.
+    /// `-I` for each `include` folder, then the target's header folders,
+    /// then `pkg-config --cflags`.
     pub flags: Vec<OsString>,
+    /// How many of `flags` are its package's own `include` folders: the
+    /// target's header folders go after them.
+    pub own: usize,
     /// Its `c` line, for E0330.
     pub span: Span,
 }
@@ -117,12 +121,14 @@ impl Plan {
                     arg
                 })
                 .collect();
+            let own = flags.len();
             flags.extend(cflags.iter().map(|f| OsString::from(f.arg())));
             if let Some(line) = table.line_of(LinkKey::C) {
                 for file in &line.values {
                     plan.c_files.push(CFile {
                         file: link.folder.join(file),
                         flags: flags.clone(),
+                        own,
                         span: line.span,
                     });
                 }
@@ -150,6 +156,30 @@ impl Plan {
             .filter(|l| !l.table.values(LinkKey::Libs).is_empty())
             .find_map(|l| l.table.line_of(LinkKey::Libs))
             .map(|line| line.span)
+    }
+
+    /// The first `c` line naming a file in `links`: where E0341 points
+    /// when the target's header folders can't be used.
+    pub fn c_line(links: &[PackageLink]) -> Option<Span> {
+        links
+            .iter()
+            .filter(|l| !l.table.values(LinkKey::C).is_empty())
+            .find_map(|l| l.table.line_of(LinkKey::C))
+            .map(|line| line.span)
+    }
+
+    /// Adds `-I` for each of `folders` to every C file's flags, after its
+    /// package's own `include` folders (so a header a package vendors
+    /// wins) and before `pkg-config`'s.
+    pub fn include_also(&mut self, folders: &[PathBuf]) {
+        for c in &mut self.c_files {
+            let args = folders.iter().map(|folder| {
+                let mut arg = OsString::from("-I");
+                arg.push(folder);
+                arg
+            });
+            c.flags.splice(c.own..c.own, args);
+        }
     }
 
     /// Adds `folders` to search after the tables' own `paths`, each once.
@@ -368,6 +398,35 @@ mod tests {
             ]
         );
         assert_eq!(strings(&plan.link_args()), ["-lraylib"]);
+    }
+
+    #[test]
+    fn the_targets_header_folders_follow_a_packages_own_and_precede_pkg_config() {
+        let links = [
+            package(None, "game", &[(LinkKey::Libs, &["m"], 0)]),
+            package(
+                Some("ray"),
+                "ray",
+                &[
+                    (LinkKey::C, &["shim.c"], 3),
+                    (LinkKey::Include, &["inc"], 4),
+                    (LinkKey::PkgConfig, &["raylib"], 5),
+                ],
+            ),
+        ];
+        let mut pkg = |_: &[String], query: Query| {
+            Ok(match query {
+                Query::Libs => vec![Flag::Lib("raylib".into())],
+                Query::Cflags => vec![Flag::Define("R=1".into())],
+            })
+        };
+        let mut plan = Plan::new(&links, &mut pkg).unwrap();
+        assert_eq!(Plan::c_line(&links), Some(Span::new(3, 4)));
+        plan.include_also(&[PathBuf::from("/t/a"), PathBuf::from("/t/b")]);
+        assert_eq!(
+            strings(&plan.c_files[0].flags),
+            ["-Iray/inc", "-I/t/a", "-I/t/b", "-DR=1"]
+        );
     }
 
     #[test]
