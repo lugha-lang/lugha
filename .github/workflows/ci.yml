@@ -1,6 +1,6 @@
-# CI: on every push to main, what says whether main is broken, in about
-# ten minutes; nightly and by hand, everything else. A background safety
-# net that merges never wait on. Runs in the same Ubuntu release as
+# CI: on every push to a branch, what says whether it is broken, in about
+# fifteen minutes; nightly and by hand, everything else. A branch merges
+# into main only once its run is green. Runs in the same Ubuntu release as
 # development, so LLVM 21 comes from the stock archive, with no third-party
 # apt source.
 #
@@ -16,7 +16,19 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # Every branch but probe/*, which probe.yml runs.
+    branches: ["**", "!probe/**"]
+    # Writing no test reads: plans, records and notes.
+    paths-ignore:
+      - "PRPs/**"
+      - "docs/decisions/**"
+      - "docs/research/**"
+      - "docs/CODE_STYLE.md"
+      - "BUGS.md"
+      - "CHANGELOG.md"
+      - "DECISIONS.md"
+      - "README.md"
+      - "TODO.md"
   # By hand: `gh workflow run CI --ref <branch>` or the Actions tab.
   workflow_dispatch:
   # Nightly, for the tests too slow for every push (DEEP, lughac on a Mac
@@ -24,7 +36,7 @@ on:
   schedule:
     - cron: "0 2 * * *"
 
-# A newer push to main replaces the run still going.
+# A newer push to a branch replaces its run still going.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
