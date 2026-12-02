@@ -189,6 +189,7 @@ Never deleted. Older entries are never modified.
 
 ### Changed
 - A Windows build writes only its `.exe` (milestone 276, PRP-301): no 2.4 MB `.pdb` beside it, which described only zig's C libraries, since lughac emits no debug information for Lugha code. The `.exe` is about a third smaller; panics unwind as before.
+- `lughac`'s version is `0.18.30`: Lugha values C holds between calls (milestone 303, PRP-319); CI no longer runs on pushes to `main`.
 - `lughac`'s version is `0.18.29`: a fix: a library C calls many times in a row no longer hangs.
 - `lughac`'s version is `0.18.28`: lughac itself unchanged; CI now tests every branch before it merges, not `main` after.
 - `lughac`'s version is `0.18.27`: views of C's integer types and library folders per target (milestone 302, PRP-318), with a fix: a callback taking a view on a 32-bit target gets its length whole.
