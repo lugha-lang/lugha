@@ -2401,11 +2401,17 @@ Printing sites and `==` reach a type's own plain `show`/`eq` too (`show_instance
 
 ---
 
+### 233. C's `long`, `size_t` and kin in `extern` declarations — milestone 298 (PRP-314)
+
+**Decision:** the user's choice (2026-12-02): six C-named integer types, written only where Lugha meets C, say C's own width on each target, and Lugha code sees them as its fixed types: `c_long` and `c_ssize`, `c_size` and `c_intptr` as `i64`; `c_ulong` and `c_uintptr` as `u64`. lughac converts at the boundary: a C result is widened (sign- or zero-extended); a Lugha argument is narrowed, and one that doesn't fit C's width there panics, as `as` never loses information. Lugha's own integers keep their sizes on every target: an `i64` is 64 bits on 32-bit ARM too (two registers there; native in WebAssembly). `c_size` is seen as `i64`, not `u64`, because Lugha's lengths and indices are `i64`.
+
+**Why:** C's `long` is 4 bytes on 32-bit targets and on 64-bit Windows, 8 elsewhere, and `size_t`/`intptr_t` follow the pointer, so no fixed Lugha type declares them portably (`strlen` as `i64` reads garbage on 32-bit). Every language surveyed answers with C-named types for `long` (Rust's and Zig's `c_long`, C#'s `CLong`, Go's `C.long`, Nim's `clong`, Odin's `c.long`, Haskell's `CLong`), since Windows' `long` isn't pointer-sized; a pointer-sized `isize`/`usize` in Lugha itself would add a type with its own arithmetic only to serve bindings, and still not cover `long`; C glue for every binding defeats `extern`.
+
+**Not now:** pointer-sized integers in Lugha itself; arrays and views of these types; C's `int`, `short` and `long long`, which `i32`, `i16` and `i64` already are on every target Lugha builds for.
+
 ## OPEN — Requires human input before implementation
 
-### 233. C's `size_t` and `long` in `extern` declarations on 32-bit targets
-
-**Question:** C's `size_t`, `long` and `uintptr_t` are 4 bytes on 32-bit ARM (and wasm32) and 8 on every 64-bit target, but Lugha's extern types have fixed sizes (`i32`, `i64`), so a binding declaring `strlen` as returning `i64` is right on 64-bit and reads garbage on 32-bit (`tests/arm32/known.txt`). Options: a pointer-sized integer type for externs (`isize`/`usize`, or C-named `c_size`/`c_long`); or declarations stay per-target and portable bindings go through C glue. Found 2026-12-01 building PRP-313; nothing built depends on it yet, but every C binding meant for 32-bit does.
+None.
 
 ---
 

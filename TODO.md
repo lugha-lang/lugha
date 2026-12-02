@@ -48,7 +48,7 @@ Done: portable x86-64 binaries (`--cpu`), `$LUGHA_CC`, Linux on ARM64 with AAPCS
 - [ ] **WASI programs** (step 7's second part): `main`, capabilities and one worker on `wasm32-wasip1`, panics unwinding again.
 - [ ] **A Lugha guest for Rapidkoi:** the counterpart of `rapidkoi-rust`, in its own repository, over `wasm32-unknown-unknown` modules; check one opens in `../rapidkoi`'s `./main`.
 
-- [ ] **C's `size_t` and `long` in bindings** (decision 233, open): they are 4 bytes on 32-bit ARM and wasm32, 8 elsewhere; Lugha's extern types have fixed sizes.
+- [ ] **C's `long`, `size_t` and kin in bindings** (decision 233, PRP-314): `c_long`, `c_size` and kin in `extern` declarations, C's width on each target, seen as `i64`/`u64`.
 - [ ] **More tasks on 32-bit:** fixed 1 MiB stacks allow about 2 500 at once; growable stacks would lift it.
 - [ ] **ARM32 on real hardware:** CI runs it under qemu, where lockdown doesn't apply; check seccomp and Landlock on a Raspberry Pi.
 
