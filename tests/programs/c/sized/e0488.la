@@ -1,0 +1,6 @@
+// C's own integer types belong where Lugha meets C, not in Lugha's own code.
+struct Point { x: c_long }
+
+fun main() {
+    let n: c_size = 1;
+}

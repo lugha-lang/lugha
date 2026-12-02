@@ -103,3 +103,11 @@ Passing a value C's type can't hold there panics instead of cutting it short: `l
 4. **Allowed in every place a number crosses to C** (parameters, results, `out`/`ptr`/`mut`, extern struct fields, callbacks, functions C calls), and nowhere else (E0488), not even arrays: C's `long[]` can't be a Lugha array's memory where widths differ.
 5. **The header writes `ptrdiff_t` for `c_ssize`:** standard C, the same width, and MSVC has no `ssize_t`.
 6. **`--jni` refuses them** with the existing E0487.
+
+## CHANGED WHILE BUILDING (for review)
+
+1. **A callback's result is cut to C's width, not checked:** C's entry into a callback has no source location to report a panic at, so it converts as C's own `(long)` cast would. Arguments, `out`/`ptr`/`mut` values, struct fields written and a function C calls' result going the other way are as planned: an argument or field write that doesn't fit panics where it is written.
+2. **How it's carried:** the checker gives every expression `i64`/`u64` and keeps `Type::CInt` only in the written types' table, extern structs' fields and callbacks' plans, which are what codegen reads at the boundary. Codegen settles each width for the target as lowering starts (`Target::c_long_bytes`, `pointer_bytes`), so layouts and C signatures follow with no other change.
+3. **Two declarations of one C function** must agree on these types as written (E0306): `i64` and `c_long` are different C types, though Lugha sees both as `i64`.
+4. **Hover** shows an extern's signature as written (`fun strlen(s: string): c_size`); expressions show `i64`.
+5. **Tests:** the program with its own C file is `tests/c_sized.rs` (native, 32-bit ARM under qemu, Windows under Wine, wasm32 under wasmtime, the header), rather than `tests/programs/`, whose cases have no C files; `tests/programs/c/sized/` holds libc's case and E0488's.

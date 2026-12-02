@@ -40,6 +40,10 @@ impl<'ctx> Lowerer<'ctx> {
         };
         let result = match result {
             Some(v) if is_nullable_handle(ret) => Some(self.nullable_to_c(v, ret)),
+            // C's own integer, cut to its width as C's own conversion does.
+            Some(v) if let Type::CInt(c) = ret => {
+                Some(self.c_int_stored(v.into_int_value(), *c).into())
+            }
             other => other,
         };
         match sig {

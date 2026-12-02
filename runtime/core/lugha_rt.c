@@ -99,6 +99,8 @@ void lugha_rt_exit(int32_t code);
 void *lugha_rt_alloc(int64_t size);
 void lugha_rt_panic(const LughaString *msg, const char *file, int64_t line, int64_t col);
 void lugha_rt_panic_bounds(int64_t len, int64_t index, const char *file, int64_t line, int64_t col);
+void lugha_rt_panic_c_int(int64_t value, int32_t is_signed, const char *c_name, int64_t bits,
+                          const char *file, int64_t line, int64_t col);
 LughaString *lugha_rt_str_concat(const LughaString *a, const LughaString *b);
 LughaString *lugha_rt_str_slice(const LughaString *s, int64_t from, int64_t to, const char *file,
                                 int64_t line, int64_t col);
@@ -470,4 +472,18 @@ void lugha_rt_panic_bounds(int64_t len, int64_t index, const char *file, int64_t
     panic_format("index out of bounds: the length is %" PRId64 " but the index is %" PRId64
                  " at %s:%" PRId64 ":%" PRId64,
                  len, index, file, line, col);
+}
+
+/* A value passed to C's `c_name`, `bits` wide on this target, that it
+ * can't hold; `value` is a `u64` unless `is_signed`. */
+void lugha_rt_panic_c_int(int64_t value, int32_t is_signed, const char *c_name, int64_t bits,
+                          const char *file, int64_t line, int64_t col) {
+    char number[24];
+    if (is_signed) {
+        snprintf(number, sizeof number, "%" PRId64, value);
+    } else {
+        snprintf(number, sizeof number, "%" PRIu64, (uint64_t)value);
+    }
+    panic_format("%s doesn't fit C's %s (%" PRId64 " bits) here at %s:%" PRId64 ":%" PRId64,
+                 number, c_name, bits, file, line, col);
 }

@@ -175,3 +175,18 @@ pub(in crate::check) fn hostless(path: &str, span: Span) -> Diagnostic {
         "{path}; a module there runs one call at a time and gets nothing from its host: no tasks, channels, actors, waiting, printing, operating system, or C that blocks or calls back later"
     ))
 }
+
+/// E0488: C's own integer type `kind` written at `span`, outside what
+/// crosses to or from C.
+pub(in crate::check) fn c_int_outside(kind: crate::check::CIntKind, span: Span) -> Diagnostic {
+    let name = kind.name();
+    let lugha = kind.lugha();
+    Diagnostic::error(
+        "E0488",
+        format!("`{name}` is C's own type: it's written only where Lugha meets C"),
+        span,
+    )
+    .with_help(format!(
+        "write it in an extern's parameters and result, an `extern struct`'s fields, a callback's types or a function C calls; write `{lugha}` here: a `{name}` C gives is an `{lugha}`"
+    ))
+}

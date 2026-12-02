@@ -3,7 +3,7 @@
 extern fun abs(x: i32): i32;
 extern fun llabs(x: i64): i64;
 extern fun toupper(c: i32): i32;
-extern fun strlen(s: string): i64;
+extern fun strlen(s: string): c_size;
 
 fun main(console: Console) {
     let a: i32 = -5;

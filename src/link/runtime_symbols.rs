@@ -2,7 +2,7 @@
 //! `lugha_rt.c` must define (a test in `link` checks it).
 
 /// Every runtime function codegen may call; `lugha_rt.c` defines them all.
-pub const RUNTIME_SYMBOLS: [&str; 168] = [
+pub const RUNTIME_SYMBOLS: [&str; 169] = [
     "lugha_rt_init",
     "lugha_rt_task_go",
     "lugha_rt_print_begin",
@@ -23,6 +23,7 @@ pub const RUNTIME_SYMBOLS: [&str; 168] = [
     "lugha_rt_alloc",
     "lugha_rt_panic",
     "lugha_rt_panic_bounds",
+    "lugha_rt_panic_c_int",
     "lugha_rt_str_concat",
     "lugha_rt_str_eq",
     "lugha_rt_str_cmp",

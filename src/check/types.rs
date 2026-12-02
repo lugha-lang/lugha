@@ -34,6 +34,9 @@ pub enum Type {
     I8,
     I16,
     U16,
+    /// C's own integer type and its width (`c_long`): only in a written
+    /// type where Lugha meets C, never an expression's.
+    CInt(super::c_ints::CInt),
     /// A Unicode scalar value.
     Char,
     Bool,
@@ -267,6 +270,7 @@ impl fmt::Display for Type {
             Type::I8 => "i8",
             Type::I16 => "i16",
             Type::U16 => "u16",
+            Type::CInt(c) => c.kind.name(),
             Type::Char => "char",
             Type::Bool => "bool",
             Type::String => "string",

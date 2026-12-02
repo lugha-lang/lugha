@@ -15,6 +15,7 @@ mod c_abi_wasm;
 mod c_abi_win;
 mod c_arrays;
 mod c_calls;
+mod c_ints;
 mod c_stack;
 mod call_costs;
 mod callbacks;

@@ -60,7 +60,7 @@ pub(super) fn header(stem: &str, modules: &[Module]) -> String {
     let mut out = format!(
         "/* {stem}.h: the functions C calls in this Lugha library, written by lughac. */\n\
          #ifndef LUGHA_{guard}_H\n#define LUGHA_{guard}_H\n\n\
-         #include <stdbool.h>\n#include <stdint.h>\n\n\
+         #include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n\n\
          #ifdef __cplusplus\nextern \"C\" {{\n#endif\n\n"
     );
     let mut opaque: Vec<&String> = named.iter().filter(|n| handles.contains(*n)).collect();
@@ -116,6 +116,8 @@ fn c_type(ty: &Type, handles: &HashSet<String>, result: bool) -> String {
         TypeKind::String => "const char *".into(),
         TypeKind::Option(inner) if inner.kind == TypeKind::String => "const char *".into(),
         TypeKind::Option(inner) => name_of(inner).map_or("void *".into(), named),
+        // C's own integer types, by C's names.
+        TypeKind::Named(n) if let Some(c) = crate::check::CIntKind::named(n) => c.c_name().into(),
         _ => name_of(ty).map_or("void *".into(), named),
     }
 }

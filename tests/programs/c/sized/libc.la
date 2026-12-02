@@ -1,0 +1,12 @@
+// C's own integer types: `size_t`, `long` and `unsigned long` from libc,
+// right on every target, seen by Lugha code as `i64` and `u64`.
+extern fun strlen(s: string): c_size;
+extern fun labs(x: c_long): c_long;
+extern fun strtoul(s: string, end: Option<CPtr>, base: i32): c_ulong;
+
+fun main(console: Console) {
+    let word = "lugha";
+    let n: i64 = strlen(word) + word.len;
+    let big: u64 = strtoul("4000000000", None, 10);
+    console.println("{n} {labs(-7)} {labs(2_000_000_000)} {big}");
+}

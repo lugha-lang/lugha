@@ -54,7 +54,7 @@ impl<'ctx> Lowerer<'ctx> {
             PassMode::Out => llvm_type(self.context, &c_type).const_zero(),
             PassMode::Ptr => {
                 let value = self.get(inner, ty)?;
-                self.c_slot_value(value, ty)
+                self.c_slot_value(value, ty, inner.span)
             }
             PassMode::Mut => {
                 let plan = self.place_plan(inner)?;
@@ -65,7 +65,7 @@ impl<'ctx> Lowerer<'ctx> {
                     slot,
                     ty: ty.clone(),
                 });
-                self.c_slot_value(current, ty)
+                self.c_slot_value(current, ty, inner.span)
             }
         };
         if mode == PassMode::Out {
@@ -107,9 +107,16 @@ impl<'ctx> Lowerer<'ctx> {
     }
 
     /// `value` of type `ty` as C holds it: `bool` as a byte, `Option` of a
-    /// handle as a nullable pointer.
-    fn c_slot_value(&mut self, value: BasicValueEnum<'ctx>, ty: &Type) -> BasicValueEnum<'ctx> {
+    /// handle as a nullable pointer, C's own integer at its width (a value
+    /// too big for it panics at `at`).
+    fn c_slot_value(
+        &mut self,
+        value: BasicValueEnum<'ctx>,
+        ty: &Type,
+        at: crate::span::Span,
+    ) -> BasicValueEnum<'ctx> {
         match ty {
+            Type::CInt(_) => self.c_int_out(value, ty, at),
             Type::Bool => self
                 .builder
                 .build_int_z_extend(value.into_int_value(), self.context.i8_type(), "c.bool")
@@ -132,6 +139,7 @@ impl<'ctx> Lowerer<'ctx> {
             let value = match &out.ty {
                 ty if is_nullable_handle(ty) => self.nullable_from_c(raw, ty),
                 Type::Bool => self.load_element(out.slot, &Type::Bool),
+                Type::CInt(_) => self.c_int_in(raw, &out.ty),
                 _ => raw,
             };
             let (address, ty, element) = self.place_commit(&out.place, &out.plan);

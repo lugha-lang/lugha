@@ -362,6 +362,9 @@ impl<'ctx> Lowerer<'ctx> {
                 self.c_string(value)
             } else if is_extern && is_nullable_handle(ty) {
                 self.nullable_to_c(value, ty)
+            } else if is_extern && matches!(ty, Type::CInt(_)) {
+                // C's own integer: narrowed where C's is narrower.
+                self.c_int_out(value, ty, arg.span)
             } else if is_aggregate(ty) {
                 // Passed as a pointer to caller storage, never copied.
                 let slot = self.entry_alloca(ty, "arg");

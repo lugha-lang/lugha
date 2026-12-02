@@ -87,11 +87,14 @@ impl<'ctx> Lowerer<'ctx> {
                     .iter()
                     .zip(plan)
                     .filter(|(_, c)| !matches!(c, CParam::Data | CParam::Release))
-                    .map(|(p, _)| self.annotation_type(&p.ty))
+                    .map(|(p, _)| self.boundary_type(&p.ty, is_extern))
                     .collect(),
-                None => params.iter().map(|p| self.annotation_type(&p.ty)).collect(),
+                None => params
+                    .iter()
+                    .map(|p| self.boundary_type(&p.ty, is_extern))
+                    .collect(),
             };
-            let ret = ret.map(|t| self.annotation_type(t));
+            let ret = ret.map(|t| self.boundary_type(t, is_extern));
             let c_params: Vec<(BasicMetadataTypeEnum, Option<Type>)> = match &plan {
                 Some(plan) => self.c_param_types(plan, &params),
                 None => params

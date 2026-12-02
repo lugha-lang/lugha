@@ -39,6 +39,15 @@ pub(super) fn llvm_type<'ctx>(context: &'ctx Context, ty: &Type) -> BasicTypeEnu
         Type::I8 => context.i8_type().into(),
         Type::Char => context.i32_type().into(),
         Type::I16 | Type::U16 => context.i16_type().into(),
+        // C's own integer at its width on the target, settled before lowering.
+        Type::CInt(c) => {
+            let bits = std::num::NonZeroU32::new(u32::from(c.bytes) * 8)
+                .expect("C integer widths are settled before lowering");
+            context
+                .custom_width_int_type(bits)
+                .expect("4 or 8 bytes is a valid integer width")
+                .into()
+        }
         Type::Bool => context.bool_type().into(),
         // Strings, arrays and boxes are pointers to heap objects.
         // Handles are C pointers.

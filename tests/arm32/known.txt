@@ -3,7 +3,6 @@
 # tests/suite.sh fails on any other failure, and on a case here that
 # passes; tests/platform_suite.rs checks each name is a run case.
 capabilities/clock_env_proc_entropy/process.la — under qemu-user `posix_spawn`'s vfork runs as a fork, so a program that isn't there ends the child with 127 instead of failing the start (the same in C, and on ARM64 under qemu)
-c/runtime/extern_types.la — the case declares C's `strlen` as returning `i64`; its `size_t` is 32 bits here, so the high word is garbage
 concurrency/green_threads/many.la — 10 000 tasks at once: their 1 MiB stacks don't fit a 32-bit address space (about 2 500 do)
 concurrency/scopes/many_tasks.la — 100 000 tasks at once: their 1 MiB stacks don't fit a 32-bit address space (about 2 500 do)
 control/unwinding/stack_overflow.la — a recursion 100 000 deep needs more than the 768 KiB a 32-bit task's 1 MiB stack leaves for Lugha code

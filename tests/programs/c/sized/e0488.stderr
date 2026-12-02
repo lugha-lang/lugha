@@ -1,0 +1,17 @@
+error[E0488]: `c_long` is C's own type: it's written only where Lugha meets C
+  --> tests/programs/c/sized/e0488.la:2:19
+  |
+2 | struct Point { x: c_long }
+  |                   ^^^^^^
+  |
+  = help: write it in an extern's parameters and result, an `extern struct`'s fields, a callback's types or a function C calls; write `i64` here: a `c_long` C gives is an `i64`
+
+error[E0488]: `c_size` is C's own type: it's written only where Lugha meets C
+  --> tests/programs/c/sized/e0488.la:5:12
+  |
+5 |     let n: c_size = 1;
+  |            ^^^^^^
+  |
+  = help: write it in an extern's parameters and result, an `extern struct`'s fields, a callback's types or a function C calls; write `i64` here: a `c_size` C gives is an `i64`
+
+For more about E0488, run `lughac explain E0488`.

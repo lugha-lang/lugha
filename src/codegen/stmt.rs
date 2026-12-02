@@ -235,6 +235,8 @@ impl<'ctx> Lowerer<'ctx> {
                 .expect(POSITIONED)
         };
         self.rc_release(old, &ty);
+        // C's own integer field: narrowed here, where a value too big panics.
+        let new = self.c_int_out(new, &ty, value.span);
 
         if element {
             self.store_element(address, &ty, new);

@@ -31,9 +31,17 @@ impl<'ctx> Lowerer<'ctx> {
                 let Some(export) = &f.export else { continue };
                 let key = qualify(unit.path, &f.name.name);
                 let symbol = export.symbol.as_ref().unwrap_or(&f.name).name.clone();
-                let sig = &self.functions[&key];
-                let (target, params) = (sig.function, sig.params.clone());
-                let ret = sig.ret.clone().unwrap_or(Type::Unit);
+                let target = self.functions[&key].function;
+                // C's side as written: C's own integers at their widths.
+                let params: Vec<Type> = f
+                    .params
+                    .iter()
+                    .map(|p| self.annotation_type(&p.ty))
+                    .collect();
+                let ret = f
+                    .ret
+                    .as_ref()
+                    .map_or(Type::Unit, |t| self.annotation_type(t));
                 self.export_entry(&symbol, target, &params, &ret);
             }
         }
@@ -102,7 +110,9 @@ impl<'ctx> Lowerer<'ctx> {
         let mut values: Vec<BasicMetadataValueEnum> = Vec::with_capacity(params.len());
         let mut copied = Vec::new();
         for (ty, value) in params.iter().zip(incoming) {
-            let value = if converts_from_c(ty) {
+            let value = if let Type::CInt(_) = ty {
+                self.c_int_in(value, ty)
+            } else if converts_from_c(ty) {
                 let lugha = self.value_from_c(value, ty);
                 copied.push((lugha, ty.clone()));
                 lugha
@@ -124,7 +134,10 @@ impl<'ctx> Lowerer<'ctx> {
         let pair = self.context.struct_type(&[ptr.into(), ptr.into()], false);
         let code = wrapper.as_global_value().as_pointer_value();
         let pair = pair.const_named_struct(&[code.into(), ptr.const_null().into()]);
-        let result = self.call_pair(pair, (params, ret), values);
+        // Lugha's function takes what it sees of C's own integers.
+        let seen: Vec<Type> = params.iter().map(super::c_ints::lugha_view).collect();
+        let seen_ret = super::c_ints::lugha_view(ret);
+        let result = self.call_pair(pair, (&seen, &seen_ret), values);
         // What was copied from C is this call's, as any fresh argument.
         for (value, ty) in copied {
             self.rc_release(value, &ty);

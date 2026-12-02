@@ -21,6 +21,7 @@ mod builtin_impls;
 #[cfg(test)]
 mod builtin_impls_tests;
 mod builtins;
+mod c_ints;
 mod call;
 mod callbacks;
 mod channels;
@@ -145,6 +146,7 @@ mod weak;
 use std::collections::{HashMap, HashSet};
 
 pub use actors::mailbox_size;
+pub use c_ints::{CInt, CIntKind};
 pub use callbacks::{CParam, CParams};
 pub use channels::{CHAN_NEW, CHAN_UNBOUNDED, RING_NEW};
 pub use checked::Checked;
@@ -340,6 +342,11 @@ pub(super) struct Checker {
     /// Every C function's first declaration: whether it is `blocking`
     /// (E0306 when another says otherwise).
     extern_blocking: HashMap<String, (bool, Span)>,
+    /// Whether a written type being resolved is where Lugha meets C, so
+    /// C's own integer types may be written (`c_ints.rs`).
+    c_boundary: bool,
+    /// Extern structs' fields of C's own integer types, by struct key.
+    c_int_fields: HashMap<String, Vec<(String, c_ints::CInt)>>,
     /// See `Checked::callees`.
     callees: HashMap<ExprId, String>,
     /// See `Checked::annotations`.

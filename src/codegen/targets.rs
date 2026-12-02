@@ -119,6 +119,16 @@ impl Target {
         }
     }
 
+    /// The bytes C's `long` takes: 4 on a 32-bit target and on Windows
+    /// (whose `long` stays 32 bits on 64-bit machines), else 8.
+    pub fn c_long_bytes(self) -> u8 {
+        if self.pointer_bytes() == 4 || self.is_windows() {
+            4
+        } else {
+            8
+        }
+    }
+
     /// The machine lughac itself was built for, which its own builds and
     /// runs target unless `--target` names another.
     pub fn native() -> Target {
@@ -246,6 +256,27 @@ mod tests {
             Target::X86_64Windows,
         ] {
             assert_eq!(target.pointer_bytes(), 8);
+        }
+    }
+
+    #[test]
+    fn c_long_is_4_bytes_on_32_bit_targets_and_windows() {
+        for target in [
+            Target::Armv7Linux,
+            Target::Armv7LinuxMusl,
+            Target::Wasm32,
+            Target::X86_64Windows,
+            Target::Aarch64Windows,
+        ] {
+            assert_eq!(target.c_long_bytes(), 4, "{target:?}");
+        }
+        for target in [
+            Target::X86_64Linux,
+            Target::Aarch64LinuxMusl,
+            Target::Aarch64MacOs,
+            Target::Aarch64Android,
+        ] {
+            assert_eq!(target.c_long_bytes(), 8, "{target:?}");
         }
     }
 

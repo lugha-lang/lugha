@@ -64,6 +64,10 @@ impl Checker {
                 | Item::ExternType(_) => continue,
             };
             let generics = self.enter_params(item);
+            // What crosses to or from C may be written with C's own integer
+            // types: an extern's signature, and a function C calls.
+            let crosses = is_extern || matches!(item, Item::Fun(f) if f.export.is_some());
+            let outer = std::mem::replace(&mut self.c_boundary, crosses);
             // An extern's callers write neither `data` nor `release`, and see
             // each callback as a plain function type.
             let (declared, params) = match item {
@@ -81,6 +85,7 @@ impl Checker {
                 Some(ty) => self.resolve(ty),
                 None => Type::Unit,
             };
+            self.c_boundary = outer;
             if let Item::Fun(f) = item
                 && f.export.is_some()
             {
@@ -160,12 +165,23 @@ impl Checker {
             {
                 self.report(errors::duplicate(text, name.span, first));
             } else {
+                // C's side as written: its own integer types, not the
+                // `i64`s Lugha sees, so two declarations of one C function
+                // agree on them, and hover shows them.
+                let written: Vec<Type> = declared
+                    .iter()
+                    .zip(&params)
+                    .map(|(p, t)| self.c_written(p.ty.span).unwrap_or_else(|| t.clone()))
+                    .collect();
+                let written_ret = ret
+                    .and_then(|r| self.c_written(r.span))
+                    .unwrap_or_else(|| ret_type.clone());
                 // A renamed extern may give its C function another signature.
                 if is_extern && renamed.is_none() {
-                    self.same_extern(text, &params, &ret_type, name.span);
+                    self.same_extern(text, &written, &written_ret, name.span);
                 }
                 self.register_item(&key, visibility);
-                let sig = super::Sig::of(&generics, 0, None, (declared, &params), &ret_type);
+                let sig = super::Sig::of(&generics, 0, None, (declared, &written), &written_ret);
                 self.hover.signatures.insert(name.span, sig);
                 // An extern's modes are its `c_params`.
                 let muts = match is_extern {
@@ -215,7 +231,18 @@ impl Checker {
     /// The type an annotation names. Unknown names are E0305 and become
     /// `Error`. Every result is recorded for codegen (`Checked::annotations`).
     pub(super) fn resolve(&mut self, ty: &Annotation) -> Type {
+        if let TypeKind::Named(name) = &ty.kind
+            && let Some(kind) = self.c_int_named(name)
+        {
+            return self.c_int_written(kind, ty.span);
+        }
+        // Inside an array, an `Option` or a type's arguments a C integer
+        // type isn't C's: only a callback's own parameters and result are.
+        let nested = !matches!(ty.kind, TypeKind::Fun(..));
+        let outer = self.c_boundary;
+        self.c_boundary &= !nested;
         let resolved = self.resolve_here(ty);
+        self.c_boundary = outer;
         self.annotations.insert(ty.span, resolved.clone());
         self.body_type(&resolved);
         resolved

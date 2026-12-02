@@ -41,6 +41,12 @@ hello from C
   - `string` is a `const char *` valid during the call;
   - an array `T[]` of numbers is a pointer to its first item, with the
     length passed as its own argument; `mut xs: T[]` lets C write the items.
+  - `c_long`, `c_ulong`, `c_size`, `c_ssize`, `c_intptr` and `c_uintptr`
+    are C's `long`, `size_t` and kin, at C's width on each target (`long`
+    is 4 bytes on 32-bit and Windows): `extern fun strlen(s: string):
+    c_size;`. Lugha code sees them as `i64` (`u64` for the unsigned ones);
+    a value too big for C's width panics. Written only where Lugha meets C
+    (E0488).
 - **Text from C:** an extern may return `string` (copied, invalid UTF-8
   replaced) or `Option<string>` when C may return `NULL`.
 - **Handles:** `extern type Window;` declares an opaque C pointer type, used

@@ -33,6 +33,8 @@ pub(super) fn layout(ty: &Type, structs: &Structs, enums: &Enums, ptr: u64) -> (
         Type::I16 | Type::U16 => (2, 2),
         Type::I32 | Type::U32 | Type::F32 | Type::Char => (4, 4),
         Type::I64 | Type::U64 | Type::F64 => (8, 8),
+        // C's own integer, at its width on the target.
+        Type::CInt(c) => (u64::from(c.bytes), u64::from(c.bytes)),
         Type::String | Type::Array(_) | Type::Ref(_) => (ptr, ptr),
         Type::Task(_) | Type::Chan(_, _) | Type::Actor(..) | Type::Weak(_) => (ptr, ptr),
         // A handle is a C pointer.
@@ -144,8 +146,10 @@ impl<'ctx> Lowerer<'ctx> {
         let mut values = Vec::with_capacity(given.len());
         for (field, value) in given {
             let (index, field_ty) = self.field_index(&ty, &field.name);
-            let value = self.value_for_store(value, &field_ty)?;
-            values.push((index, self.stored_form(value, &field_ty)));
+            let written = self.value_for_store(value, &field_ty)?;
+            // C's own integer: narrowed here, where a value too big panics.
+            let written = self.c_int_out(written, &field_ty, value.span);
+            values.push((index, self.stored_form(written, &field_ty)));
         }
         // `..base`: evaluated once, after the written fields, and stored
         // like any value (copied from a place, moved on its last use); the
@@ -233,6 +237,11 @@ impl<'ctx> Lowerer<'ctx> {
         if super::externs::is_option_handle(ty) {
             return self.option_to_pointer(value, ty);
         }
+        // C's own integer at its width: cut, the value already checked
+        // where one was written.
+        if let Type::CInt(c) = ty {
+            return self.c_int_stored(value.into_int_value(), *c).into();
+        }
         if *ty != Type::Bool {
             return value;
         }
@@ -248,6 +257,10 @@ impl<'ctx> Lowerer<'ctx> {
     pub(super) fn loaded_form(&self, raw: BasicValueEnum<'ctx>, ty: &Type) -> BasicValueEnum<'ctx> {
         if super::externs::is_option_handle(ty) {
             return self.pointer_to_option(raw, ty);
+        }
+        // C's own integer, as the `i64`/`u64` Lugha sees.
+        if let Type::CInt(c) = ty {
+            return self.widen_from_c(raw.into_int_value(), *c).into();
         }
         if *ty != Type::Bool {
             return raw;

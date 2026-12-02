@@ -47,6 +47,8 @@ impl Checker {
             reexports: HashMap::new(),
             externs: HashMap::new(),
             extern_blocking: HashMap::new(),
+            c_boundary: false,
+            c_int_fields: HashMap::new(),
             callees: HashMap::new(),
             annotations: HashMap::new(),
             type_params: Vec::new(),

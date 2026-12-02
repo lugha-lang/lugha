@@ -127,6 +127,13 @@ impl Checker {
             .filter(|(_, info)| info.generics.is_empty())
             .map(|(key, info)| {
                 let mut fields = info.fields.clone();
+                // An extern struct's C integer fields are laid out at C's
+                // width: codegen settles it for the target.
+                for (name, c) in self.c_int_fields.get(key).into_iter().flatten() {
+                    if let Some(field) = fields.iter_mut().find(|(f, _)| f == name) {
+                        field.1 = Type::CInt(*c);
+                    }
+                }
                 // Codegen lays a union out by this mark.
                 if self.c_unions.contains(key) {
                     fields.insert(0, (UNION_MARK.to_string(), Type::Unit));

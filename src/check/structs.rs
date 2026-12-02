@@ -86,7 +86,12 @@ impl Checker {
             self.in_actor = s.actor.map(|_| key.clone());
             let mut fields: Vec<(String, Type)> = Vec::new();
             for (i, field) in s.fields.iter().enumerate() {
-                let ty = self.resolve(&field.ty);
+                // An extern struct's fields are C's: its integer types too.
+                let ty = self.at_c_boundary(s.c_layout.is_some(), |c| c.resolve(&field.ty));
+                if let Some(Type::CInt(c)) = self.annotations.get(&field.ty.span) {
+                    let at = self.c_int_fields.entry(key.clone()).or_default();
+                    at.push((field.name.name.clone(), *c));
+                }
                 self.stored_handle(&ty, field.ty.span);
                 self.view_kept(&ty, "a field can't hold one", field.ty.span);
                 if let Some(first) = s.fields[..i]

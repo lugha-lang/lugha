@@ -103,6 +103,7 @@ impl<'ctx> Lowerer<'ctx> {
             written.push(match ty {
                 Type::String => self.c_string(value),
                 ty if is_nullable_handle(ty) => self.nullable_to_c(value, ty),
+                Type::CInt(_) => self.c_int_out(value, ty, arg.span),
                 _ => value,
             });
         }
@@ -391,6 +392,9 @@ impl<'ctx> Lowerer<'ctx> {
         let leave = |this: &mut Self| {
             this.rt("lugha_rt_cb_leave", &[], None, &[]);
         };
+        // The closure takes what Lugha sees of C's own integers.
+        let seen: Vec<Type> = params.iter().map(super::c_ints::lugha_view).collect();
+        let (params, seen_ret) = (seen.as_slice(), super::c_ints::lugha_view(ret));
         if let (true, Some(pinned)) = (spawned, pinned) {
             // The block takes the held captures over.
             let pins = params.iter().any(|t| self.is_pinned(t));
@@ -399,7 +403,7 @@ impl<'ctx> Lowerer<'ctx> {
             leave(self);
             self.c_entry_return(sig.as_ref(), sret, ret, None);
         } else {
-            let result = self.call_pair(pair, (params, ret), values);
+            let result = self.call_pair(pair, (params, &seen_ret), values);
             if pinned.is_some() {
                 let env = self
                     .builder

@@ -131,7 +131,13 @@ impl Checker {
                     let CParam::Callback { params, ret, .. } = &callback else {
                         unreachable!("`callback` makes a callback")
                     };
-                    let ty = Type::Fun(params.clone(), Box::new(ret.clone()));
+                    // Lugha code sees C's own integers as `i64`/`u64`; the
+                    // plan keeps C's, for the entry C calls.
+                    let seen = |t: &Type| match t {
+                        Type::CInt(c) => c.kind.lugha(),
+                        other => other.clone(),
+                    };
+                    let ty = Type::Fun(params.iter().map(seen).collect(), Box::new(seen(ret)));
                     self.annotations.insert(p.ty.span, ty.clone());
                     plan.push(callback);
                     ty
@@ -216,7 +222,7 @@ impl Checker {
                     } else if !counted && !crosses_from_c(&ty, &self.c_structs) {
                         self.report(errors::callback_type(p.span));
                     }
-                    types.push(ty);
+                    types.push(self.c_written(p.span).unwrap_or(ty));
                 }
             }
         }
@@ -234,7 +240,7 @@ impl Checker {
                 if !crosses_into_callback(&ty, &self.c_structs) {
                     self.report(errors::callback_type(r.span));
                 }
-                ty
+                self.c_written(r.span).unwrap_or(ty)
             }
         };
         // A task can't hand C a value, nor be found without its user data.

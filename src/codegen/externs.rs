@@ -24,9 +24,9 @@ pub(super) fn is_option_handle(ty: &Type) -> bool {
 }
 
 /// True for a value C hands Lugha that needs converting: a nullable
-/// pointer, or C's text as a `string`.
+/// pointer, C's text as a `string`, or C's own integer.
 pub(super) fn converts_from_c(ty: &Type) -> bool {
-    is_nullable_handle(ty) || *ty == Type::String
+    is_nullable_handle(ty) || *ty == Type::String || matches!(ty, Type::CInt(_))
 }
 
 impl<'ctx> Lowerer<'ctx> {
@@ -82,6 +82,7 @@ impl<'ctx> Lowerer<'ctx> {
     ) -> BasicValueEnum<'ctx> {
         match ty {
             Type::String => self.copy_c_text(value, false),
+            Type::CInt(_) => self.c_int_in(value, ty),
             _ => self.nullable_from_c(value, ty),
         }
     }
