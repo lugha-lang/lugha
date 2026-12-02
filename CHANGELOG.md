@@ -187,6 +187,7 @@ Never deleted. Older entries are never modified.
 
 ### Changed
 - A Windows build writes only its `.exe` (milestone 276, PRP-301): no 2.4 MB `.pdb` beside it, which described only zig's C libraries, since lughac emits no debug information for Lugha code. The `.exe` is about a third smaller; panics unwind as before.
+- `lughac`'s version is `0.18.28`: lughac itself unchanged; CI now tests every branch before it merges, not `main` after.
 - `lughac`'s version is `0.18.27`: views of C's integer types and library folders per target (milestone 302, PRP-318), with a fix: a callback taking a view on a 32-bit target gets its length whole.
 - `lughac`'s version is `0.18.26`: character, range and constant patterns (milestone 301, PRP-317), capabilities for exported functions (milestone 300, PRP-316), 32-bit Android (milestone 299, PRP-315), C's own integer types (milestone 298, PRP-314), WebAssembly modules for hosts that give nothing (milestone 297, PRP-312) and 32-bit ARM Linux (milestone 296, PRP-313); a dependency's `ffi` grant is ignored, not refused (milestone 295, PRP-311); and a value an earlier argument still held is no longer handed over by a later one. **Breaking:** a constant's name alone in a pattern that tests is E0468.
 - `lughac`'s version is `0.18.25`: three fixes: a `select` used as a value no longer gives out a freed value, a closure passed as a C callback inside a generic function is judged by its captures instead of refused, and a collected cycle holding a used channel and its receiving end no longer frees the channel's buffer twice.
