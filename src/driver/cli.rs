@@ -310,6 +310,8 @@ pub(super) enum TargetArg {
     Aarch64Android,
     #[value(name = "x86_64-linux-android")]
     X86_64Android,
+    #[value(name = "armv7-linux-androideabi")]
+    Armv7Android,
     #[value(name = "armv7-unknown-linux-gnueabihf")]
     Armv7,
     #[value(name = "armv7-unknown-linux-musleabihf")]
@@ -330,6 +332,7 @@ impl From<TargetArg> for Target {
             TargetArg::Aarch64Windows => Target::Aarch64Windows,
             TargetArg::Aarch64Android => Target::Aarch64Android,
             TargetArg::X86_64Android => Target::X86_64Android,
+            TargetArg::Armv7Android => Target::Armv7Android,
             TargetArg::Armv7 => Target::Armv7Linux,
             TargetArg::Armv7Musl => Target::Armv7LinuxMusl,
             TargetArg::Wasm32 => Target::Wasm32,

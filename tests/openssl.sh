@@ -34,6 +34,7 @@ case $target in
     aarch64-pc-windows-gnu) zig=aarch64-windows-gnu; conf=mingwarm64 ;;
     aarch64-linux-android) zig=; conf=android-arm64 ;;
     x86_64-linux-android) zig=; conf=android-x86_64 ;;
+    armv7-linux-androideabi) zig=; conf=android-arm ;;
     *)
         echo "openssl.sh: no recipe for $target" >&2
         exit 2

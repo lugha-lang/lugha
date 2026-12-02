@@ -410,6 +410,40 @@ jobs:
           path: android/
           retention-days: 1
 
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        # OpenSSL for 32-bit Android, the same release, built with the NDK.
+        id: openssl-android32
+        with:
+          path: openssl-android32
+          key: openssl-android32-ndk-r29-${{ hashFiles('tests/openssl.sh') }}
+
+      - name: Build OpenSSL for 32-bit Android
+        if: steps.openssl-android32.outputs.cache-hit != 'true'
+        run: sh tests/openssl.sh armv7-linux-androideabi "$PWD/openssl-android32"
+
+      - name: Build 32-bit Android's cases and program suite
+        # For a phone: no runner here runs 32-bit ARM Android. Kept as an
+        # artifact; `sh tests/android_run.sh android32
+        # tests/android32/known.txt` runs it on one `adb` reaches.
+        run: |
+          export LUGHA_OPENSSL_ARMV7_LINUX_ANDROIDEABI="$PWD/openssl-android32"
+          mkdir -p android32
+          for f in tests/android/*.la tests/android/openssl/*.la; do
+            name=$(basename "$f" .la)
+            target/debug/lughac build "$f" --target armv7-linux-androideabi -o "android32/$name"
+            for ext in stdout exit stderr envvars; do
+              if [ -f "${f%.la}.$ext" ]; then cp "${f%.la}.$ext" "android32/$name.$ext"; fi
+            done
+          done
+          LUGHA_SUITE="$PWD/android32/suite" LUGHA_SUITE_TARGET=armv7-linux-androideabi \
+            cargo-nextest nextest run $FROM_ARCHIVE -E 'binary(platform_suite)' --run-ignored only
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android32-programs
+          path: android32/
+          retention-days: 7
+
   cases-arm32:
     name: Build 32-bit ARM's programs
     needs: build

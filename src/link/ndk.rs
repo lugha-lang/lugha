@@ -57,9 +57,19 @@ pub fn clang(root: &Path) -> PathBuf {
 
 /// The arguments before lughac's own for `triple` (an Android target's):
 /// the target with its API level, which picks bionic's headers and
-/// libraries for it.
+/// libraries for it, by the NDK's own name for it (`armv7a-…` for
+/// 32-bit ARM). On 32-bit ARM, also 64-bit file offsets, so files past
+/// 2 GiB work as on any other target (bionic's `time_t` stays 32 bits).
 pub fn args(triple: &str) -> Vec<OsString> {
-    vec![OsString::from(format!("--target={triple}{API}"))]
+    let named = match triple {
+        "armv7-linux-androideabi" => "armv7a-linux-androideabi",
+        other => other,
+    };
+    let mut args = vec![OsString::from(format!("--target={named}{API}"))];
+    if named.starts_with("armv7a-") {
+        args.push(OsString::from("-D_FILE_OFFSET_BITS=64"));
+    }
+    args
 }
 
 /// The arguments the NDK's link takes beyond `cc`'s: every segment
@@ -132,6 +142,21 @@ mod tests {
         } else {
             "bin/clang"
         }));
+    }
+
+    #[test]
+    fn arm_32_goes_by_the_ndks_name_with_64_bit_offsets() {
+        let strings: Vec<String> = args("armv7-linux-androideabi")
+            .into_iter()
+            .map(|a| a.into_string().unwrap())
+            .collect();
+        assert_eq!(
+            strings,
+            [
+                format!("--target=armv7a-linux-androideabi{API}"),
+                "-D_FILE_OFFSET_BITS=64".to_string()
+            ]
+        );
     }
 
     #[test]

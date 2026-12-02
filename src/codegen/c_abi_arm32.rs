@@ -38,12 +38,14 @@ pub(super) enum Arm32Passing {
 }
 
 /// How the extern struct `ty` is passed to C (`result` false) or returned
-/// from it (`result` true) on 32-bit ARM.
+/// from it (`result` true) on 32-bit ARM, with floats in VFP registers
+/// (`vfp`, hard float) or in core registers (Android's `softfp`, where a
+/// struct of floats is words like any other).
 pub(super) fn classify_arm32(
     ty: &Type,
     structs: &Structs,
     enums: &Enums,
-    result: bool,
+    (result, vfp): (bool, bool),
 ) -> Arm32Passing {
     let (size, align) = layout(ty, structs, enums, 4);
     assert!(size > 0, "the checker refuses empty extern structs (E0437)");
@@ -53,10 +55,10 @@ pub(super) fn classify_arm32(
         all.len() <= 4 && all.iter().all(|(_, s)| s == t) && size == width * all.len() as u64
     };
     let count = u32::try_from(all.len()).expect("four at most");
-    if floats(&Type::F32, 4) {
+    if vfp && floats(&Type::F32, 4) {
         return Arm32Passing::Floats(count, Piece::Float);
     }
-    if floats(&Type::F64, 8) {
+    if vfp && floats(&Type::F64, 8) {
         return Arm32Passing::Floats(count, Piece::Double);
     }
     if result {
@@ -100,7 +102,10 @@ impl<'ctx> Lowerer<'ctx> {
     /// The lowered signature of a C function taking `kinds` and returning
     /// `ret`, by AAPCS's VFP variant on 32-bit ARM.
     pub(super) fn c_sig_arm32(&self, kinds: &[CKind], ret: &Type) -> CSig<'ctx> {
-        let classified = |ty: &Type, result| classify_arm32(ty, &self.structs, &self.enums, result);
+        // Android's `armeabi-v7a` passes floats in core registers.
+        let vfp = !self.target.is_android();
+        let classified =
+            |ty: &Type, result| classify_arm32(ty, &self.structs, &self.enums, (result, vfp));
         let ret = match ret {
             Type::Unit => Ret::Void,
             Type::Struct(..) => match classified(ret, true) {
@@ -145,7 +150,7 @@ mod tests {
 
     fn pass(name: &str, defs: &[(&str, &[Type])], result: bool) -> Arm32Passing {
         let ty = Type::Struct(name.into(), Vec::new());
-        classify_arm32(&ty, &structs(defs), &Enums::new(), result)
+        classify_arm32(&ty, &structs(defs), &Enums::new(), (result, true))
     }
 
     use Arm32Passing::{Floats, Int, Memory, Words};
@@ -205,5 +210,29 @@ mod tests {
         assert_eq!(pass("S", &[("S", &[U8, U8])], true), Int(16));
         assert_eq!(pass("R", &[("R", &[U8, U8, U8, U8])], true), Int(32));
         assert_eq!(pass("P", &[("P", &[I32, I32])], true), Memory);
+    }
+
+    #[test]
+    fn under_softfp_floats_are_words_and_bigger_results_sret() {
+        let soft = |name: &str, defs: &[(&str, &[Type])], result: bool| {
+            let ty = Type::Struct(name.into(), Vec::new());
+            classify_arm32(&ty, &structs(defs), &Enums::new(), (result, false))
+        };
+        assert_eq!(
+            soft("V2", &[("V2", &[F32, F32])], false),
+            Words {
+                count: 2,
+                wide: false
+            }
+        );
+        assert_eq!(
+            soft("D1", &[("D1", &[F64])], false),
+            Words {
+                count: 1,
+                wide: true
+            }
+        );
+        assert_eq!(soft("F1", &[("F1", &[F32])], true), Int(32));
+        assert_eq!(soft("V2", &[("V2", &[F32, F32])], true), Memory);
     }
 }

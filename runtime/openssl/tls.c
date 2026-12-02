@@ -206,7 +206,7 @@ int32_t lugha_rt_tls_client_context(const LughaString *ca_pem, int64_t *handle,
     }
     TlsContext *t = tls_context_of(ctx, 0);
     t->anchors = anchors;
-    *handle = (int64_t)(intptr_t)t;
+    *handle = (int64_t)(uintptr_t)t;
     return 1;
 }
 
@@ -246,7 +246,7 @@ int32_t lugha_rt_tls_server_context(const LughaString *cert_pem, const LughaStri
         SSL_CTX_free(ctx);
         return tls_error(error, "can't load the certificate or key");
     }
-    *handle = (int64_t)(intptr_t)tls_context_of(ctx, 1);
+    *handle = (int64_t)(uintptr_t)tls_context_of(ctx, 1);
     return 1;
 }
 
@@ -328,7 +328,7 @@ int32_t lugha_rt_tls_new(int64_t context, const LughaString *host, int64_t *hand
     c->trust = TRUST_UNASKED;
     // The verify callback finds the connection through its `SSL`.
     SSL_set_app_data(ssl, c);
-    *handle = (int64_t)(intptr_t)c;
+    *handle = (int64_t)(uintptr_t)c;
     return 1;
 }
 

@@ -76,7 +76,8 @@ impl Compiler {
             }
             return Ok(chosen);
         }
-        if target.ends_with("-android") {
+        // `-android` and `-androideabi`.
+        if target.contains("-android") {
             let (clang, version) = ndk::find(target, &|name| std::env::var_os(name))?;
             return Ok(Compiler::ndk(target, clang, version));
         }

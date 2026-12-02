@@ -31,6 +31,10 @@ pub enum Target {
     /// Android on x86-64, `x86_64-linux-android`: the same, for the
     /// emulator and x86-64 devices.
     X86_64Android,
+    /// Android on 32-bit ARM, `armv7-linux-androideabi` (Android's
+    /// `armeabi-v7a`): the same, for phones whose system is 32-bit only;
+    /// C's floats go in core registers there.
+    Armv7Android,
     /// 32-bit ARM Linux with glibc, `armv7-unknown-linux-gnueabihf`:
     /// ARMv7-A with hard float (Debian's armhf, Raspberry Pi OS 32-bit).
     Armv7Linux,
@@ -72,6 +76,7 @@ impl Target {
             Target::Aarch64Windows => "aarch64-pc-windows-gnu",
             Target::Aarch64Android => "aarch64-linux-android",
             Target::X86_64Android => "x86_64-linux-android",
+            Target::Armv7Android => "armv7-linux-androideabi",
             Target::Armv7Linux => "armv7-unknown-linux-gnueabihf",
             Target::Armv7LinuxMusl => "armv7-unknown-linux-musleabihf",
             Target::Wasm32 => "wasm32-unknown-unknown",
@@ -88,6 +93,7 @@ impl Target {
             Target::Aarch64MacOs => "arm64-apple-macosx14.4.0",
             Target::Aarch64Android => "aarch64-unknown-linux-android29",
             Target::X86_64Android => "x86_64-unknown-linux-android29",
+            Target::Armv7Android => "armv7a-unknown-linux-android29",
             other => other.triple(),
         }
     }
@@ -104,7 +110,7 @@ impl Target {
             | Target::Aarch64MacOs
             | Target::Aarch64Windows
             | Target::Aarch64Android => Arch::Aarch64,
-            Target::Armv7Linux | Target::Armv7LinuxMusl => Arch::Arm,
+            Target::Armv7Linux | Target::Armv7LinuxMusl | Target::Armv7Android => Arch::Arm,
             Target::Wasm32 => Arch::Wasm32,
         }
     }
@@ -163,7 +169,10 @@ impl Target {
     /// Whether this is an Android target: built with the NDK, run only on
     /// Android.
     pub fn is_android(self) -> bool {
-        matches!(self, Target::Aarch64Android | Target::X86_64Android)
+        matches!(
+            self,
+            Target::Aarch64Android | Target::X86_64Android | Target::Armv7Android
+        )
     }
 
     /// Whether this is WebAssembly: a module, never an executable, with no
@@ -226,6 +235,7 @@ mod tests {
                 Arch::Aarch64,
             ),
             (Target::X86_64Android, "x86_64-linux-android", Arch::X86_64),
+            (Target::Armv7Android, "armv7-linux-androideabi", Arch::Arm),
             (
                 Target::Armv7Linux,
                 "armv7-unknown-linux-gnueabihf",
@@ -245,9 +255,14 @@ mod tests {
 
     #[test]
     fn only_32_bit_arm_and_wasm32_have_4_byte_pointers() {
-        for target in [Target::Armv7Linux, Target::Armv7LinuxMusl, Target::Wasm32] {
+        for target in [
+            Target::Armv7Linux,
+            Target::Armv7LinuxMusl,
+            Target::Armv7Android,
+            Target::Wasm32,
+        ] {
             assert_eq!(target.pointer_bytes(), 4);
-            assert!(!target.is_native() && !target.is_android() && !target.is_windows());
+            assert!(!target.is_native() && !target.is_windows());
         }
         assert!(Target::Wasm32.is_wasm() && !Target::Armv7Linux.is_wasm());
         for target in [
@@ -285,6 +300,7 @@ mod tests {
         for (target, llvm) in [
             (Target::Aarch64Android, "aarch64-unknown-linux-android29"),
             (Target::X86_64Android, "x86_64-unknown-linux-android29"),
+            (Target::Armv7Android, "armv7a-unknown-linux-android29"),
         ] {
             assert!(target.is_android() && !target.is_windows() && !target.is_native());
             assert_eq!(target.llvm_triple(), llvm);
@@ -326,6 +342,7 @@ mod tests {
             Target::X86_64Android,
             Target::Armv7Linux,
             Target::Armv7LinuxMusl,
+            Target::Armv7Android,
         ]
         .into_iter()
         .filter(|t| t.is_native())

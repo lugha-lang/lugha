@@ -80,3 +80,11 @@ The program runs on a phone whose system is 32-bit only, such as the Galaxy A03 
 4. **2038 is a known limit** on 32-bit Android, listed with why, since bionic can't widen `time_t` there.
 5. **Checked on a real phone by hand, built in CI;** the phone's results are reported with the merge.
 6. **Decision 235** reverses 229's "not now" for 32-bit Android.
+
+## CHANGED WHILE BUILDING (for review)
+
+1. **The LLVM triple is the NDK's own,** `armv7a-unknown-linux-android29` (what its `clang` normalizes `armv7a-linux-androideabi29` to), so LLVM reads the Android version and uses bionic's thread-locals.
+2. **A TLS bug on 32-bit, fixed (security-sensitive file, for review):** `runtime/openssl/tls.c` and `tls_keys.c` made each connection's and context's handle with `(int64_t)(intptr_t)pointer`, sign-extended, so on a phone, whose heap lies above 2 GiB, every handle was negative and `std.tls` took the connection for closed. They are `(int64_t)(uintptr_t)` now. Only the cast changes; nothing about TLS itself. Under qemu and the x86-64 emulator addresses stayed low, which hid it.
+3. **`tests/android32/known.txt`** lists, beyond the 32-bit address space's five: no `perl` on Android (as 64-bit), the local time at `i64.MAX` (past 2038), and `size.la`'s FIFO (SELinux, as 64-bit) and its 5 GiB file, which the phone's own 32-bit `truncate` makes 1 GiB.
+4. **The phone's run:** the Android cases and the whole suite on a Galaxy A03 Core (Android 13 Go), reported with the merge.
+

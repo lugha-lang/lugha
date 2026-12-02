@@ -13,10 +13,20 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 #[path = "common/cross.rs"]
 mod cross;
 
-const TARGETS: [(&str, u16); 2] = [
-    ("aarch64-linux-android", 183), // EM_AARCH64
-    ("x86_64-linux-android", 62),   // EM_X86_64
+const TARGETS: [(&str, u16); 3] = [
+    ("aarch64-linux-android", 183),  // EM_AARCH64
+    ("x86_64-linux-android", 62),    // EM_X86_64
+    ("armv7-linux-androideabi", 40), // EM_ARM
 ];
+
+/// Android's loader for a program of the ELF machine `machine`.
+fn loader(machine: u16) -> &'static str {
+    if machine == 40 {
+        "/system/bin/linker"
+    } else {
+        "/system/bin/linker64"
+    }
+}
 
 /// A temp dir removed on drop.
 struct Temp(PathBuf);
@@ -84,16 +94,28 @@ struct Elf {
 fn elf(exe: &Path) -> Elf {
     let b = std::fs::read(exe).unwrap();
     assert_eq!(&b[..4], b"\x7fELF", "{} isn't an ELF file", exe.display());
-    assert_eq!(b[4], 2, "64-bit");
+    // ELF64 (class 2) or ELF32 (class 1, 32-bit ARM): the same fields at
+    // their own offsets and widths.
+    let wide = b[4] == 2;
     let u16_at = |at: usize| u16::from_le_bytes(b[at..at + 2].try_into().unwrap());
+    let u32_at = |at: usize| u64::from(u32::from_le_bytes(b[at..at + 4].try_into().unwrap()));
     let u64_at = |at: usize| u64::from_le_bytes(b[at..at + 8].try_into().unwrap());
-    let (phoff, phentsize, phnum) = (u64_at(0x20) as usize, u16_at(0x36), u16_at(0x38));
+    let word = |at64: usize, at32: usize| if wide { u64_at(at64) } else { u32_at(at32) };
+    let (phoff, phentsize, phnum) = if wide {
+        (u64_at(0x20) as usize, u16_at(0x36), u16_at(0x38))
+    } else {
+        (u32_at(0x1C) as usize, u16_at(0x2A), u16_at(0x2C))
+    };
     let mut interpreter = String::new();
     let mut load_align = u64::MAX;
     for i in 0..phnum as usize {
         let at = phoff + i * phentsize as usize;
         let kind = u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
-        let (offset, size, align) = (u64_at(at + 8) as usize, u64_at(at + 32), u64_at(at + 48));
+        let (offset, size, align) = (
+            word(at + 8, at + 4) as usize,
+            word(at + 32, at + 16),
+            word(at + 48, at + 28),
+        );
         match kind {
             1 => load_align = load_align.min(align),
             3 => {
@@ -135,7 +157,7 @@ fn android_cases_build_as_pies_for_androids_loader() {
             let elf = elf(&exe);
             assert_eq!(elf.machine, machine, "{case} for {target}");
             assert!(elf.pie, "{case} for {target} is position-independent");
-            assert_eq!(elf.interpreter, "/system/bin/linker64", "{case}");
+            assert_eq!(elf.interpreter, loader(machine), "{case}");
             assert!(
                 elf.load_align >= 16384,
                 "{case}: aligned to {:#x}",

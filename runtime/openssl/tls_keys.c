@@ -119,7 +119,7 @@ int32_t lugha_rt_tls_key_context(int64_t server, const LughaArray *secret,
     t->by_key = 1;
     t->keys = keys;
     t->nkeys = nkeys;
-    *handle = (int64_t)(intptr_t)t;
+    *handle = (int64_t)(uintptr_t)t;
     return 1;
 }
 

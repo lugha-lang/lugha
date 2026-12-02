@@ -91,7 +91,7 @@ impl System {
             System::MacOs
         } else if triple.contains("-windows") {
             System::Windows
-        } else if triple.ends_with("-android") {
+        } else if triple.contains("-android") {
             System::Android
         } else if triple.starts_with("wasm32-") {
             System::Wasm

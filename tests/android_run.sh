@@ -1,11 +1,13 @@
 #!/bin/sh
 # Runs what CI built for Android on the device or emulator `adb` reaches:
 # the cases in <folder> (each a program beside what it must print), then
-# the program suite in <folder>/suite against tests/android/known.txt,
+# the program suite in <folder>/suite against [known] (64-bit Android's
+# tests/android/known.txt unless another is named),
 # with tests/suite.sh run on the device itself, from a copy of the
 # repository's test folders.
 #
 #   sh tests/android_run.sh android     (from the repository's root)
+#   sh tests/android_run.sh android32 tests/android32/known.txt   (a 32-bit phone)
 #
 # Each case runs with the argument `a b`, its .envvars (else nothing) and
 # no stdin, in a folder of its own, within a minute: exactly its .stdout,
@@ -14,10 +16,11 @@
 set -u
 
 built=$1
+known=${2:-tests/android/known.txt}
 there=/data/local/tmp/lugha
 adb shell "rm -rf $there && mkdir -p $there/run $there/tests"
 adb push -q "$built" "$there/" > /dev/null
-adb push -q tests/suite.sh tests/android "$there/tests/" > /dev/null
+adb push -q tests/suite.sh tests/android tests/android32 "$there/tests/" > /dev/null
 adb push -q tests/programs "$there/tests/" > /dev/null
 name=$(basename "$built")
 
@@ -67,5 +70,5 @@ if [ -f "$built/jni/classes.dex" ]; then
 fi
 
 adb shell "chmod +x $there/$name/suite/*/exe && cd $there &&
-    sh tests/suite.sh $name/suite tests/android/known.txt" || status=1
+    sh tests/suite.sh $name/suite $known" || status=1
 exit $status

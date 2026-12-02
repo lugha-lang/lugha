@@ -1,0 +1,12 @@
+# Run cases expected to fail on 32-bit Android (armeabi-v7a), one per line: `<case> — <reason>`.
+# A reason is a real platform difference, or a bug written up in BUGS.md.
+# tests/suite.sh fails on any other failure, and on a case here that
+# passes; tests/platform_suite.rs checks each name is a run case.
+concurrency/green_threads/many.la — 10 000 tasks at once: their 1 MiB stacks don't fit a 32-bit address space (about 2 500 do)
+concurrency/scopes/many_tasks.la — 100 000 tasks at once: their 1 MiB stacks don't fit a 32-bit address space (about 2 500 do)
+control/unwinding/stack_overflow.la — a recursion 100 000 deep needs more than the 768 KiB a 32-bit task's 1 MiB stack leaves for Lugha code
+runtime/slot_sharing/popover_depth.la — its recursion needs more than the 768 KiB a 32-bit task's 1 MiB stack leaves for Lugha code
+runtime/small_frames/deep_match.la — 400 levels of 1 KB values need more than the 768 KiB a 32-bit task's 1 MiB stack leaves for Lugha code
+capabilities/clock_env_proc_entropy/process.la — Android has no `perl`, which the case runs to list a child's open descriptors
+std/calendar/local.la — the local time at `i64.MAX` milliseconds is past 2038, which 32-bit Android's 32-bit `time_t` can't represent
+std/fs_size/size.la — Android's SELinux policy doesn't let a shell user make a FIFO, and the phone's own 32-bit `truncate -s 5G` makes a 1 GiB file (toybox cuts the size to 32 bits; Lugha reads it right)
