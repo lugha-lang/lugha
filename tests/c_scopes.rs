@@ -102,13 +102,15 @@ extern fun tally_total(t: Held<Tally>): i64 {
 
 extern fun tally_ended(t: Held<Tally>): bool = if let .Ready(_) = t.value().ended.try_recv() { true } else { false };
 
+// Its state, built inside it, holds a `Ref`: it never leaves its task.
 actor Counter {
-    n: i64,
-    fun add(mut self, k: i64) { self.n += k; }
-    fun get(self): i64 = self.n;
+    n: Ref<i64>,
+    fun new(): Self = Self { n: Ref.new(0) };
+    fun add(self, k: i64) { self.n.set(self.n.get() + k); }
+    fun get(self): i64 = self.n.get();
 }
 
-extern fun counter_open(s: Scope): Held<Counter> = Held.new(s.spawn(Counter { n: 0 }));
+extern fun counter_open(s: Scope): Held<Counter> = Held.new(s.spawn(Counter.new()));
 extern fun counter_add(c: Held<Counter>, k: i64) { c.value().add(k); }
 extern fun counter_get(c: Held<Counter>): i64 = c.value().get();
 
@@ -246,7 +248,7 @@ int main(void) {
     );
     assert_eq!(
         text(&out.stdout),
-        "closed: task `boom` panicked: kaboom at lib.la:45:25\nclosed: task `refuse` failed: panicked: no\n"
+        "closed: task `boom` panicked: kaboom at lib.la:47:25\nclosed: task `refuse` failed: panicked: no\n"
     );
 }
 
@@ -281,7 +283,7 @@ int main(void) {
     );
     assert_eq!(
         text(&out.stdout),
-        "cancelled: 1\nother runs: 1\nclosed: task `boom` panicked: kaboom at lib.la:45:25\nlate ran: 0\nclosed: ok\n"
+        "cancelled: 1\nother runs: 1\nclosed: task `boom` panicked: kaboom at lib.la:47:25\nlate ran: 0\nclosed: ok\n"
     );
 }
 

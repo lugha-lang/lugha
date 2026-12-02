@@ -3,6 +3,7 @@
 //! Every type comes from the checker's table; codegen never infers one.
 //! Does not link — see `crate::link`.
 
+mod actor_start;
 mod actors;
 mod arith;
 mod array;

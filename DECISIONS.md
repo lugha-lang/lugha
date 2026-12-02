@@ -2443,6 +2443,14 @@ Printing sites and `==` reach a type's own plain `show`/`eq` too (`show_instance
 
 **Not now:** `independent` scopes, deadlines or `limit` from C; asking whether a scope has failed before closing it; a scope the runtime makes for a library; an actor that builds its own state (the next PRP).
 
+### 239. Actors build their own state — milestone 306 (PRP-322)
+
+**Decision:** the user's choice (2026-12-02): `s.spawn(Counter.new(…))` always runs the call in the actor's own task, before its first message, with no new syntax or reserved name. Only the call's arguments cross; the state is made, used and let go of on the actor's task, so its fields may hold what isn't sendable. A literal spawned still crosses and is checked there (E0475). Messages' values and type parameters stay sendable.
+
+**Why:** a library's state that isn't sendable (a wasmtime store, whose handles keep a `Ref`) can only be owned by one task; an actor is that task with its messages written for it, so a hand-written loop over a channel isn't needed. A marker or a reserved `start` method would split actors into two kinds for no gain: a constructor running in its actor is what every actor wants.
+
+**Not now:** a constructor returning `Result<Self, E>`; dropping the `Sendable` bound on a type parameter used only in fields.
+
 ## OPEN — Requires human input before implementation
 
 None.

@@ -187,6 +187,34 @@ impl Checker {
     /// `s.spawn(call)`: the call's arguments and receiver, then what it
     /// captures (a closure literal's captures included), then its result.
     pub(super) fn spawn_crossings(&mut self, closure: &Expr, call: &Expr, ret: &Type) {
+        self.taken_crossings(closure, call);
+        let head = format!("a `{ret}` can't come back from another task as its result");
+        self.must_send(ret, &head, call.span);
+    }
+
+    /// `s.spawn(Counter.new(…))`: the call runs in the actor's task, so
+    /// only what it takes crosses; its state never does. A literal,
+    /// `s.spawn(Counter { … })`, is built here and crosses whole.
+    pub(super) fn actor_crossings(&mut self, closure: &Expr, operand: &Expr, state: &Type) {
+        if matches!(operand.kind, ExprKind::Call(..)) {
+            self.taken_crossings(closure, operand);
+            return;
+        }
+        let Some(why) = self.unsendable(state, "it") else {
+            return;
+        };
+        let name = state.to_string();
+        let name = name.split('<').next().unwrap_or(&name);
+        let head = format!("`{name} {{ … }}` is built here and crosses to the actor");
+        let help = format!(
+            "build it inside the actor with an associated function: `s.spawn({name}.new(…))`"
+        );
+        self.report(errors::not_sendable(&head, &why, operand.span).with_help(help));
+    }
+
+    /// A spawned call's arguments and receiver, then what it captures (a
+    /// closure literal's captures included).
+    fn taken_crossings(&mut self, closure: &Expr, call: &Expr) {
         let mut reported = false;
         if let ExprKind::Call(callee, args) = &call.kind {
             let receiver = match &callee.kind {
@@ -230,8 +258,6 @@ impl Checker {
                 }
             }
         }
-        let head = format!("a `{ret}` can't come back from another task as its result");
-        self.must_send(ret, &head, call.span);
     }
 
     /// True if `base`, a call's receiver, is a value (not a type or module).
@@ -242,7 +268,7 @@ impl Checker {
 
 #[cfg(test)]
 mod tests {
-    use crate::check::test_util::{errors, ok};
+    use crate::check::test_util::{diagnostics, errors, ok};
 
     /// The codes `src` reports, in order.
     fn codes(src: &str) -> Vec<&'static str> {
@@ -361,6 +387,40 @@ mod tests {
             )
             .iter()
             .all(|c| *c == "E0475")
+        );
+    }
+
+    #[test]
+    fn an_actor_built_inside_may_hold_what_cant_cross() {
+        let running = "struct Store { closed: Ref<bool> }
+            actor Running {
+                store: Store,
+                fun start(name: string): Self = Self { store: Store { closed: Ref.new(false) } };
+                fun tap(self): i64 = 1;
+            }\n";
+        ok(&format!(
+            "{running}fun main(root: Scope) {{ let a = root.spawn(Running.start(\"x\")); let n = a.tap(); }}"
+        ));
+        // A literal is built by the spawner and crosses to the actor.
+        let at = "Running { store: Store { closed: Ref.new(false) } }";
+        let literal = format!("{running}fun main(root: Scope) {{ let a = root.spawn({at}); }}");
+        assert_eq!(errors(&literal), [("E0475", at)]);
+        let help = diagnostics(&literal)[0].help.clone().unwrap_or_default();
+        assert!(help.contains("Running.new("), "{help}");
+        // The constructor's arguments cross; its messages' values still do.
+        assert_eq!(
+            codes(
+                "struct Store { closed: Ref<bool> }
+                actor Running { store: Store, fun start(r: Ref<i64>): Self = Self { store: Store { closed: Ref.new(false) } }; }
+                fun main(root: Scope) { let r = Ref.new(0); let a = root.spawn(Running.start(r)); }"
+            ),
+            ["E0475"]
+        );
+        assert_eq!(
+            codes(&format!(
+                "{running}actor Other {{ n: i64, fun give(self): Store = Store {{ closed: Ref.new(true) }}; }}\nfun main() {{}}"
+            )),
+            ["E0475"]
         );
     }
 

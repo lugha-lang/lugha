@@ -1,0 +1,21 @@
+// A scope cancelled while the constructor waits ends the actor there: its
+// `defer`s run.
+actor Late {
+    n: Ref<i64>,
+    fun start(console: Console, never: Receiver<i64>): Self {
+        defer console.println("constructor unwound");
+        let n = never.recv().unwrap_or(0);
+        Self { n: Ref.new(n) }
+    }
+}
+
+fun main(console: Console) {
+    let (keep, never) = Chan<i64>.new(0);
+    let r = scope s within 30 {
+        let l = s.spawn(Late.start(console, never));
+    };
+    match r {
+        .Ok(_) => console.println("?"),
+        .Err(f) => console.println("{f}"),
+    }
+}

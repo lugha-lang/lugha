@@ -1,0 +1,22 @@
+// An actor built by its constructor holds what can't cross: the
+// constructor runs in the actor's own task, so the `Ref` never leaves it.
+struct Store { closed: Ref<bool> }
+
+actor Running {
+    store: Store,
+    taps: Ref<i64>,
+    fun start(name: string): Self = Self { store: Store { closed: Ref.new(name == "") }, taps: Ref.new(0) };
+    fun tap(self): i64 {
+        self.taps.set(self.taps.get() + 1);
+        self.taps.get()
+    }
+    fun closed(self): bool = self.store.closed.get();
+}
+
+fun main(console: Console, root: Scope) {
+    let app = root.spawn(Running.start("counter"));
+    app.tap();
+    console.println("{app.tap()}");
+    console.println("{app.closed()}");
+    app.stop();
+}

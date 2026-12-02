@@ -151,8 +151,8 @@ impl Checker {
 
     /// The declaration rules (E0439): no generic methods (an actor itself
     /// may have type parameters), no method named like a built-in, a
-    /// positive literal for `mailbox n`, and only sendable fields,
-    /// parameters and results (E0475).
+    /// positive literal for `mailbox n`, and only sendable type
+    /// parameters, message parameters and results (E0475).
     pub(super) fn check_actors(&mut self, program: &Program) {
         for item in &program.items {
             let Some(key) = self.actor_of(item) else {
@@ -183,9 +183,13 @@ impl Checker {
                         let message = "a mailbox holds a positive whole number of messages, written as a literal: `mailbox 100`";
                         self.report(errors::actor_misuse(message, n.span));
                     }
-                    let fields = self.structs[&key].fields.clone();
-                    for (field, (_, ty)) in s.fields.iter().zip(&fields) {
-                        self.shares_nothing(&key, ty, field.ty.span);
+                    // Its fields may hold anything: a state built inside the
+                    // actor never crosses, and a literal spawned is checked
+                    // where it crosses (`actor_crossings`). Its type
+                    // parameters are what its messages exchange.
+                    for p in &s.type_params {
+                        let ty = Type::Param(p.name.name.clone());
+                        self.shares_nothing(&key, &ty, p.name.span);
                     }
                 }
                 Item::Impl(i) => {
@@ -355,7 +359,6 @@ mod tests {
         }
         // What crosses its boundary must be sendable.
         for (actor, at) in [
-            ("actor A { r: Ref<i64> }", "Ref<i64>"),
             (
                 "actor A { x: i64, fun f(self, g: fun(i64): i64) {} }",
                 "fun(i64): i64",

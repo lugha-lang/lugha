@@ -91,6 +91,9 @@ impl Checker {
         if let Type::Fun(_, ret) = &ty
             && let Some(handle) = self.spawned_actor(call, ret)
         {
+            if handle != Type::Error {
+                self.actor_crossings(closure, call, ret);
+            }
             return handle;
         }
         if let Some(span) = self.changes_receiver(call) {

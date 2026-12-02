@@ -45,11 +45,23 @@ impl<'ctx> Lowerer<'ctx> {
         // `s.spawn(Counter { … })` starts an actor, a task of the scope.
         if let Type::Actor(key, targs) = self.ty(expr) {
             let state = Type::Struct(key, targs);
-            return self.spawn_actor(&state, spawned_call(closure), scope, &scope_error);
+            return self.spawn_actor(&state, closure, scope, &scope_error);
         }
         let Type::Task(result) = self.ty(expr) else {
             unreachable!("checked: `spawn` makes a `Task` or an actor")
         };
+        let pair = self.spawned_closure(closure)?;
+        // Its name, for its failures: the called function's, until `name`.
+        let named = task_name(spawned_call(closure));
+        self.start_task(scope, &scope_error, pair, &result, named)
+    }
+
+    /// The closure a spawned call runs in its new task, its arguments (and
+    /// receiver) evaluated here first and captured.
+    pub(super) fn spawned_closure(
+        &mut self,
+        closure: &Expr,
+    ) -> Result<inkwell::values::StructValue<'ctx>, CodegenError> {
         let ExprKind::Closure(c) = &closure.kind else {
             unreachable!("the parser wraps a spawned call in a closure")
         };
@@ -81,10 +93,7 @@ impl<'ctx> Lowerer<'ctx> {
             self.presets.remove(id);
         }
         self.scopes.pop();
-        let pair = pair?.into_struct_value();
-        // Its name, for its failures: the called function's, until `name`.
-        let named = task_name(spawned_call(closure));
-        self.start_task(scope, &scope_error, pair, &result, named)
+        Ok(pair?.into_struct_value())
     }
 
     /// Starts a task in the scope `scope` (its record) running the closure

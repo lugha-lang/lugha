@@ -42,6 +42,11 @@ typedef struct Message {
 /* An actor handle's object (a counted object). */
 typedef struct {
     void *state;
+    /* `s.spawn(Counter.new(…))`: the call building the state, a closure
+     * the actor's task runs first (its code and counted environment);
+     * NULL once it has run, and for a state the spawner built. */
+    void *build_code;
+    void *build_env;
     const char *name;
     int32_t status;
     Message *head;
@@ -133,9 +138,42 @@ static void *actor_ended_locked(LughaActor *a, int32_t outcome) {
 static void actor_ended(LughaActor *a, int32_t outcome) {
     lock_take(&a->lock);
     void *state = actor_ended_locked(a, outcome);
+    // A constructor that never finished: what it was given goes too.
+    void *env = a->build_env;
+    a->build_env = NULL;
+    a->build_code = NULL;
     lock_give(&a->lock);
     // What it holds may hold handles of actors, whose locks it may take.
     lugha_rt_rc_release(state);
+    lugha_rt_rc_release(env);
+}
+
+/* `s.spawn(Counter.new(…))`: the actor's task runs `code(env)`, the
+ * constructor's call, before its first message. */
+void lugha_rt_actor_build(LughaActor *a, void *code, void *env) {
+    a->build_code = code;
+    a->build_env = env;
+}
+
+/* The constructor's closure, for the actor's task to run. */
+void *lugha_rt_actor_build_code(LughaActor *a) {
+    return a->build_code;
+}
+
+void *lugha_rt_actor_build_env(LughaActor *a) {
+    return a->build_env;
+}
+
+/* The constructor ran: `state` (a counted block) is the actor's, made
+ * and kept on its own task, and the closure's environment goes. */
+void lugha_rt_actor_built(LughaActor *a, void *state) {
+    lock_take(&a->lock);
+    a->state = state;
+    void *env = a->build_env;
+    a->build_env = NULL;
+    a->build_code = NULL;
+    lock_give(&a->lock);
+    lugha_rt_rc_release(env);
 }
 
 /* The running task's actor, if it is one, ended with its task: cancelled
@@ -203,13 +241,16 @@ static void panic_end(const char *text, size_t len) {
  * keeps it). */
 static void rc_actor_visit(void *object, int64_t op) {
     LughaActor *a = object;
-    if (a->state == NULL) {
-        return;
-    }
-    if (op == RC_MARK) {
-        lugha_rt_rc_mark(a->state);
-    } else {
-        lugha_rt_rc_release(a->state);
+    void *held[2] = {a->state, a->build_env};
+    for (int i = 0; i < 2; i++) {
+        if (held[i] == NULL) {
+            continue;
+        }
+        if (op == RC_MARK) {
+            lugha_rt_rc_mark(held[i]);
+        } else {
+            lugha_rt_rc_release(held[i]);
+        }
     }
 }
 

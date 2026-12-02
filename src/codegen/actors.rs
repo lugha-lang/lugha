@@ -17,21 +17,23 @@ use inkwell::values::{
 use super::CodegenError;
 use super::lower::{Lowerer, POSITIONED};
 use super::value::{Value, is_aggregate};
-use crate::ast::Expr;
+use crate::ast::{Expr, ExprKind, spawned_call};
 use crate::check::Type;
 
 /// How many messages may wait for an actor declared without `mailbox n`.
 const DEFAULT_MAILBOX: u64 = 1024;
 
 impl<'ctx> Lowerer<'ctx> {
-    /// `s.spawn(Counter { … })` or `s.spawn(Counter.new(…))`: the state,
-    /// made by the spawning thread, moved to a counted block and handed to
-    /// a new actor, whose loop runs as a task of the scope `scope` (its
-    /// record), so the scope's policy meets its failure as any task's.
+    /// `s.spawn(Counter { … })`: the state, made by the spawning thread,
+    /// moved to a counted block and handed to a new actor;
+    /// `s.spawn(Counter.new(…))`: the call's arguments evaluated here and
+    /// the call run by the actor's own task (`actor_start`). Its loop runs
+    /// as a task of the scope `scope` (its record), so the scope's policy
+    /// meets its failure as any task's.
     pub(super) fn spawn_actor(
         &mut self,
         state_type: &Type,
-        operand: &Expr,
+        closure: &Expr,
         scope: BasicValueEnum<'ctx>,
         scope_error: &Type,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -39,32 +41,25 @@ impl<'ctx> Lowerer<'ctx> {
             unreachable!("checked: an actor's state is a struct")
         };
         let (key, state_type) = (key.as_str(), state_type.clone());
-        let state = self.get(operand, &state_type)?;
-        let size = self.element_size(&state_type).max(1);
-        // The block holds the state, and the
-        // actor the block.
-        let drop = {
-            self.rc_retain(state, &state_type);
-            self.rc_box_drop(&state_type)
-        };
-        let size = self.context.i64_type().const_int(size, false);
-        let block = self.new_object(size, drop, "state");
-        self.store_element(block, &state_type, state);
+        let operand = spawned_call(closure);
         let name = self.actor_name(key);
         let mailbox = self.mailbox(key);
-        let values = [block.into(), name.into(), mailbox.into()];
-        let actor = self.call_rt("lugha_rt_actor_new", &values, true);
-        // The task's closure is the runtime's loop, its environment the
-        // actor: one holder more than the handle.
         let ptr = self.context.ptr_type(Default::default());
-        let run = self
-            .module
-            .get_function("lugha_rt_actor_run")
-            .unwrap_or_else(|| {
-                let fn_type = self.context.void_type().fn_type(&[ptr.into()], false);
-                self.module
-                    .add_function("lugha_rt_actor_run", fn_type, None)
-            });
+        let (actor, run) = if matches!(operand.kind, ExprKind::Call(..)) {
+            let build = self.spawned_closure(closure)?;
+            let values = [ptr.const_null().into(), name.into(), mailbox.into()];
+            let actor = self.call_rt("lugha_rt_actor_new", &values, true);
+            self.actor_build(actor, build, &state_type);
+            (actor, self.actor_start(&state_type))
+        } else {
+            let state = self.get(operand, &state_type)?;
+            let block = self.state_block(state, &state_type, true);
+            let values = [block.into(), name.into(), mailbox.into()];
+            let actor = self.call_rt("lugha_rt_actor_new", &values, true);
+            (actor, self.actor_run())
+        };
+        // The task's closure is the runtime's loop (after the constructor,
+        // if any), its environment the actor: one holder more than the handle.
         let handle = Type::Actor(key.to_string(), targs.clone());
         self.rc_retain(actor, &handle);
         let pair = self.context.struct_type(&[ptr.into(), ptr.into()], false);
@@ -416,7 +411,7 @@ impl<'ctx> Lowerer<'ctx> {
 
     /// Calls runtime function `name` with `values`, declared from them; its
     /// pointer result when `returns`.
-    fn call_rt(
+    pub(super) fn call_rt(
         &mut self,
         name: &str,
         values: &[BasicValueEnum<'ctx>],

@@ -1,9 +1,9 @@
-error[E0475]: actor `Cache` can't hold or exchange a `Ref<i64>`: it is a `Ref<i64>`, which two tasks would share
-  --> tests/programs/concurrency/actors/e0475_ref.la:2:11
+error[E0475]: `Cache { … }` is built here and crosses to the actor: `hits` is a `Ref<i64>`, which two tasks would share
+  --> tests/programs/concurrency/actors/e0475_ref.la:6:24
   |
-2 |     hits: Ref<i64>,
-  |           ^^^^^^^^
+6 |     let c = root.spawn(Cache { hits: Ref.new(0) });
+  |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^
   |
-  = help: keep shared state in an actor, or send copies through a channel: a `Ref` belongs to one task
+  = help: build it inside the actor with an associated function: `s.spawn(Cache.new(…))`
 
 For more about E0475, run `lughac explain E0475`.

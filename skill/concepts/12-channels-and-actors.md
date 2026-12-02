@@ -92,6 +92,10 @@ true
   - The actor's name as a type means its handle, inside its body too;
     `Self` means its state. So `fun new(): Self = Name { … };` builds a
     state, and a field `peers: Name[]` holds handles of the same actor.
+  - `s.spawn(Name.new(…))` runs `new` inside the actor's own task (only its
+    arguments cross), so the state never leaves it and its fields may hold
+    anything, a `Ref` too. A literal, `s.spawn(Name { … })`, is built by
+    the spawner and crosses, so its fields must be `Sendable`.
 - **Values only:** what goes through a channel or to an actor must be
   `Sendable`, and arrives as the receiver's own copy.
 - **A deadlock** (every task waiting on another) ends the program with an
@@ -142,7 +146,9 @@ fun take(c: Chan<i64>) {}
 fun main() {}
 ```
 
-- **An actor field that isn't `Sendable`,** such as a `Ref`, is E0475.
+- **An actor's state built by the spawner** with a field that isn't
+  `Sendable`, such as a `Ref`, is E0475: build it inside the actor with
+  one of its functions, `s.spawn(Store.new())`.
 
 ```lugha error E0475
 actor Store {
@@ -150,7 +156,9 @@ actor Store {
     fun get(self): i64 = self.data.get();
 }
 
-fun main() {}
+fun main(root: Scope) {
+    let s = root.spawn(Store { data: Ref.new(0) });
+}
 ```
 
 ## Exercises

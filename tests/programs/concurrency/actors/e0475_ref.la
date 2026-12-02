@@ -2,4 +2,6 @@ actor Cache {
     hits: Ref<i64>,
 }
 
-fun main() {}
+fun main(root: Scope) {
+    let c = root.spawn(Cache { hits: Ref.new(0) });
+}

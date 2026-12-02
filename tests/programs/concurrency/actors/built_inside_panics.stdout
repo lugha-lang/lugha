@@ -1,0 +1,2 @@
+caller unwound
+task `Boom` panicked: no state at tests/programs/concurrency/actors/built_inside_panics.la:7:9

@@ -2,7 +2,7 @@
 //! `lugha_rt.c` must define (a test in `link` checks it).
 
 /// Every runtime function codegen may call; `lugha_rt.c` defines them all.
-pub const RUNTIME_SYMBOLS: [&str; 173] = [
+pub const RUNTIME_SYMBOLS: [&str; 177] = [
     "lugha_rt_init",
     "lugha_rt_task_go",
     "lugha_rt_print_begin",
@@ -88,6 +88,10 @@ pub const RUNTIME_SYMBOLS: [&str; 173] = [
     "lugha_rt_actor_new",
     "lugha_rt_actor_run",
     "lugha_rt_actor_started",
+    "lugha_rt_actor_build",
+    "lugha_rt_actor_build_code",
+    "lugha_rt_actor_build_env",
+    "lugha_rt_actor_built",
     "lugha_rt_actor_call",
     "lugha_rt_actor_cast",
     "lugha_rt_actor_stop",

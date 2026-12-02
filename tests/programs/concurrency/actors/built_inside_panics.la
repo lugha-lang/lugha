@@ -1,0 +1,29 @@
+// A panic in the constructor fails the actor's scope, as the actor's panic
+// does; a caller waiting on the actor meanwhile learns it.
+actor Boom {
+    n: Ref<i64>,
+    fun start(why: string, gate: Receiver<i64>): Self {
+        let _ = gate.recv();
+        panic(why);
+    }
+    fun get(self): i64 = self.n.get();
+}
+
+fun ask(console: Console, b: Boom) {
+    defer console.println("caller unwound");
+    let n = b.get();
+    console.println("? {n}");
+}
+
+fun main(console: Console) {
+    let (gate, opened) = Chan<i64>.new(1);
+    let r = scope s {
+        let b = s.spawn(Boom.start("no state", opened));
+        let t = s.spawn(ask(console, b));
+        gate.send(1);
+    };
+    match r {
+        .Ok(_) => console.println("?"),
+        .Err(f) => console.println("{f}"),
+    }
+}
