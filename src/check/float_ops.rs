@@ -290,6 +290,9 @@ impl Checker {
         if let ExprKind::Field(base, _) = &callee.kind {
             self.record(base, Type::Unit);
         }
+        if let Some(ty) = self.held_call(op, args) {
+            return ty;
+        }
         match os_signature(op) {
             Some((params, ret)) if params.len() == args.len() => {
                 for (arg, ty) in args.iter().zip(params) {

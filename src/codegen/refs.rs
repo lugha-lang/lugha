@@ -150,7 +150,7 @@ impl<'ctx> Lowerer<'ctx> {
 
     /// A copy of the box's contents: a copy site, so arrays inside are
     /// marked shared before they leave the box.
-    fn ref_contents(&mut self, box_ptr: PointerValue<'ctx>, inner: &Type) -> BasicValueEnum<'ctx> {
+    pub(super) fn ref_contents(&mut self, box_ptr: PointerValue<'ctx>, inner: &Type) -> BasicValueEnum<'ctx> {
         let value = self.load_element(box_ptr, inner);
         self.deep_copy(value, inner)
     }

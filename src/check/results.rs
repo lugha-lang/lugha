@@ -59,6 +59,7 @@ impl Checker {
             super::scopes::FAILURE,
             super::scopes::STOPPED,
             super::scopes::REASON,
+            super::held::HELD,
         ] {
             let declared = self.structs.contains_key(key) || self.enums.contains_key(key);
             if key.strip_prefix("$prelude.") == Some(name) && declared {

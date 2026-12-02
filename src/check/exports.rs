@@ -120,6 +120,7 @@ impl Checker {
             || matches!(ty, Type::Bool | Type::Char | Type::String | Type::Handle(_))
             || matches!(ty, Type::Option(inner) if matches!(**inner, Type::Handle(_)))
             || matches!(ty, Type::Struct(key, _) if self.c_structs.contains(key))
+            || super::held::crosses_as_held(ty)
             || matches!(ty, Type::Error)
     }
 

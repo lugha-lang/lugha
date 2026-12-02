@@ -72,14 +72,28 @@ pub(super) fn header(stem: &str, modules: &[Module]) -> String {
     if !opaque.is_empty() {
         out.push('\n');
     }
+    // A value C holds between calls, and how C lets go of it.
+    out.push_str("/* A Lugha value C holds between calls: release it once, with lugha_held_release. */\ntypedef uint64_t LughaHeld;\n\n");
     for s in in_dependency_order(&used) {
         out.push_str(&c_struct(s, &handles));
     }
     for (f, shadowed) in &exports {
         out.push_str(&prototype(f, &handles, shadowed));
     }
+    out.push_str("void lugha_held_release(LughaHeld held);\n");
     out.push_str("\n#ifdef __cplusplus\n}\n#endif\n\n#endif\n");
     out
+}
+
+/// True for the prelude's `Held<T>` written in a signature, or an
+/// `Option` of one, unless the module has a type of its own named `Held`.
+fn held_written(ty: &Type, shadowed: &HashSet<String>) -> bool {
+    let inner = match &ty.kind {
+        TypeKind::Option(inner) => inner,
+        _ => ty,
+    };
+    matches!(&inner.kind, TypeKind::Applied(a) if a.name.name == "Held")
+        && !shadowed.contains("Held")
 }
 
 /// The name a written type refers to: `T` of `m.T` too.
@@ -128,15 +142,20 @@ fn c_type(ty: &Type, handles: &HashSet<String>, result: bool) -> String {
 fn prototype(f: &FunDecl, handles: &HashSet<String>, shadowed: &HashSet<String>) -> String {
     let export = f.export.as_ref().expect("only exports are declared");
     let symbol = export.symbol.as_ref().unwrap_or(&f.name).name.as_str();
-    let ret = f
-        .ret
-        .as_ref()
-        .map_or("void".into(), |t| c_type(t, handles, true));
+    // A held value is its handle's word, `LughaHeld`.
+    let c = |t: &Type, result: bool| {
+        if held_written(t, shadowed) {
+            "LughaHeld".to_string()
+        } else {
+            c_type(t, handles, result)
+        }
+    };
+    let ret = f.ret.as_ref().map_or("void".into(), |t| c(t, true));
     let params: Vec<String> = f
         .params
         .iter()
         .filter(|p| !super::given::given(&p.ty, shadowed))
-        .map(|p| join(&c_type(&p.ty, handles, false), &p.name.name))
+        .map(|p| join(&c(&p.ty, false), &p.name.name))
         .collect();
     let params = if params.is_empty() {
         "void".to_string()

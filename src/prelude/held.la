@@ -1,0 +1,21 @@
+
+// Values C holds between calls: an exported function gives C a `Held`, and
+// later ones take it back. The value lives in the runtime's table of held
+// values until C releases the handle with `lugha_held_release`.
+
+/**
+ * A handle to a value C holds between calls into a library: an exported
+ * function returns one, C keeps it (Kotlin and Java as a `Long`), and later
+ * calls take it back. The value stays alive until C releases the handle;
+ * reading a released one panics. Any thread C calls in on may read it, so
+ * it must be sendable, and it is shared: `value` gives a copy.
+ */
+struct Held<T: Sendable> { $id: u64 }
+
+impl<T: Sendable> Held<T> {
+    /** Keeps `value` for C until C releases the handle. */
+    fun new(value: T): Held<T> = Held { $id: $os.held_put(value) };
+
+    /** The value held; panics when C has released the handle. */
+    fun value(self): T = $os.held_get(self);
+}

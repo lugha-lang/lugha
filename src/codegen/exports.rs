@@ -57,19 +57,21 @@ impl<'ctx> Lowerer<'ctx> {
         params: &[Type],
         ret: &Type,
     ) {
+        // A held value crosses as its handle's word.
         let c_params: Vec<Type> = params
             .iter()
             .filter(|ty| export_capability(ty).is_none())
-            .cloned()
+            .map(Self::c_side)
             .collect();
-        let fn_type = self.c_function_type(&c_params, ret, None);
+        let c_ret = Self::c_side(ret);
+        let fn_type = self.c_function_type(&c_params, &c_ret, None);
         let entry = self
             .module
             .add_function(symbol, fn_type, Some(Linkage::External));
-        let sig = self.entry_sig(&c_params, ret, None);
+        let sig = self.entry_sig(&c_params, &c_ret, None);
         match &sig {
             Some(sig) => self.c_sig_attributes(sig, |at, a| entry.add_attribute(at, a)),
-            None => self.c_abi_entry(entry, &c_params, ret, None),
+            None => self.c_abi_entry(entry, &c_params, &c_ret, None),
         }
         let (saved_block, saved_function) = (self.builder.get_insert_block(), self.function);
         // The entry hands its arguments to the body through the runtime's
@@ -128,6 +130,9 @@ impl<'ctx> Lowerer<'ctx> {
             let value = incoming.next().expect("one C argument per C parameter");
             let value = if let Type::CInt(_) = ty {
                 self.c_int_in(value, ty)
+            } else if crate::check::crosses_as_held(ty) {
+                // A word, holding nothing counted.
+                self.held_from_c(value, ty)
             } else if converts_from_c(ty) {
                 let lugha = self.value_from_c(value, ty);
                 copied.push((lugha, ty.clone()));
@@ -169,10 +174,11 @@ impl<'ctx> Lowerer<'ctx> {
                 self.rc_release(v, ret);
                 copy
             }
+            Value::Val(v) if crate::check::crosses_as_held(ret) => Some(self.held_to_c(v, ret)),
             Value::Val(v) => Some(v),
             Value::Void | Value::Never => None,
         };
-        self.c_entry_return(sig.as_ref(), sret, ret, result);
+        self.c_entry_return(sig.as_ref(), sret, &c_ret, result);
         self.function = saved_function;
         if let Some(block) = saved_block {
             self.builder.position_at_end(block);
