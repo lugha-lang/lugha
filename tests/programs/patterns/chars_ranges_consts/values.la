@@ -1,0 +1,57 @@
+const NEWLINE: char = '\n';
+const TAB: char = '\t';
+const LIMIT: i64 = 10;
+const WORD: string = "stop";
+
+struct Point { x: i64, y: i64 } with Eq
+const ORIGIN: Point = Point { x: 0, y: 0 };
+
+fun kind(ch: char): string = match ch {
+    == NEWLINE => "newline",
+    == TAB | ' ' => "space",
+    '0'..='9' => "digit",
+    'a'..='z' | 'A'..='Z' | '_' => "letter",
+    _ => "other",
+};
+
+fun status(code: i64): string = match code {
+    200..=299 => "ok",
+    300..400 => "redirect",
+    404 => "not found",
+    400..=499 => "client error",
+    _ => "server error",
+};
+
+fun edges(n: i64): string = match n {
+    -9223372036854775808..=-1 => "negative",
+    0 => "zero",
+    1..=9223372036854775807 => "positive",
+    _ => "impossible",
+};
+
+fun wide(n: u64): string = match n {
+    9223372036854775808..=18446744073709551615 => "top half",
+    _ => "bottom half",
+};
+
+fun main(console: Console) {
+    for ch of ['\n', '\t', ' ', '7', 'q', 'Z', '_', '!'] {
+        console.println(kind(ch));
+    }
+    for code of [200, 301, 404, 418, 503] {
+        console.println(status(code));
+    }
+    console.println("{edges(-5)} {edges(0)} {edges(7)}");
+    console.println("{wide(18446744073709551615)} {wide(3)}");
+    let o = Some(10);
+    let a = match o { .Some(== LIMIT) => "limit", .Some(_) => "some", .None => "none" };
+    console.println(a);
+    if let '0'..='9' = '5' { console.println("a digit"); }
+    let t = match (NEWLINE, 3) { (== NEWLINE, 0..=3) => "tuple", _ => "no" };
+    console.println(t);
+    let w = match "stop" { == WORD => "word", _ => "no" };
+    console.println(w);
+    let p = Point { x: 0, y: 0 };
+    let q = match p { == ORIGIN => "origin", _ => "elsewhere" };
+    console.println(q);
+}

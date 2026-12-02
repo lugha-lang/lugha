@@ -13,7 +13,7 @@ impl Checker {
         let ty = self.value(scrutinee, None);
         let mut bindings = Bindings::new();
         // The ways it can match feed no exhaustiveness check here.
-        self.arm_pattern(pattern, &ty, &mut bindings);
+        self.tested_pattern(pattern, &ty, &mut bindings);
         bindings
     }
 
@@ -64,7 +64,11 @@ impl Checker {
     pub(super) fn let_else(&mut self, pattern: &Pattern, init: &Expr, else_: Option<&Block>) {
         let ty = self.value(init, None);
         let mut bindings = Bindings::new();
-        let pats = self.arm_pattern(pattern, &ty, &mut bindings);
+        // Without `else`, a destructuring: its names may hide a constant.
+        let pats = match else_ {
+            Some(_) => self.tested_pattern(pattern, &ty, &mut bindings),
+            None => self.arm_pattern(pattern, &ty, &mut bindings),
+        };
         match else_ {
             Some(else_) => {
                 let finished = self.block(else_, None);

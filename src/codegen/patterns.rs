@@ -36,6 +36,8 @@ impl<'ctx> Lowerer<'ctx> {
                         | PatternKind::Or(_)
                         | PatternKind::Mut(_)
                         | PatternKind::Tuple(_)
+                        | PatternKind::Range { .. }
+                        | PatternKind::Const(_)
                 );
                 return arm.guard.is_none() && !typed;
             };
@@ -207,17 +209,57 @@ impl<'ctx> Lowerer<'ctx> {
                     .into_int_value();
                 self.or_next(same, next, "literal.ok");
             }
+            PatternKind::Range { lo, hi, inclusive } => {
+                let value = self.load_subject(subject, ty).into_int_value();
+                self.test_range(value, ty, (lo, hi, *inclusive), next);
+            }
+            PatternKind::Const(name) => {
+                let value = self.load_subject(subject, ty);
+                let constant = self.const_value(name);
+                let same = self.equal(value, constant, ty);
+                self.or_next(same, next, "constant.ok");
+            }
             kind => {
                 let value = self.load_subject(subject, ty).into_int_value();
                 let wanted = self
                     .case_value(ty, kind)
-                    .expect("integer and bool patterns");
+                    .expect("integer, character and bool patterns");
                 let same = self
                     .builder
                     .build_int_compare(inkwell::IntPredicate::EQ, value, wanted, "is")
                     .expect(POSITIONED);
                 self.or_next(same, next, "literal.ok");
             }
+        }
+    }
+
+    /// `lo <= value` and `value <= hi` (`< hi` when not `inclusive`),
+    /// compared as the type's integers are: signed or not. Characters are
+    /// below 2^21, so a signed comparison orders them too.
+    fn test_range(
+        &mut self,
+        value: IntValue<'ctx>,
+        ty: &Type,
+        (lo, hi, inclusive): (&Pattern, &Pattern, bool),
+        next: BasicBlock<'ctx>,
+    ) {
+        use inkwell::IntPredicate::{SGE, SLE, SLT, UGE, ULE, ULT};
+        let signed = !ty.is_unsigned();
+        let (above, below) = match (signed, inclusive) {
+            (true, true) => (SGE, SLE),
+            (true, false) => (SGE, SLT),
+            (false, true) => (UGE, ULE),
+            (false, false) => (UGE, ULT),
+        };
+        for (end, predicate, name) in [(lo, above, "range.lo"), (hi, below, "range.hi")] {
+            let bound = self
+                .case_value(ty, &end.kind)
+                .expect("a range's ends are literals");
+            let within = self
+                .builder
+                .build_int_compare(predicate, value, bound, name)
+                .expect(POSITIONED);
+            self.or_next(within, next, name);
         }
     }
 

@@ -1,0 +1,7 @@
+fun main(console: Console) {
+    let stop = 'q';
+    match 'x' {
+        == stop => console.println("stop"),
+        _ => console.println("go"),
+    }
+}

@@ -1,0 +1,12 @@
+// SYNTAX TEST "source.lugha" "range and constant patterns"
+
+const LIMIT: i64 = 10;
+
+fun kind(c: char, n: i64): i64 = match (c, n) {
+    ('0'..='9', 0..10) => 1,
+//      ^^^ keyword.operator.range.lugha
+//               ^^ keyword.operator.range.lugha
+    (_, == LIMIT) => 2,
+//      ^^ keyword.operator.lugha
+    _ => 3,
+};

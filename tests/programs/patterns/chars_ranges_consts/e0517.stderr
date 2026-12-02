@@ -1,0 +1,9 @@
+error[E0517]: only a constant may follow `==` in a pattern, and `stop` isn't one
+  --> tests/programs/patterns/chars_ranges_consts/e0517.la:4:12
+  |
+4 |         == stop => console.println("stop"),
+  |            ^^^^
+  |
+  = help: compare with anything in a guard: `x if x == stop =>`
+
+For more about E0517, run `lughac explain E0517`.

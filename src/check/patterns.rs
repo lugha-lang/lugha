@@ -22,8 +22,11 @@ pub(super) enum Pat {
 pub(super) enum Ctor {
     Variant(usize, String),
     Bool(bool),
-    /// The literal's value, and whether it is negative (`-0` isn't).
-    Int(u64, bool),
+    /// The integers or characters from the first to the last, both
+    /// included; a literal is one of them.
+    Range(i128, i128),
+    /// A constant, by key: its value is known only when the program runs.
+    Const(String),
     Str(String),
     /// A type pattern's type, as it prints: one of infinitely many.
     Type(String),
@@ -86,6 +89,10 @@ impl Checker {
             self.report(errors::undotted_variant(&name.name, ty, name.span));
             return;
         }
+        if self.binds_constant(&name.name) {
+            self.report(errors::constant_binding(&name.name, name.span));
+            return;
+        }
         bindings.push((name.clone(), ty.clone(), mutable));
     }
 
@@ -103,7 +110,8 @@ impl Checker {
                         self.report(errors::out_of_range(ty.clone(), pattern.span));
                     }
                 }
-                Pat::Ctor(Ctor::Int(*value, *negative && *value != 0), Vec::new())
+                let value = pattern.literal_value().expect("an integer literal");
+                Pat::Ctor(Ctor::Range(value, value), Vec::new())
             }
             PatternKind::Str(text) => {
                 if !fits(*ty == Type::String) {
@@ -124,6 +132,11 @@ impl Checker {
             PatternKind::Type(name, written) => {
                 self.type_pattern(pattern, name.as_ref(), written, ty, bindings)
             }
+            PatternKind::Char(c) => self.char_pattern(*c, ty, pattern.span),
+            PatternKind::Range { lo, hi, inclusive } => {
+                self.range_pattern(pattern, (lo, hi, *inclusive), ty)
+            }
+            PatternKind::Const(name) => self.const_pattern(name, ty),
             _ => unreachable!("handled by `pattern_at`"),
         }
     }

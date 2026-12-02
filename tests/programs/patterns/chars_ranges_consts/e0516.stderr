@@ -1,0 +1,21 @@
+error[E0516]: this range matches nothing
+  --> tests/programs/patterns/chars_ranges_consts/e0516.la:4:9
+  |
+4 |         9..=0 => console.println("never"),
+  |         ^^^^^
+  |         |
+  |         9 is above 0
+  |
+  = help: write the smaller end first: `lo..=hi`
+
+error[E0516]: this range matches nothing
+  --> tests/programs/patterns/chars_ranges_consts/e0516.la:5:9
+  |
+5 |         5..5 => console.println("never"),
+  |         ^^^^
+  |         |
+  |         `..` stops before 5, and 5 isn't below it
+  |
+  = help: write the smaller end first; `lo..=hi` includes `hi`
+
+For more about E0516, run `lughac explain E0516`.

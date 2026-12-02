@@ -128,6 +128,11 @@ impl<'ctx> Lowerer<'ctx> {
             PatternKind::Binding(_) => None,
             // Never in a flat match: `is_flat` sends these to the arm chain.
             PatternKind::Or(_) | PatternKind::Mut(_) | PatternKind::Tuple(_) => None,
+            // Never in a flat match: each is tested on its own in the chain.
+            PatternKind::Range { .. } | PatternKind::Const(_) => None,
+            PatternKind::Char(c) => {
+                Some(int_type(self.context, sty).const_int(u64::from(*c), false))
+            }
             PatternKind::Variant(name, _) => {
                 let (tag, _) = self.variant(sty, &name.name);
                 Some(self.context.i32_type().const_int(u64::from(tag), false))

@@ -1,0 +1,9 @@
+const LIMIT: i64 = 10;
+
+fun main(console: Console) {
+    let n = 3;
+    match n {
+        LIMIT => console.println("limit"),
+        _ => console.println("other"),
+    }
+}

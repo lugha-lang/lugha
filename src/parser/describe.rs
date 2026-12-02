@@ -141,6 +141,7 @@ pub(super) fn symbol(kind: &TokenKind) -> &'static str {
         Colon => ":",
         Dot => ".",
         DotDot => "..",
+        DotDotEq => "..=",
         FatArrow => "=>",
         ColonColon => "::",
         Eof => "end of file",

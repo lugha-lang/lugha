@@ -152,7 +152,7 @@
     },
     "operator": {
       "patterns": [
-        { "name": "keyword.operator.range.lugha", "match": "\\.\\." },
+        { "name": "keyword.operator.range.lugha", "match": "\\.\\.=?" },
         { "name": "keyword.operator.lugha", "match": "=>|==|!=|<=|>=|&&|\\|\\||<<=?|[-+*/%&|^]=?|[<>!~=?]" }
       ]
     },

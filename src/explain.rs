@@ -3,7 +3,7 @@
 //! editor work offline and match this compiler.
 
 /// Every code with its explanation, in code order (`docs/errors/<CODE>.md`).
-pub const EXPLANATIONS: [(&str, &str); 178] = [
+pub const EXPLANATIONS: [(&str, &str); 180] = [
     ("E0101", include_str!("../docs/errors/E0101.md")),
     ("E0102", include_str!("../docs/errors/E0102.md")),
     ("E0103", include_str!("../docs/errors/E0103.md")),
@@ -174,6 +174,8 @@ pub const EXPLANATIONS: [(&str, &str); 178] = [
     ("E0513", include_str!("../docs/errors/E0513.md")),
     ("E0514", include_str!("../docs/errors/E0514.md")),
     ("E0515", include_str!("../docs/errors/E0515.md")),
+    ("E0516", include_str!("../docs/errors/E0516.md")),
+    ("E0517", include_str!("../docs/errors/E0517.md")),
     ("W0101", include_str!("../docs/errors/W0101.md")),
     ("W0102", include_str!("../docs/errors/W0102.md")),
     ("W0103", include_str!("../docs/errors/W0103.md")),

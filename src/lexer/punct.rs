@@ -30,6 +30,7 @@ impl Lexer<'_> {
             ('*', Some(b'=')) => (StarEq, 2),
             ('/', Some(b'=')) => (SlashEq, 2),
             ('%', Some(b'=')) => (PercentEq, 2),
+            ('.', Some(b'.')) if self.byte_at(2) == Some(b'=') => (DotDotEq, 3),
             ('.', Some(b'.')) => (DotDot, 2),
             ('=', Some(b'>')) => (FatArrow, 2),
             (':', Some(b':')) => (ColonColon, 2),
@@ -90,6 +91,8 @@ mod tests {
             kinds("a..b"),
             [Ident("a".into()), DotDot, Ident("b".into())]
         );
+        assert_eq!(kinds("'a'..='z'"), [Char(97), DotDotEq, Char(122)]);
+        assert_eq!(kinds("1..=9"), [Int(1), DotDotEq, Int(9)]);
         assert_eq!(
             kinds("x<=-y"),
             [Ident("x".into()), LtEq, Minus, Ident("y".into())]

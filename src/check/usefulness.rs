@@ -68,6 +68,10 @@ impl Space<'_> {
         };
         let (ty, rest_tys) = tys.split_first().expect("a type per column");
         match head {
+            // Split into pieces each earlier range holds whole or not at all.
+            Pat::Ctor(Ctor::Range(lo, hi), _) => pieces(rows, *lo, *hi)
+                .into_iter()
+                .any(|piece| self.useful(&specialize(rows, &piece, 0), rest, rest_tys)),
             Pat::Ctor(c, args) => {
                 let sub = self.payloads(ty, c);
                 let q = [args.as_slice(), rest].concat();
@@ -164,12 +168,37 @@ fn specialize(rows: &[Row], ctor: &Ctor, arity: usize) -> Vec<Row> {
         .filter_map(|row| {
             let (head, rest) = row.split_first()?;
             let opened = match head {
-                Pat::Ctor(c, args) if c == ctor => args.clone(),
+                Pat::Ctor(c, args) if covers(c, ctor) => args.clone(),
                 Pat::Ctor(..) => return None,
                 Pat::Wild => vec![Pat::Wild; arity],
             };
             Some([opened.as_slice(), rest].concat())
         })
+        .collect()
+}
+
+/// True if a row headed by `c` matches every value `ctor` stands for: the
+/// same constructor, or a range holding the other.
+fn covers(c: &Ctor, ctor: &Ctor) -> bool {
+    match (c, ctor) {
+        (Ctor::Range(a, b), Ctor::Range(x, y)) => a <= x && y <= b,
+        _ => c == ctor,
+    }
+}
+
+/// `lo..=hi` cut wherever a range heading `rows` starts or ends inside it,
+/// so each piece lies wholly inside or outside every one of them.
+fn pieces(rows: &[Row], lo: i128, hi: i128) -> Vec<Ctor> {
+    let mut cuts = vec![lo, hi + 1];
+    for row in rows {
+        if let Some(Pat::Ctor(Ctor::Range(a, b), _)) = row.first() {
+            cuts.extend([*a, *b + 1].into_iter().filter(|&p| lo < p && p <= hi));
+        }
+    }
+    cuts.sort_unstable();
+    cuts.dedup();
+    cuts.windows(2)
+        .map(|w| Ctor::Range(w[0], w[1] - 1))
         .collect()
 }
 
@@ -201,9 +230,9 @@ pub(super) fn show(pat: &Pat, top: bool) -> String {
             format!(".{name}({})", args.join(", "))
         }
         Pat::Ctor(Ctor::Bool(b), _) => b.to_string(),
-        Pat::Ctor(Ctor::Int(value, negative), _) => {
-            format!("{}{value}", if *negative { "-" } else { "" })
-        }
+        Pat::Ctor(Ctor::Range(lo, hi), _) if lo == hi => lo.to_string(),
+        Pat::Ctor(Ctor::Range(lo, hi), _) => format!("{lo}..={hi}"),
+        Pat::Ctor(Ctor::Const(key), _) => format!("== {}", key.rsplit('.').next().unwrap_or(key)),
         Pat::Ctor(Ctor::Str(text), _) => format!("{text:?}"),
         Pat::Ctor(Ctor::Type(ty), _) => format!("_: {ty}"),
     }

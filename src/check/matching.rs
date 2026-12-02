@@ -31,7 +31,7 @@ impl Checker {
         for arm in arms {
             let mut bindings = Vec::new();
             let before = self.diagnostics.len();
-            let pats = self.arm_pattern(&arm.pattern, &sty, &mut bindings);
+            let pats = self.tested_pattern(&arm.pattern, &sty, &mut bindings);
             if self.diagnostics.len() > before {
                 analysable = false;
             } else if analysable {

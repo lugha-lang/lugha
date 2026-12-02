@@ -138,6 +138,7 @@ mod types;
 mod unit;
 mod upcast;
 mod usefulness;
+mod value_patterns;
 mod variant_values;
 mod views;
 mod visibility;
@@ -436,6 +437,9 @@ pub(super) struct Checker {
     written_used: HashSet<ExprId>,
     /// Checking for `lughac test`: no `main` needed.
     test_mode: bool,
+    /// Checking a pattern that tests a value, where a constant's name may
+    /// not be bound (`tested_pattern`).
+    pattern_tests: bool,
     /// Checking a shared library's program (`check_shared`): no `main`.
     library_mode: bool,
     /// Each export's C name and where it is first declared (E0486).

@@ -1,5 +1,6 @@
-//! Diagnostics for patterns: or-patterns and `mut` (E0428, E0429), and refutable patterns where every
-//! value must match (E0433).
+//! Diagnostics for patterns: or-patterns and `mut` (E0428, E0429), refutable
+//! patterns where every value must match (E0433), ranges (E0516) and
+//! constants (E0468, E0517).
 
 use crate::diagnostic::Diagnostic;
 use crate::span::Span;
@@ -26,4 +27,46 @@ pub(in crate::check) fn let_else_finishes(span: Span) -> Diagnostic {
 pub(in crate::check) fn refutable(span: Span) -> Diagnostic {
     Diagnostic::error("E0433", "this pattern doesn't match every value", span)
         .with_help("use `let … else { … };`, or `match`, for a pattern that can fail")
+}
+
+/// E0516: a range pattern no value is in: `9..=0`, `5..5`.
+pub(in crate::check) fn empty_range(lo: &str, hi: &str, inclusive: bool, span: Span) -> Diagnostic {
+    let (why, help) = match inclusive {
+        true => (
+            format!("{lo} is above {hi}"),
+            "write the smaller end first: `lo..=hi`",
+        ),
+        false => (
+            format!("`..` stops before {hi}, and {lo} isn't below it"),
+            "write the smaller end first; `lo..=hi` includes `hi`",
+        ),
+    };
+    Diagnostic::error("E0516", "this range matches nothing", span)
+        .with_label(span, why)
+        .with_help(help)
+}
+
+/// E0517: `==` in a pattern followed by something other than a constant.
+pub(in crate::check) fn not_a_constant(name: &str, span: Span) -> Diagnostic {
+    Diagnostic::error(
+        "E0517",
+        format!("only a constant may follow `==` in a pattern, and `{name}` isn't one"),
+        span,
+    )
+    .with_help(format!(
+        "compare with anything in a guard: `x if x == {name} =>`"
+    ))
+}
+
+/// E0468: a bare name in a testing pattern that names a constant, which
+/// would bind instead of testing.
+pub(in crate::check) fn constant_binding(name: &str, span: Span) -> Diagnostic {
+    Diagnostic::error(
+        "E0468",
+        format!("`{name}` is a constant, so this pattern would match anything"),
+        span,
+    )
+    .with_help(format!(
+        "to test against it, write `== {name}`; to bind a new name, rename it"
+    ))
 }

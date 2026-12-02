@@ -144,6 +144,8 @@ pub enum TokenKind {
     Colon,
     Dot,
     DotDot,
+    /// `..=`, an inclusive range in a pattern.
+    DotDotEq,
     /// `=>`, between a `match` pattern and its arm.
     FatArrow,
     /// `::` is not Lugha syntax; lexed only so the parser can report E0207.

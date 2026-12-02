@@ -1,0 +1,9 @@
+error[E0468]: `LIMIT` is a constant, so this pattern would match anything
+  --> tests/programs/patterns/chars_ranges_consts/e0468_constant.la:6:9
+  |
+6 |         LIMIT => console.println("limit"),
+  |         ^^^^^
+  |
+  = help: to test against it, write `== LIMIT`; to bind a new name, rename it
+
+For more about E0468, run `lughac explain E0468`.

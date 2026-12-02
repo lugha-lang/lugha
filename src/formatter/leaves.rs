@@ -74,6 +74,12 @@ impl Printer<'_> {
                 .collect::<Vec<_>>()
                 .join(" | "),
             PatternKind::Mut(inner) => format!("mut {}", self.pattern(inner)),
+            PatternKind::Char(_) => self.text(p.span).to_string(),
+            PatternKind::Range { lo, hi, inclusive } => {
+                let op = if *inclusive { "..=" } else { ".." };
+                format!("{}{op}{}", self.pattern(lo), self.pattern(hi))
+            }
+            PatternKind::Const(name) => format!("== {}", self.text(name.span)),
         }
     }
 

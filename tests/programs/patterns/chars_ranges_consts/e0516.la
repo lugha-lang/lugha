@@ -1,0 +1,8 @@
+fun main(console: Console) {
+    let n = 4;
+    match n {
+        9..=0 => console.println("never"),
+        5..5 => console.println("never"),
+        _ => console.println("other"),
+    }
+}

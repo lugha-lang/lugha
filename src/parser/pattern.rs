@@ -184,22 +184,12 @@ impl Parser<'_> {
             }
             TokenKind::Ident(_) => PatternKind::Binding(self.ident("pattern")?),
             TokenKind::Minus if matches!(self.peek_at(1), TokenKind::Int(_)) => {
-                self.bump();
-                let TokenKind::Int(value) = *self.peek() else {
-                    unreachable!("checked just above")
-                };
-                self.bump();
-                PatternKind::Int {
-                    value,
-                    negative: true,
-                }
+                self.literal_or_range()?
             }
-            TokenKind::Int(value) => {
+            TokenKind::Int(_) | TokenKind::Char(_) => self.literal_or_range()?,
+            TokenKind::EqEq => {
                 self.bump();
-                PatternKind::Int {
-                    value,
-                    negative: false,
-                }
+                PatternKind::Const(Box::new(self.constant_path()?))
             }
             TokenKind::Str(text) => {
                 self.bump();
@@ -216,6 +206,53 @@ impl Parser<'_> {
             kind,
             span: Span::new(start, self.prev_end()),
         })
+    }
+
+    /// An integer or character literal, or a range from one to another:
+    /// `-1`, `'a'`, `0..=9`, `'a'..'z'`.
+    fn literal_or_range(&mut self) -> PResult<PatternKind> {
+        let lo = self.range_end()?;
+        let inclusive = match self.peek() {
+            TokenKind::DotDotEq => true,
+            TokenKind::DotDot => false,
+            _ => return Ok(lo.kind),
+        };
+        self.bump();
+        let hi = self.range_end()?;
+        Ok(PatternKind::Range {
+            lo: Box::new(lo),
+            hi: Box::new(hi),
+            inclusive,
+        })
+    }
+
+    /// `-1`, `7` or `'a'`: a literal, or one end of a range.
+    fn range_end(&mut self) -> PResult<Pattern> {
+        let start = self.span().start;
+        let negative = self.eat(&TokenKind::Minus);
+        let kind = match *self.peek() {
+            TokenKind::Int(value) => PatternKind::Int { value, negative },
+            TokenKind::Char(c) if !negative => PatternKind::Char(c),
+            _ => return Err(self.expected("an integer or a character")),
+        };
+        self.bump();
+        Ok(Pattern {
+            kind,
+            span: Span::new(start, self.prev_end()),
+        })
+    }
+
+    /// After `==`: a constant's name, `NAME` or `m.NAME`, as the expression
+    /// reading it.
+    fn constant_path(&mut self) -> PResult<Expr> {
+        let start = self.span().start;
+        let first = self.ident("a constant's name after `==`")?;
+        let name = self.mk(start, ExprKind::Name(first.name));
+        if !self.eat(&TokenKind::Dot) {
+            return Ok(name);
+        }
+        let member = self.ident("a constant's name after `.`")?;
+        Ok(self.mk(start, ExprKind::Field(Box::new(name), member)))
     }
 
     /// A variant pattern's `(p, …)`, if it has one.
@@ -337,6 +374,22 @@ mod tests {
             [("E0212", "Ok")]
         );
         assert_eq!(errors("fun t() { match o { . => 0 } }")[0].0, "E0201");
+    }
+
+    #[test]
+    fn characters_ranges_and_constants_are_patterns() {
+        assert_eq!(
+            expr("match c { 'a' | '\\n' => 1, '0'..='9' => 2, 'a'..'z' => 3, _ => 4 }"),
+            "(match c (=> (| 'a' '\\n') 1) (=> (..= '0' '9') 2) (=> (.. 'a' 'z') 3) (=> _ 4))"
+        );
+        assert_eq!(
+            expr("match n { -9..=-1 => 1, 0..10 => 2, .Some(== LIMIT) => 3, == m.MAX => 4 }"),
+            "(match n (=> (..= -9 -1) 1) (=> (.. 0 10) 2) (=> (.Some (== LIMIT)) 3) (=> (== m.MAX) 4))"
+        );
+        for bad in ["==", "== 1", "1..", "'a'..=x", "-'a'"] {
+            let src = format!("fun t() {{ match s {{ {bad} => 1 }} }}");
+            assert_eq!(errors(&src)[0].0, "E0201", "{bad}");
+        }
     }
 
     #[test]

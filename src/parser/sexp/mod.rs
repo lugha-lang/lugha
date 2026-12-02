@@ -131,7 +131,7 @@ fn bare(expr: &Expr) -> String {
     match &expr.kind {
         ExprKind::Int(value) => value.to_string(),
         ExprKind::Float(value) => format!("{value:?}"),
-        ExprKind::Char(code) => format!("{:?}", char::from_u32(*code).unwrap_or('\u{FFFD}')),
+        ExprKind::Char(code) => char_text(*code),
         ExprKind::Str(value) => format!("{value:?}"),
         ExprKind::Interp(parts) => {
             let shown: Vec<String> = parts
@@ -284,6 +284,11 @@ fn select_arm(arm: &SelectArm) -> String {
     }
 }
 
+/// A character as its literal: `'a'`, `'\n'`.
+fn char_text(c: u32) -> String {
+    format!("{:?}", char::from_u32(c).unwrap_or('\u{FFFD}'))
+}
+
 fn pattern(pattern: &Pattern) -> String {
     match &pattern.kind {
         PatternKind::Wildcard => "_".into(),
@@ -307,6 +312,15 @@ fn pattern(pattern: &Pattern) -> String {
             format!("(| {})", parts.join(" "))
         }
         PatternKind::Mut(inner) => format!("(mut {})", self::pattern(inner)),
+        PatternKind::Char(c) => char_text(*c),
+        PatternKind::Range { lo, hi, inclusive } => {
+            let op = if *inclusive { "..=" } else { ".." };
+            format!("({op} {} {})", self::pattern(lo), self::pattern(hi))
+        }
+        PatternKind::Const(name) => match &name.kind {
+            ExprKind::Field(module, member) => format!("(== {}.{})", expr(module), member.name),
+            _ => format!("(== {})", expr(name)),
+        },
         PatternKind::Tuple(elements) => {
             let shown: Vec<String> = elements.iter().map(self::pattern).collect();
             format!(

@@ -358,6 +358,18 @@ fn a_block_arm_keeps_its_comma_before_a_tuple_or_negative_pattern() {
 }
 
 #[test]
+fn character_range_and_constant_patterns_keep_their_spelling() {
+    check(
+        "fun f(c:char):i64=match c{'\\n'|' '=>0,'0'..='9'=>1,'a' .. 'z'=>2,== TAB=>3,.Some(== m.MAX)=>4,_=>5};",
+        "fun f(c: char): i64 = match c {\n    '\\n' | ' ' => 0,\n    '0'..='9' => 1,\n    'a'..'z' => 2,\n    == TAB => 3,\n    .Some(== m.MAX) => 4,\n    _ => 5,\n};\n",
+    );
+    check(
+        "fun f(n:i64):i64=match n{-9..=-1=>0,0x10..=0xff=>1,_=>2};",
+        "fun f(n: i64): i64 = match n {\n    -9..=-1 => 0,\n    0x10..=0xff => 1,\n    _ => 2,\n};\n",
+    );
+}
+
+#[test]
 fn a_trailing_array_hugs_the_call() {
     check(
         "fun view(m:Model):View<Msg> = column([text(\"Clicked {m.count} times\"), button(\"Add\", Msg.Add), button(\"Reset\", Msg.Reset)]);",

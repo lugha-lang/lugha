@@ -50,4 +50,35 @@ pub enum PatternKind {
     /// `mut name` or `mut name: T`: the binding is the arm's own mutable
     /// copy.
     Mut(Box<Pattern>),
+    /// A character literal, as its scalar value.
+    Char(u32),
+    /// `lo..=hi` (`inclusive`) or `lo..hi`: integers or characters between
+    /// two ends, each an `Int` or `Char` pattern.
+    Range {
+        /// The first value matched.
+        lo: Box<Pattern>,
+        /// The last value matched, or the one after it when not inclusive.
+        hi: Box<Pattern>,
+        /// `..=` rather than `..`.
+        inclusive: bool,
+    },
+    /// `== NAME` or `== m.NAME`: equal to a constant. The expression is the
+    /// name, checked as a read of it.
+    Const(Box<Expr>),
+}
+
+impl Pattern {
+    /// An integer or character literal's value, wide enough for every
+    /// integer type; `None` for any other pattern.
+    pub fn literal_value(&self) -> Option<i128> {
+        match self.kind {
+            PatternKind::Int {
+                value,
+                negative: true,
+            } => Some(-i128::from(value)),
+            PatternKind::Int { value, .. } => Some(i128::from(value)),
+            PatternKind::Char(c) => Some(i128::from(c)),
+            _ => None,
+        }
+    }
 }

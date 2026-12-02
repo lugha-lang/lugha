@@ -71,8 +71,11 @@ found 4
   tried top to bottom, and it must cover every value (E0417 names what is
   missing).
 - **Patterns:**
-  - a literal integer, string or `bool`: `0`, `"yes"`, `true` (a `char`
-    is compared in a guard instead: `c if c == 'a' =>`);
+  - a literal integer, character, string or `bool`: `0`, `'a'`, `"yes"`,
+    `true`;
+  - a range of integers or characters: `'0'..='9'` includes both ends,
+    `0..10` stops before `10`;
+  - a constant, after `==`: `== LIMIT` matches a value equal to it;
   - a name, which binds the value: `n` (`mut n` gives the arm its own copy
     to change);
   - `_`, which matches anything and binds nothing;
@@ -83,7 +86,11 @@ found 4
   - alternatives: `.Rect(_, _) | .Empty`, `"q" | "quit"`.
 - **Structs aren't patterns:** bind the whole value and read its fields,
   with a guard when the arm depends on them.
-- **Ranges aren't patterns:** use a guard, `n if n >= 90 =>`.
+- **Integers, characters and strings always need `_`** (or a binding),
+  even when ranges cover every value.
+- **A constant's name alone is a new binding,** so the compiler refuses it
+  (E0468): write `== LIMIT`. Anything else compared, such as a local, goes
+  in a guard: `c if c == stop =>`.
 - **Guards:** `pattern if condition =>` fits only when the condition holds.
   A guarded arm doesn't count towards covering its pattern.
 - **Every variant in a pattern takes the dot**, `.Some(x)` and `.None`
@@ -109,9 +116,12 @@ fun command(word: string): string = match word {
     _ => "unknown",
 };
 
+const NEWLINE: char = '\n';
+
 fun kind(c: char): string = match c {
-    c if c >= 'a' && c <= 'z' => "letter",
-    c if c >= '0' && c <= '9' => "digit",
+    'a'..='z' | 'A'..='Z' => "letter",
+    '0'..='9' => "digit",
+    == NEWLINE | ' ' => "space",
     _ => "other",
 };
 
@@ -119,14 +129,14 @@ fun main(console: Console) {
     console.println(where_is((0, 5)));
     console.println(where_is((2, 3)));
     console.println("{command("quit")} {command("x")}");
-    console.println("{kind('e')} {kind('7')} {kind('!')}");
+    console.println("{kind('e')} {kind('7')} {kind(' ')} {kind('!')}");
 }
 ```
 ```output
 on the y axis
 at 2,3
 leave unknown
-letter digit other
+letter digit space other
 ```
 
 ## Mistakes
@@ -153,6 +163,21 @@ fun main() {
     let n = match o {
         Some(x) => x,
         .None => 0,
+    };
+}
+```
+
+- **A constant's name without `==`** would bind a new name and match
+  everything, so it is E0468.
+
+```lugha error E0468
+const LIMIT: i64 = 10;
+
+fun main() {
+    let n = 3;
+    let big = match n {
+        LIMIT => true,
+        _ => false,
     };
 }
 ```
