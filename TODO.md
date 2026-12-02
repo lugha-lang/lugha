@@ -10,6 +10,7 @@ BUGS.md holds the bugs understood but not fixed, with the fixes weighed. The one
 
 ## Language and library
 
+- [ ] **Deterministic simulation testing** (parked 2026-12-02): simulated machines, network, disk and clock under one seed, with replay; the research, the plan and the open questions are in `docs/research/simulation-testing/`. Needs a decision first (not in the Draft).
 - [ ] **JSON, later:** per-field options (renaming, skipping, defaults), an `@json` attribute, base64 bytes.
 - [ ] **Boxes and bytes** (v16 §12): editing a box in place (`r.with`); a bounds-checked byte buffer.
 - [ ] **`Proc`:** streaming pipes to a running child and timeouts (found with oyster). Needs the user's security review.
