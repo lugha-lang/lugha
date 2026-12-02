@@ -129,6 +129,47 @@ int main(void) {
 }
 "#;
 
+const CAPABILITIES: &str = r#"
+extern fun save(fs: Fs, folder: string, text: string): bool {
+    match fs.dir(folder) {
+        .Ok(d) => d.write_file("note.txt", text).is_ok(),
+        .Err(_) => false,
+    }
+}
+extern fun minus(a: i64, clock: Clock, b: i64, entropy: Entropy): i64 {
+    let ticking = clock.now_ms() > 0;
+    let random = entropy.bytes(4).len == 4;
+    if ticking && random { a - b } else { -1 }
+}
+"#;
+
+const CAPABILITIES_HOST: &str = r#"#include <stdio.h>
+#include "lib.h"
+
+int main(void) {
+    printf("%d\n", save(".", "hello"));
+    printf("%d\n", save("./missing", "hello"));
+    printf("%lld\n", (long long)minus(50, 8));
+    FILE *f = fopen("note.txt", "r");
+    char line[16] = {0};
+    if (f == NULL || fgets(line, sizeof line, f) == NULL) {
+        return 3;
+    }
+    fclose(f);
+    printf("%s\n", line);
+    return 0;
+}
+"#;
+
+// The host passes only what C has: the runtime makes the capabilities,
+// and the header leaves them out (`-Werror` refuses a call with too few
+// arguments).
+#[cfg(unix)]
+#[test]
+fn the_runtime_gives_an_export_the_capabilities_it_names() {
+    prints(CAPABILITIES, CAPABILITIES_HOST, "1\n0\n42\nhello\n");
+}
+
 // Unix only: the host is built by the system `cc` with POSIX threads and an
 // rpath; Windows' DLLs are called in `a_windows_dll_is_called_as_on_linux`.
 #[cfg(unix)]

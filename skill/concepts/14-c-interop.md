@@ -80,8 +80,9 @@ hello from C
   function C calls, `extern fun add(a: i64, b: i64): i64 = a + b;` (renamed
   with `extern "c_name" fun …`). It takes and gives what an extern does;
   a `string` it returns is C's own copy, freed with `free()`. It runs as a
-  task while C waits, so it may use scopes and channels, but it gets no
-  capabilities. `lughac build --shared lib.la` makes `liblib.so` (and
+  task while C waits, so it may use scopes and channels. It may take
+  capabilities as `main` does (`extern fun save(fs: Fs, path: string)`):
+  the runtime makes them, and C passes only the rest. `lughac build --shared lib.la` makes `liblib.so` (and
   `lib.h`) from a file with such functions and no `main`.
 - **WebAssembly for a host that gives nothing:** `lughac build --shared
   --target=wasm32-unknown-unknown lib.la` makes `lib.wasm`, which imports

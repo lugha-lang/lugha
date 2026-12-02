@@ -13,6 +13,7 @@ use crate::modules::Module;
 pub(super) fn header(stem: &str, modules: &[Module]) -> String {
     let (mut structs, mut handles, mut exports) = (HashMap::new(), HashSet::new(), Vec::new());
     for program in modules.iter().filter_map(|m| m.program.as_ref()) {
+        let shadowed = super::given::shadowing(program);
         for item in &program.items {
             match item {
                 Item::Struct(s) if s.c_layout.is_some() => {
@@ -21,7 +22,7 @@ pub(super) fn header(stem: &str, modules: &[Module]) -> String {
                 Item::ExternType(t) => {
                     handles.insert(t.name.name.clone());
                 }
-                Item::Fun(f) if f.export.is_some() => exports.push(f),
+                Item::Fun(f) if f.export.is_some() => exports.push((f, shadowed.clone())),
                 _ => {}
             }
         }
@@ -31,7 +32,7 @@ pub(super) fn header(stem: &str, modules: &[Module]) -> String {
     let mut named: HashSet<String> = HashSet::new();
     let mut pending: Vec<&Type> = exports
         .iter()
-        .flat_map(|f| f.params.iter().map(|p| &p.ty).chain(f.ret.as_ref()))
+        .flat_map(|(f, _)| f.params.iter().map(|p| &p.ty).chain(f.ret.as_ref()))
         .collect();
     while let Some(ty) = pending.pop() {
         let inner = match &ty.kind {
@@ -74,8 +75,8 @@ pub(super) fn header(stem: &str, modules: &[Module]) -> String {
     for s in in_dependency_order(&used) {
         out.push_str(&c_struct(s, &handles));
     }
-    for f in exports {
-        out.push_str(&prototype(f, &handles));
+    for (f, shadowed) in &exports {
+        out.push_str(&prototype(f, &handles, shadowed));
     }
     out.push_str("\n#ifdef __cplusplus\n}\n#endif\n\n#endif\n");
     out
@@ -122,8 +123,9 @@ fn c_type(ty: &Type, handles: &HashSet<String>, result: bool) -> String {
     }
 }
 
-/// `R name(params);`, a string result noted as the caller's to free.
-fn prototype(f: &FunDecl, handles: &HashSet<String>) -> String {
+/// `R name(params);`, a string result noted as the caller's to free. The
+/// capabilities the runtime gives aren't C's to pass, so aren't listed.
+fn prototype(f: &FunDecl, handles: &HashSet<String>, shadowed: &HashSet<String>) -> String {
     let export = f.export.as_ref().expect("only exports are declared");
     let symbol = export.symbol.as_ref().unwrap_or(&f.name).name.as_str();
     let ret = f
@@ -133,6 +135,7 @@ fn prototype(f: &FunDecl, handles: &HashSet<String>) -> String {
     let params: Vec<String> = f
         .params
         .iter()
+        .filter(|p| !super::given::given(&p.ty, shadowed))
         .map(|p| join(&c_type(&p.ty, handles, false), &p.name.name))
         .collect();
     let params = if params.is_empty() {

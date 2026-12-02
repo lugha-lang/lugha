@@ -13,3 +13,4 @@ extern fun upper(c: char): char = if c == 'a' { 'A' } else { c };
 extern fun same(d: Db): Option<Db> = Some(d);
 extern fun half(x: f64): f64 = x / 2.0;
 extern fun nothing() {}
+extern fun ticking(n: i32, clock: Clock): i32 = if clock.now_ms() > 0 { n } else { 0 };

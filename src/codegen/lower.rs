@@ -438,27 +438,32 @@ impl<'ctx> Lowerer<'ctx> {
                 Type::Interface(key, _) | Type::Struct(key, _) => {
                     let make = crate::check::maker(key, entry)
                         .expect("checked: an entry takes only capabilities it can be given");
-                    let function = self
-                        .monos
-                        .get(make)
-                        .or_else(|| self.methods.get(make))
-                        .unwrap_or_else(|| panic!("checked: `{make}` is listed"))
-                        .signature
-                        .function;
-                    let site = self
-                        .builder
-                        .build_call(function, &[], "capability")
-                        .expect(POSITIONED);
-                    match site.try_as_basic_value() {
-                        ValueKind::Basic(value) => value,
-                        ValueKind::Instruction(_) => unreachable!("it returns the capability"),
-                    }
+                    self.capability(make)
                 }
                 _ => unreachable!("checked: `main` takes only what the runtime supplies"),
             };
             values.push(self.entry_passed(param, value));
         }
         values
+    }
+
+    /// A fresh capability, made by the prelude function `make`.
+    pub(super) fn capability(&mut self, make: &str) -> BasicValueEnum<'ctx> {
+        let function = self
+            .monos
+            .get(make)
+            .or_else(|| self.methods.get(make))
+            .unwrap_or_else(|| panic!("checked: `{make}` is listed"))
+            .signature
+            .function;
+        let site = self
+            .builder
+            .build_call(function, &[], "capability")
+            .expect(POSITIONED);
+        match site.try_as_basic_value() {
+            ValueKind::Basic(value) => value,
+            ValueKind::Instruction(_) => unreachable!("it returns the capability"),
+        }
     }
 }
 

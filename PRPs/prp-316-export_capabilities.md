@@ -1,6 +1,6 @@
 ## FEATURE: Exported functions take capabilities, which the runtime supplies when C calls them, as it does for `main`; a milestone of v18
 
-**Status:** draft, for review. Asked for by the user (2026-12-02), for Rapidkoi for Android: its core needs files, the network, the clock and randomness, and it runs as a library Kotlin calls.
+**Status:** approved and built 2026-12-02 (milestone 300). Built as written, except the root `Scope`, which stays refused: it is `main`'s, and its tasks are waited for when `main` ends, which an export has no end for. Asked for by the user (2026-12-02), for Rapidkoi for Android: its core needs files, the network, the clock and randomness, and it runs as a library Kotlin calls.
 
 ## OBJECTIVE
 An exported function names the capabilities it needs as parameters, as `main` does. C (and Kotlin) don't pass them: the runtime makes them when C calls in. C's signature lists only the other parameters.

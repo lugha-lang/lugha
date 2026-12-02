@@ -9,11 +9,35 @@ use crate::ast::{FunDecl, Param, Program, TypeKind};
 /// What C can pass an exported function, and take back from one.
 const CAN_CROSS: &str = "numbers, `bool`, `char`, `string`, `Option<string>` (a parameter only), handles, `Option` of a handle and extern structs";
 
+/// The prelude function making capability `ty` for an exported function:
+/// those `main` may take, but the root scope, which is `main`'s own.
+pub fn export_capability(ty: &Type) -> Option<&'static str> {
+    match ty {
+        Type::Interface(key, args) if args.is_empty() && key != SCOPE => {
+            super::maker(key, super::Entry::Main)
+        }
+        _ => None,
+    }
+}
+
+/// True for a capability's name, as written, that an exported function
+/// may take.
+pub fn export_capability_named(name: &str) -> bool {
+    let key = format!("$prelude.{name}");
+    export_capability(&Type::Interface(key, Vec::new())).is_some()
+}
+
+/// The root scope's key, which an exported function can't take.
+const SCOPE: &str = "$prelude.Scope";
+
 impl Checker {
     /// The parameters of exported `f` and their types; one C can't pass is
     /// E0485, and typed as an error so nothing else reports it.
+    /// A capability the runtime supplies, as it does `main`'s, is accepted
+    /// once each.
     pub(super) fn export_params(&mut self, f: &FunDecl) -> (Vec<Param>, Vec<Type>) {
         let mut types = Vec::with_capacity(f.params.len());
+        let mut makers: Vec<&'static str> = Vec::new();
         for p in &f.params {
             let span = crate::span::Span::new(p.name.span.start, p.ty.span.end);
             let refused = match &p.ty.kind {
@@ -30,11 +54,16 @@ impl Checker {
                 continue;
             }
             let ty = self.resolve(&p.ty);
-            if !self.crosses_from_c(&ty) {
-                self.refuse_export(&ty, p.ty.span);
+            match export_capability(&ty) {
+                Some(make) if makers.contains(&make) => self.refuse_export(&ty, p.ty.span),
+                Some(make) => makers.push(make),
+                None if !self.crosses_from_c(&ty) => self.refuse_export(&ty, p.ty.span),
+                None => {}
             }
             types.push(ty);
         }
+        let owner = self.key(&f.name.name);
+        self.use_makers(&owner, &makers, f.name.span);
         (f.params.clone(), types)
     }
 
@@ -71,7 +100,7 @@ impl Checker {
         }
         let capability = matches!(ty, Type::Interface(key, _) if super::impls::is_capability(key));
         let help = if capability {
-            "an exported function gets no capabilities: C has none to give"
+            "an exported function may take `Console`, `Fs`, `Clock`, `Env`, `Proc`, `Entropy` and `Net`, each once, which the runtime gives it when C calls; open a `Dir` from `Fs`"
         } else {
             CAN_CROSS
         };
@@ -154,15 +183,28 @@ mod tests {
     }
 
     #[test]
-    fn a_capability_is_e0485_with_its_own_help() {
-        let found =
-            crate::check::test_util::diagnostics("extern fun f(net: Net): i64 = 0;\nfun main() {}");
-        let d = found.iter().find(|d| d.code == "E0485").expect("E0485");
-        assert!(
-            d.help
-                .as_deref()
-                .is_some_and(|h| h.contains("no capabilities"))
+    fn an_export_takes_the_capabilities_main_may() {
+        ok("extern fun f(fs: Fs, clock: Clock, n: i64): i64 = n;\nfun main() {}");
+        ok("extern fun f(c: Console, e: Env, p: Proc, r: Entropy, net: Net) {}\nfun main() {}");
+        // From Lugha, every argument is passed, capabilities too.
+        ok(
+            "extern fun f(clock: Clock, n: i64): i64 = n;\nfun main(clock: Clock) { debug(f(clock, 1)); }",
         );
+    }
+
+    #[test]
+    fn a_capability_main_cant_take_or_one_taken_twice_is_e0485() {
+        for (src, at) in [
+            ("extern fun f(d: Dir) {}", "Dir"),
+            ("extern fun f(s: Scope<Error>) {}", "Scope<Error>"),
+            ("extern fun f(fs: Fs, again: Fs) {}", "Fs"),
+        ] {
+            assert_eq!(
+                errors(&format!("{src}\nfun main() {{}}")),
+                [("E0485", at)],
+                "{src}"
+            );
+        }
     }
 
     #[test]

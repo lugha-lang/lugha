@@ -2419,6 +2419,14 @@ Printing sites and `==` reach a type's own plain `show`/`eq` too (`show_instance
 
 **Not now:** Android older than 10; ARMv6 (`armeabi`); running it in CI.
 
+### 236. Capabilities for exported functions — milestone 300 (PRP-316)
+
+**Decision:** the user's choice (2026-12-02): an exported function names the capabilities it needs as its own parameters, as `main` does, and the runtime makes them, fresh, when C calls; C's prototype and the Kotlin or Java method leave them out. The signature is the grant: no context type bundles them, and there is no grant in `lugha.toml` (decision 230's sketch, `[library] allow`, is dropped), since a program's `main` is granted by its signature alone. The same seven as `main` (`Console`, `Fs`, `Clock`, `Env`, `Proc`, `Entropy`, `Net`); not `Dir`, the root `Scope` (`main`'s own, whose tasks it waits for) or the arguments. A WebAssembly export taking one is E0515.
+
+**Why:** Rapidkoi's core runs inside an Android app as a library Kotlin calls, and needs files, the network, the clock and randomness. Grouping capabilities under a context hides what a function can reach; one parameter each keeps the signature honest.
+
+**Not now:** narrower capabilities from the host (one folder, one host name); lockdown in a host (the process is the host's); arrays or bytes across an export.
+
 ## OPEN — Requires human input before implementation
 
 None.

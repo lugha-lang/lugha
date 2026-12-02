@@ -146,6 +146,20 @@ impl Checker {
             }
             seen.push(p);
         }
+        let makers: Vec<&str> = params
+            .iter()
+            .filter_map(|p| match p {
+                Type::Interface(key, _) | Type::Struct(key, _) => maker(key, entry),
+                _ => None,
+            })
+            .collect();
+        self.use_makers(owner, &makers, span);
+        true
+    }
+
+    /// Records that `owner` calls each prelude function in `makers`, so
+    /// the capabilities it is given are built with the program.
+    pub(super) fn use_makers(&mut self, owner: &str, makers: &[&str], span: Span) {
         // Only the span matters to a use: where the capability is asked for.
         let anchor = Expr {
             id: ExprId(0),
@@ -154,15 +168,10 @@ impl Checker {
             type_args: None,
         };
         let saved = std::mem::replace(&mut self.owner, owner.to_string());
-        for p in params {
-            if let Type::Interface(key, _) | Type::Struct(key, _) = p
-                && let Some(make) = maker(key, entry)
-            {
-                self.used(&anchor, make, &[]);
-            }
+        for make in makers {
+            self.used(&anchor, make, &[]);
         }
         self.owner = saved;
-        true
     }
 
     /// True while checking the prelude or std, which may call the ambient

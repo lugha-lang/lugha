@@ -131,7 +131,7 @@ fn kotlin_calls_the_library_through_the_object_lughac_writes() {
         lines[11],
         "refused: a string holding a NUL character can't reach Lugha"
     );
-    assert_eq!(lines[12..], ["2", "four threads answered"], "{out}");
+    assert_eq!(lines[12..], ["2", "four threads answered", "7"], "{out}");
 }
 
 #[test]

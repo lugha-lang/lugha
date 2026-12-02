@@ -270,25 +270,31 @@ pub(super) fn door(
 ) -> Result<Door, Vec<Diagnostic>> {
     let (mut handles, mut exports) = (HashSet::new(), Vec::new());
     for program in modules.iter().filter_map(|m| m.program.as_ref()) {
+        let shadowed = super::given::shadowing(program);
         for item in &program.items {
             match item {
                 Item::ExternType(t) => {
                     handles.insert(t.name.name.clone());
                 }
-                Item::Fun(f) if f.export.is_some() => exports.push(f),
+                Item::Fun(f) if f.export.is_some() => exports.push((f, shadowed.clone())),
                 _ => {}
             }
         }
     }
     let (mut methods, mut errors) = (Vec::new(), Vec::new());
     let mut seen: HashMap<String, Span> = HashMap::new();
-    for f in exports {
+    for (f, shadowed) in exports {
         let refuse = |what: String, span: Span| {
             Diagnostic::error("E0487", format!("Java can't call this: {what}"), span)
                 .with_help(JAVA_TAKES)
         };
         let mut params = Vec::new();
-        for p in &f.params {
+        // The capabilities the runtime gives aren't Java's to pass.
+        for p in f
+            .params
+            .iter()
+            .filter(|p| !super::given::given(&p.ty, &shadowed))
+        {
             match kind(&p.ty, &handles) {
                 Some(k) => params.push((camel(&p.name.name), k)),
                 None => errors.push(refuse(format!("`{}`", p.ty.written()), p.ty.span)),

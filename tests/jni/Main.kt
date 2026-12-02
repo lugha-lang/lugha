@@ -35,4 +35,5 @@ fun main() {
     }
     threads.forEach { it.join() }
     println("four threads answered")
+    println(Words.ticking(7))
 }

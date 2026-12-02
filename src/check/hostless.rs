@@ -21,11 +21,26 @@ use crate::span::Span;
 pub(super) fn check(units: &[Unit], checker: &Checker) -> Vec<Diagnostic> {
     let mut exports = Vec::new();
     let mut blocking = HashSet::new();
+    let mut found = Vec::new();
     for unit in units {
         for item in &unit.program.items {
             match item {
                 Item::Fun(f) if f.export.is_some() => {
-                    exports.push(qualify(unit.path, &f.name.name));
+                    let key = qualify(unit.path, &f.name.name);
+                    // No host gives it the capabilities it takes; what it
+                    // then reaches through them would only say so again.
+                    let types = checker.functions.get(&key).map(|s| &s.params);
+                    let before = found.len();
+                    for (p, ty) in f.params.iter().zip(types.into_iter().flatten()) {
+                        if super::export_capability(ty).is_some() {
+                            let reason = format!("takes `{}`, a capability", p.ty.written());
+                            let path = path_text(std::slice::from_ref(&f.name.name), &reason);
+                            found.push(super::errors::hostless(&path, p.ty.span));
+                        }
+                    }
+                    if found.len() == before {
+                        exports.push(key);
+                    }
                 }
                 Item::Extern(e) if e.blocking.is_some() => {
                     blocking.insert(qualify(unit.path, &e.name.name));
@@ -35,10 +50,12 @@ pub(super) fn check(units: &[Unit], checker: &Checker) -> Vec<Diagnostic> {
         }
     }
     let index = checker.calls_by_owner();
-    exports
-        .iter()
-        .filter_map(|key| checker.reach_host(key, &index, &blocking))
-        .collect()
+    found.extend(
+        exports
+            .iter()
+            .filter_map(|key| checker.reach_host(key, &index, &blocking)),
+    );
+    found
 }
 
 impl Checker {

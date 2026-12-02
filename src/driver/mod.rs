@@ -12,6 +12,7 @@ mod cli;
 mod emulate;
 mod explain;
 mod fmt;
+mod given;
 mod guard;
 mod init;
 mod jni;

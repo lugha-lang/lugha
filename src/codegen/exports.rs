@@ -17,7 +17,7 @@ use super::externs::converts_from_c;
 use super::lower::{Lowerer, POSITIONED};
 use super::value::{Value, is_aggregate};
 use crate::ast::Item;
-use crate::check::{Type, Unit, qualify};
+use crate::check::{Type, Unit, export_capability, qualify};
 
 impl<'ctx> Lowerer<'ctx> {
     /// A C entry for every exported function in `units`.
@@ -48,7 +48,8 @@ impl<'ctx> Lowerer<'ctx> {
         Ok(())
     }
 
-    /// The C function `symbol`, calling Lugha's `target`.
+    /// The C function `symbol`, calling Lugha's `target`. C passes the
+    /// parameters that aren't capabilities; the body makes those.
     fn export_entry(
         &mut self,
         symbol: &str,
@@ -56,14 +57,19 @@ impl<'ctx> Lowerer<'ctx> {
         params: &[Type],
         ret: &Type,
     ) {
-        let fn_type = self.c_function_type(params, ret, None);
+        let c_params: Vec<Type> = params
+            .iter()
+            .filter(|ty| export_capability(ty).is_none())
+            .cloned()
+            .collect();
+        let fn_type = self.c_function_type(&c_params, ret, None);
         let entry = self
             .module
             .add_function(symbol, fn_type, Some(Linkage::External));
-        let sig = self.entry_sig(params, ret, None);
+        let sig = self.entry_sig(&c_params, ret, None);
         match &sig {
             Some(sig) => self.c_sig_attributes(sig, |at, a| entry.add_attribute(at, a)),
-            None => self.c_abi_entry(entry, params, ret, None),
+            None => self.c_abi_entry(entry, &c_params, ret, None),
         }
         let (saved_block, saved_function) = (self.builder.get_insert_block(), self.function);
         // The entry hands its arguments to the body through the runtime's
@@ -109,7 +115,17 @@ impl<'ctx> Lowerer<'ctx> {
         };
         let mut values: Vec<BasicMetadataValueEnum> = Vec::with_capacity(params.len());
         let mut copied = Vec::new();
-        for (ty, value) in params.iter().zip(incoming) {
+        let mut incoming = incoming.into_iter();
+        for ty in params {
+            if let Some(make) = export_capability(ty) {
+                // Made fresh for this call, and let go of after it, as
+                // what was copied from C is.
+                let value = self.capability(make);
+                copied.push((value, ty.clone()));
+                values.push(self.entry_passed(ty, value));
+                continue;
+            }
+            let value = incoming.next().expect("one C argument per C parameter");
             let value = if let Type::CInt(_) = ty {
                 self.c_int_in(value, ty)
             } else if converts_from_c(ty) {
