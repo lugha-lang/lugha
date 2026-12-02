@@ -1,4 +1,6 @@
-// A pinned handle never reaches another task.
+// A pinned handle never reaches another task. An actor may keep one only
+// when its constructor makes it, in the actor's own task, which then stays
+// on its thread; a literal spawned would carry it across.
 extern type Ctx pinned;
 extern fun ctx_new(): Ctx;
 
@@ -6,10 +8,13 @@ fun use(c: Ctx) {}
 
 actor Keeper {
     c: Ctx,
+    fun new(): Self = Self { c: ctx_new() };
 }
 
-fun main() {
+fun main(root: Scope) {
     let c = ctx_new();
+    let kept = root.spawn(Keeper.new());
+    let carried = root.spawn(Keeper { c: c });
     let (tx, rx) = Chan<Ctx>.new(1);
     let r = scope s {
         s.spawn(use(c));
