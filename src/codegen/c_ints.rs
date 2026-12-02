@@ -13,7 +13,8 @@ use super::targets::Target;
 use crate::check::{CInt, CParam, CParams, Structs, Type};
 use crate::span::Span;
 
-/// `ty` with every C integer's width settled for `target`.
+/// `ty` with every C integer's width settled for `target`: as itself, a
+/// view's element, or inside a function type taking or giving a view.
 fn settled(ty: &Type, target: Target) -> Type {
     match ty {
         Type::CInt(c) => Type::CInt(CInt {
@@ -23,8 +24,18 @@ fn settled(ty: &Type, target: Target) -> Type {
                 u8::try_from(target.pointer_bytes()).expect("4 or 8"),
             )),
         }),
+        Type::View(mutable, element) => Type::View(*mutable, Box::new(settled(element, target))),
+        Type::Fun(params, ret) => Type::Fun(
+            params.iter().map(|p| settled(p, target)).collect(),
+            Box::new(settled(ret, target)),
+        ),
         other => other.clone(),
     }
+}
+
+/// The expressions' types, a view's C integer elements settled for `target`.
+pub(super) fn settled_types(types: &[Type], target: Target) -> Vec<Type> {
+    types.iter().map(|t| settled(t, target)).collect()
 }
 
 /// The written types' table, its C integers settled for `target`.

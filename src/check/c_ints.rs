@@ -6,6 +6,7 @@
 //! types' table (`Checked::annotations`) and extern structs' fields.
 
 use super::{Checker, Type, errors};
+use crate::ast::TypeKind;
 use crate::span::Span;
 
 /// Which of C's integer types.
@@ -107,6 +108,15 @@ impl CIntKind {
     }
 }
 
+/// What Lugha code sees of a view's element `ty`: a C integer type as
+/// `i64` or `u64`, anything else as itself.
+pub(super) fn seen(ty: &Type) -> Type {
+    match ty {
+        Type::CInt(c) => c.kind.lugha(),
+        other => other.clone(),
+    }
+}
+
 impl Checker {
     /// The C integer type `name` names here: one of the six, unless a module
     /// declares a type of that name.
@@ -126,6 +136,19 @@ impl Checker {
         };
         self.annotations.insert(span, recorded);
         kind.lugha()
+    }
+
+    /// The element of a written `View<…>` or `MutView<…>`: C's integer type
+    /// as itself, so the view has C's width, recorded at `span`; `None` for
+    /// any other written type.
+    pub(super) fn c_int_element(&mut self, ty: &crate::ast::Type) -> Option<Type> {
+        let TypeKind::Named(name) = &ty.kind else {
+            return None;
+        };
+        let kind = self.c_int_named(name)?;
+        let element = Type::CInt(CInt { kind, bytes: 0 });
+        self.annotations.insert(ty.span, element.clone());
+        Some(element)
     }
 
     /// C's own integer type written at `span`, as recorded there; `None`
@@ -238,6 +261,25 @@ mod tests {
                 errors(src)
             );
         }
+    }
+
+    #[test]
+    fn a_view_holds_them_and_lugha_reads_i64_and_u64() {
+        ok("fun main() {\n\
+            let n: i64 = CPtr.null.view(0, fun(v: View<c_size>): i64 = v[0]);\n\
+            let all: u64[] = CPtr.null.view(0, fun(v: View<c_uintptr>): u64[] = v.to_array());\n\
+            let total: i64 = CPtr.null.view(0, fun(v: View<c_long>): i64 { let mut t = 0; for x of v { t = t + x; } t });\n\
+            }");
+        ok(
+            "fun bump(v: MutView<c_ulong>) { v[0] = v[0] + 1; v.copy_from([1, 2]); }\nfun main() {}",
+        );
+        ok("extern fun each(cb: direct fun(View<c_size>)): i32;\nfun main() {}");
+        let checked = ok("fun first(v: View<c_ssize>): i64 = v[0];\nfun main() {}");
+        let kept = checked
+            .annotations
+            .values()
+            .any(|t| matches!(t, Type::View(false, e) if matches!(**e, Type::CInt(_))));
+        assert!(kept, "the view keeps C's type, for its width");
     }
 
     #[test]

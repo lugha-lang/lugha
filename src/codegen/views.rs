@@ -94,14 +94,18 @@ impl<'ctx> Lowerer<'ctx> {
         value: &Expr,
     ) -> Result<(), CodegenError> {
         let (address, element) = self.view_element(base, open, index)?;
+        // A C integer is worked on as the `i64` or `u64` Lugha sees.
+        let seen = super::c_ints::lugha_view(&element);
         let new = match op.1 {
-            None => self.get(value, &element)?,
+            None => self.get(value, &seen)?,
             Some(bin) => {
                 let current = self.load_element(address, &element);
-                let rhs = self.get(value, &element)?;
-                self.arithmetic(bin, element.clone(), current, rhs, at)
+                let rhs = self.get(value, &seen)?;
+                self.arithmetic(bin, seen.clone(), current, rhs, at)
             }
         };
+        // One C's width can't hold panics, as an argument would.
+        let new = self.c_int_out(new, &element, value.span);
         self.store_element(address, &element, new);
         Ok(())
     }
@@ -145,6 +149,19 @@ impl<'ctx> Lowerer<'ctx> {
                     .expect(POSITIONED);
                 self.view_value(start, len)
             }
+            // C's integers change width on the way: one at a time.
+            "to_array" if matches!(**element, Type::CInt(_)) => {
+                let seen = super::c_ints::lugha_view(element);
+                let array = self.new_array(count, &seen);
+                let size = self.element_size(&seen);
+                self.view_each(count, |this, i| {
+                    let from = this.view_address(pointer, i, element);
+                    let value = this.load_element(from, element);
+                    let to = this.element_address(array, i, size);
+                    this.store_element(to, &seen, value);
+                });
+                array.into()
+            }
             "to_array" => {
                 let array = self.new_array(count, element);
                 let first = self.element_address(array, i64_type.const_zero(), 0);
@@ -153,6 +170,27 @@ impl<'ctx> Lowerer<'ctx> {
                     .build_memcpy(first, 1, pointer, 1, bytes)
                     .expect(POSITIONED);
                 array.into()
+            }
+            "copy_from" if matches!(**element, Type::CInt(_)) => {
+                let seen = super::c_ints::lugha_view(element);
+                let array = self.get(&args[0], &Type::Array(Box::new(seen.clone())))?;
+                let array = array.into_pointer_value();
+                let len = self.length(array);
+                let differ = self
+                    .builder
+                    .build_int_compare(IntPredicate::NE, len, count, "differ")
+                    .expect(POSITIONED);
+                self.panic_if(differ, "copy_from: the array's length isn't the view's", at);
+                let size = self.element_size(&seen);
+                let span = args[0].span;
+                self.view_each(count, |this, i| {
+                    let from = this.element_address(array, i, size);
+                    let value = this.load_element(from, &seen);
+                    let value = this.c_int_out(value, element, span);
+                    let to = this.view_address(pointer, i, element);
+                    this.store_element(to, element, value);
+                });
+                return Ok(Value::Void);
             }
             "copy_from" => {
                 let array_type = Type::Array(element.clone());
@@ -228,6 +266,51 @@ impl<'ctx> Lowerer<'ctx> {
         self.panic_if(misaligned, "a CPtr not aligned for the view's elements", at);
         let view = self.view_value(pointer, count);
         Ok(self.call_pair(f.into_struct_value(), (params, ret), vec![view.into()]))
+    }
+
+    /// Runs `body` with each index from 0 below `count`.
+    fn view_each(
+        &mut self,
+        count: IntValue<'ctx>,
+        mut body: impl FnMut(&mut Self, IntValue<'ctx>),
+    ) {
+        let i64_type = self.context.i64_type();
+        let counter = self.entry_alloca(&Type::I64, "each.i");
+        self.builder
+            .build_store(counter, i64_type.const_zero())
+            .expect(POSITIONED);
+        let (cond, step, exit) = (
+            self.append("each.cond"),
+            self.append("each.body"),
+            self.append("each.end"),
+        );
+        self.builder
+            .build_unconditional_branch(cond)
+            .expect(POSITIONED);
+        self.builder.position_at_end(cond);
+        let i = self
+            .builder
+            .build_load(i64_type, counter, "i")
+            .expect(POSITIONED)
+            .into_int_value();
+        let more = self
+            .builder
+            .build_int_compare(IntPredicate::ULT, i, count, "more")
+            .expect(POSITIONED);
+        self.builder
+            .build_conditional_branch(more, step, exit)
+            .expect(POSITIONED);
+        self.builder.position_at_end(step);
+        body(self, i);
+        let next = self
+            .builder
+            .build_int_add(i, i64_type.const_int(1, false), "next")
+            .expect(POSITIONED);
+        self.builder.build_store(counter, next).expect(POSITIONED);
+        self.builder
+            .build_unconditional_branch(cond)
+            .expect(POSITIONED);
+        self.builder.position_at_end(exit);
     }
 
     /// `count` elements of `element`, in bytes.

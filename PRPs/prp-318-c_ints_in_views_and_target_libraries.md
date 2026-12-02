@@ -1,6 +1,6 @@
 ## FEATURE: Bindings that work on 32-bit Android: views of C's integer types (`View<c_size>`), and a folder of C libraries for each target (`LUGHA_LIBS_<TARGET>`); a milestone of v18
 
-**Status:** draft, for review. Asked for by the user (2026-12-02), after Rapidkoi ran lugha-wasmtime on a 32-bit Android phone and hit both.
+**Status:** approved 2026-12-02. Asked for by the user (2026-12-02), after Rapidkoi ran lugha-wasmtime on a 32-bit Android phone and hit both.
 
 ## OBJECTIVE
 **1. A view holds C's own integer types.** Reading a `size_t` C keeps in memory, at C's width on each target:
@@ -37,6 +37,9 @@ Today that's E0331 ("unable to find library -lwasmtime"): the NDK's linker searc
 - `v.len` and slicing count elements, as for any view.
 - Anywhere else, these types stay E0488; its page lists views.
 
+**A callback's view count at C's width** (added 2026-12-02, approved: found while building)
+- A callback's `View`/`MutView`/array parameter is C's `(T *, size_t)`; the count was declared `u64`, so on a 32-bit target the callback read its length (and every parameter after it) from the wrong registers. It is C's `size_t` on the target, widened to the `i64` Lugha counts in.
+
 **A folder of C libraries for a target**
 - When building for a target other than the machine lughac runs on, `LUGHA_LIBS_<TARGET>` (the triple in capitals, `-` as `_`, as `LUGHA_OPENSSL_<TARGET>`) names folders, separated by `:`, searched for every `[link] libs` library: each becomes a `-L` after the manifests' `paths`.
 - Each must be an absolute path to a folder: otherwise E0340, naming the variable and the path, before anything is built.
@@ -64,6 +67,7 @@ Today that's E0331 ("unable to find library -lwasmtime"): the NDK's linker searc
 ## TESTS
 - [ ] `src/check/c_ints.rs`: `View<c_size>`, `MutView<c_ulong>` in a closure and a callback check; `c_size[]` and a local `c_size` stay E0488.
 - [ ] `tests/c_memory.rs`: a C buffer of `size_t`, `long` and `uintptr_t` read through views gives the numbers; a `MutView<c_long>` written from Lugha reaches C; on 32-bit ARM (`tests/c_sized.rs`'s cross runs, under qemu) the same program reads 4-byte elements; writing a value too big for a 32-bit `long` panics there.
+- [x] `tests/c_sized.rs`: a callback taking `View<u32>` and a `u32` after it gets both whole, here and on 32-bit ARM.
 - [ ] `src/link/target_libs.rs`: the variable's name per triple; folders split; a relative path, a missing folder and an empty part are E0340.
 - [ ] `tests/android.rs`: a library with `[link] libs = ["x"]` and `LUGHA_LIBS_AARCH64_LINUX_ANDROID` naming a folder with a `libx.so` built by the NDK links; without the variable it's E0331.
 

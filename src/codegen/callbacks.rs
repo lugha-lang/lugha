@@ -192,7 +192,7 @@ impl<'ctx> Lowerer<'ctx> {
         data: Option<usize>,
     ) -> FunctionType<'ctx> {
         // Counted arrays are two C parameters.
-        let (params, data) = &super::c_arrays::c_params(params, data);
+        let (params, data) = &super::c_arrays::c_params(params, data, self.c_size_bytes());
         let (params, data) = (params.as_slice(), *data);
         if let Some(sig) = self.entry_sig(params, ret, data) {
             return sig.fn_type;
@@ -289,7 +289,7 @@ impl<'ctx> Lowerer<'ctx> {
         pair: impl FnOnce(&mut Self, Option<PointerValue<'ctx>>) -> StructValue<'ctx>,
     ) {
         // Counted arrays are two C parameters each.
-        let (c_params, c_data) = super::c_arrays::c_params(params, data);
+        let (c_params, c_data) = super::c_arrays::c_params(params, data, self.c_size_bytes());
         // Structs by value arrive as C passes them.
         let sig = self.entry_sig(&c_params, ret, c_data);
         match &sig {

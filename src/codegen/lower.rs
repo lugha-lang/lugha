@@ -212,7 +212,7 @@ pub(super) fn lower<'ctx>(
         context,
         module: context.create_module("lugha"),
         builder: context.create_builder(),
-        types: checked.types.clone(),
+        types: super::c_ints::settled_types(&checked.types, target),
         structs: super::c_ints::settled_structs(&checked.structs, target),
         enums: checked.enums.clone(),
         moves: checked.moves.clone(),
@@ -402,6 +402,11 @@ impl Lowerer<'_> {
 }
 
 impl<'ctx> Lowerer<'ctx> {
+    /// C's `size_t` on the target, in bytes: 4 or 8.
+    pub(super) fn c_size_bytes(&self) -> u8 {
+        u8::try_from(self.target.pointer_bytes()).expect("4 or 8")
+    }
+
     /// The integer as wide as a pointer on the target: C's `uintptr_t` and
     /// `size_t`, `i32` on a 32-bit target, else `i64`.
     pub(super) fn usize_type(&self) -> inkwell::types::IntType<'ctx> {

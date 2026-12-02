@@ -240,8 +240,10 @@ impl<'ctx> Lowerer<'ctx> {
             } else {
                 self.element_address(array, i, self.element_size(&element))
             };
+            // A view's C integer is loaded widened, as the `i64` or `u64`
+            // the variable is.
             let item = self.load_element(address, &element);
-            let slot = self.entry_alloca(&element, &var.name);
+            let slot = self.entry_alloca(&super::c_ints::lugha_view(&element), &var.name);
             self.builder.build_store(slot, item).expect(POSITIONED);
             slot
         };
@@ -250,7 +252,7 @@ impl<'ctx> Lowerer<'ctx> {
             &var.name,
             Local {
                 ptr: slot,
-                ty: element,
+                ty: super::c_ints::lugha_view(&element),
                 borrowed: true,
             },
         );

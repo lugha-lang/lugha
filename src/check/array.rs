@@ -149,7 +149,8 @@ impl Checker {
     /// the array the loop holds (only `for … of mut` guards its array).
     pub(super) fn for_of(&mut self, var: &Ident, iter: &Expr, body: &Block) {
         let element = match self.value(iter, None) {
-            Type::Array(element) | Type::View(_, element) => *element,
+            Type::Array(element) => *element,
+            Type::View(_, element) => super::c_ints::seen(&element),
             Type::String => Type::U8,
             Type::Error | Type::Never => Type::Error,
             // Anything with `next`: the loop works on a copy.

@@ -275,3 +275,91 @@ fn the_header_names_c_s_own_types() {
         "{header}"
     );
 }
+
+const VIEWS_C: &str = r#"#include <stddef.h>
+#include <stdint.h>
+static size_t sizes[3] = { 7, 8, 9 };
+static long longs[2] = { -5, 6 };
+static uintptr_t pointers[1] = { 42 };
+size_t *sizes_at(void) { return sizes; }
+long *longs_at(void) { return longs; }
+uintptr_t *pointers_at(void) { return pointers; }
+long longs_sum(void) { return longs[0] + longs[1]; }
+long through(long (*cb)(const size_t *, size_t)) {
+    size_t xs[2] = { 3, 4 };
+    return cb(xs, 2);
+}
+long after(long (*cb)(const uint32_t *, size_t, uint32_t)) {
+    uint32_t xs[3] = { 1, 2, 3 };
+    return cb(xs, 3, 100);
+}
+"#;
+
+const VIEWS: &str = "extern fun sizes_at(): CPtr;
+extern fun longs_at(): CPtr;
+extern fun pointers_at(): CPtr;
+extern fun longs_sum(): c_long;
+extern fun through(cb: direct fun(View<c_size>): c_long): c_long;
+extern fun after(cb: direct fun(View<u32>, u32): c_long): c_long;
+
+fun main(console: Console) {
+    console.println(sizes_at().view(3, fun(v: View<c_size>): i64 = v[0] + v[1] + v[2]));
+    console.println(sizes_at().view(3, fun(v: View<c_size>): i64[] = v.to_array()).debug());
+    longs_at().view(2, fun(v: MutView<c_long>) { v[0] = v[0] * 10; v[1] += 1; });
+    console.println(longs_sum());
+    longs_at().view(2, fun(v: MutView<c_long>) { v.copy_from([1, 2]); });
+    console.println(longs_sum());
+    console.println(pointers_at().view(1, fun(v: View<c_uintptr>): u64 = v[0]));
+    console.println(through(fun(v: View<c_size>): i64 { let mut t = 0; for x of v { t += x; } t }));
+    console.println(after(fun(v: View<u32>, k: u32): i64 = (v[0] + v[1] + v[2]) as i64 + v.len * (k as i64)));
+    longs_at().view(2, fun(v: MutView<c_long>) { v[0] = 3_000_000_000; });
+    console.println(longs_sum());
+}
+";
+
+/// What the views program prints before its last write, on every target:
+/// `after`'s line checks a view's count (C's `size_t`) and the parameter
+/// after it arrive whole.
+const VIEWS_EXPECTED: &str = "24\n[7, 8, 9]\n-43\n3\n42\n7\n306\n";
+
+fn views_package() -> Temp {
+    let t = Temp::new();
+    t.write(
+        "lugha.toml",
+        "[package]\nname = \"views\"\n\n[link]\nc = [\"views.c\"]\n",
+    );
+    t.write("views.c", VIEWS_C);
+    t.write("main.la", VIEWS);
+    t
+}
+
+#[test]
+fn a_view_of_c_s_integers_has_their_width_here() {
+    let t = views_package();
+    let out = lughac(&t.0, &["run", "main.la"]);
+    if cfg!(windows) {
+        return;
+    }
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stdout), format!("{VIEWS_EXPECTED}3000000002\n"));
+}
+
+#[test]
+fn a_view_of_c_s_integers_has_their_width_on_32_bit_arm() {
+    if !cross::ready("c_sized views on 32-bit ARM", &["zig", "qemu-arm"]) {
+        return;
+    }
+    let t = views_package();
+    build(&t, "armv7-unknown-linux-musleabihf", "arm");
+    let out = Command::new("qemu-arm")
+        .arg(t.0.join("arm"))
+        .output()
+        .expect("qemu-arm runs");
+    assert_eq!(out.status.code(), Some(101), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stdout), VIEWS_EXPECTED);
+    assert!(
+        text(&out.stderr).contains("doesn't fit C's long (32 bits)"),
+        "{}",
+        text(&out.stderr)
+    );
+}

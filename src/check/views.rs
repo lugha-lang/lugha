@@ -57,7 +57,11 @@ impl Checker {
             self.report(errors::type_args(name, 1, args.len(), span));
             return Some(Type::Error);
         };
-        let element = self.resolve(arg);
+        // C's integer types are C's memory's own: the view has their width.
+        let element = match self.c_int_element(arg) {
+            Some(c) => return Some(Type::View(name == "MutView", Box::new(c))),
+            None => self.resolve(arg),
+        };
         let c_struct = matches!(&element, Type::Struct(k, _) if self.c_structs.contains(k));
         if !(element.is_numeric() || c_struct || element == Type::Error) {
             self.report(errors::view_element(&element, arg.span));

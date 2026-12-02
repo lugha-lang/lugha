@@ -69,7 +69,9 @@ impl Checker {
         match ty {
             Type::Error | Type::Never => Type::Error,
             Type::String => Type::U8,
-            Type::Array(element) | Type::View(_, element) => *element,
+            Type::Array(element) => *element,
+            // A C integer element reads as Lugha's `i64` or `u64`.
+            Type::View(_, element) => super::c_ints::seen(&element),
             ty => {
                 self.report(errors::not_indexable(ty, base.span));
                 Type::Error

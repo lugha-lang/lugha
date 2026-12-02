@@ -7,7 +7,7 @@
 use inkwell::values::BasicValueEnum;
 
 use super::lower::{Lowerer, POSITIONED};
-use crate::check::Type;
+use crate::check::{CInt, CIntKind, Type};
 
 /// True if callback parameter `ty` is C's pointer and count.
 pub(super) fn counted(ty: &Type) -> bool {
@@ -15,8 +15,13 @@ pub(super) fn counted(ty: &Type) -> bool {
 }
 
 /// C's parameters for a callback taking `params` with `data` inserted
-/// before parameter `data`: each counted parameter is a pointer and a count.
-pub(super) fn c_params(params: &[Type], data: Option<usize>) -> (Vec<Type>, Option<usize>) {
+/// before parameter `data`: each counted parameter is a pointer and a count,
+/// C's `size_t`, `pointer_bytes` wide.
+pub(super) fn c_params(
+    params: &[Type],
+    data: Option<usize>,
+    pointer_bytes: u8,
+) -> (Vec<Type>, Option<usize>) {
     let (mut out, mut at) = (Vec::new(), None);
     for (i, ty) in params.iter().enumerate() {
         if data == Some(i) {
@@ -24,7 +29,10 @@ pub(super) fn c_params(params: &[Type], data: Option<usize>) -> (Vec<Type>, Opti
         }
         if counted(ty) {
             out.push(Type::Handle("CPtr".to_string()));
-            out.push(Type::U64);
+            out.push(Type::CInt(CInt {
+                kind: CIntKind::Size,
+                bytes: pointer_bytes,
+            }));
         } else {
             out.push(ty.clone());
         }
@@ -43,7 +51,16 @@ impl<'ctx> Lowerer<'ctx> {
         ty: &Type,
         (pointer, count): (BasicValueEnum<'ctx>, BasicValueEnum<'ctx>),
     ) -> BasicValueEnum<'ctx> {
-        let (pointer, count) = (pointer.into_pointer_value(), count.into_int_value());
+        // The count is C's `size_t`: 4 bytes on a 32-bit target, widened.
+        let count = count.into_int_value();
+        let count = if count.get_type().get_bit_width() == 64 {
+            count
+        } else {
+            self.builder
+                .build_int_z_extend(count, self.context.i64_type(), "count")
+                .expect(POSITIONED)
+        };
+        let pointer = pointer.into_pointer_value();
         let Type::Array(element) = ty else {
             return self.view_value(pointer, count);
         };

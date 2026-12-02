@@ -19,9 +19,14 @@ pub(super) fn builtin(receiver: &Type, name: &str) -> Option<Method> {
         (Type::String, "slice") => (vec![Type::I64, Type::I64], Type::String, false),
         // A view's parts and copies; only a `MutView` writes.
         (Type::View(..), "slice") => (vec![Type::I64, Type::I64], receiver.clone(), false),
-        (Type::View(_, element), "to_array") => (Vec::new(), Type::Array(element.clone()), false),
+        // A C integer element is copied as Lugha's `i64` or `u64`.
+        (Type::View(_, element), "to_array") => {
+            let seen = super::c_ints::seen(element);
+            (Vec::new(), Type::Array(Box::new(seen)), false)
+        }
         (Type::View(true, element), "copy_from") => {
-            (vec![Type::Array(element.clone())], Type::Unit, false)
+            let seen = super::c_ints::seen(element);
+            (vec![Type::Array(Box::new(seen))], Type::Unit, false)
         }
         // How completion shows `p.view(n, f)`; calls are typed by
         // `cptr_view`, which reads `T` and `R` from `f`.
