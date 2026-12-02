@@ -2361,6 +2361,8 @@ Printing sites and `==` reach a type's own plain `show`/`eq` too (`show_instance
 
 **Amended 2026-12-01 — decision 232:** 32-bit ARM Linux is a target (not Android's: 32-bit Android stays not now).
 
+**Amended 2026-12-02 — decision 235:** 32-bit Android is a target too.
+
 ---
 
 ### 230. Lugha functions C calls: `extern fun` with a body — milestone 284 (PRP-303)
@@ -2408,6 +2410,14 @@ Printing sites and `==` reach a type's own plain `show`/`eq` too (`show_instance
 **Why:** C's `long` is 4 bytes on 32-bit targets and on 64-bit Windows, 8 elsewhere, and `size_t`/`intptr_t` follow the pointer, so no fixed Lugha type declares them portably (`strlen` as `i64` reads garbage on 32-bit). Every language surveyed answers with C-named types for `long` (Rust's and Zig's `c_long`, C#'s `CLong`, Go's `C.long`, Nim's `clong`, Odin's `c.long`, Haskell's `CLong`), since Windows' `long` isn't pointer-sized; a pointer-sized `isize`/`usize` in Lugha itself would add a type with its own arithmetic only to serve bindings, and still not cover `long`; C glue for every binding defeats `extern`.
 
 **Not now:** pointer-sized integers in Lugha itself; arrays and views of these types; C's `int`, `short` and `long long`, which `i32`, `i16` and `i64` already are on every target Lugha builds for.
+
+### 235. 32-bit Android — milestone 299 (PRP-315)
+
+**Decision:** the user's choice (2026-12-02): Lugha builds for 32-bit Android, `armv7-linux-androideabi` (Android's `armeabi-v7a`), Android 10 and newer (API 29), as programs and as `--jni` libraries, through the NDK as 64-bit Android is. It is 32-bit ARM Linux's code (decision 232) with Android's differences: C's floating-point values go in core registers (`softfp`, base AAPCS), bionic's own thread-locals, the folder walk and no Landlock. Dates past 2038 don't work there: 32-bit bionic's `time_t` is 32 bits with no way to widen it, which is Android's own limit; files past 2 GiB do (`_FILE_OFFSET_BITS=64`).
+
+**Why:** the user's spare phone, a Galaxy A03 Core on Android 13 Go, runs only 32-bit code, as many low-end phones on Android 10+ do; 4-byte pointers (decision 232) made the rest small. CI's Android emulator is x86-64 and can't run it, so builds are checked in CI and runs on a real phone.
+
+**Not now:** Android older than 10; ARMv6 (`armeabi`); running it in CI.
 
 ## OPEN — Requires human input before implementation
 
