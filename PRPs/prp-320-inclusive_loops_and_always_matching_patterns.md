@@ -1,6 +1,6 @@
 ## FEATURE: `for i in 0..=n` and W0109 for a conditional pattern that always matches; a milestone of v18
 
-**Status:** draft, for review. Asked for by the user (2026-12-02), from the follow-ups to character, range and constant patterns: `..=` works in patterns but not in loops, and TODO.md lists a warning for an irrefutable `if let`.
+**Status:** approved by the user (2026-12-02). Asked for by the user (2026-12-02), from the follow-ups to character, range and constant patterns: `..=` works in patterns but not in loops, and TODO.md lists a warning for an irrefutable `if let`.
 
 ## OBJECTIVE
 A loop says where it stops, both ends included, and reaches the top of a type without overflowing:
@@ -18,12 +18,13 @@ fun main() {
 And a conditional pattern that can't fail is pointed out, instead of passing silently:
 
 ```
-warning[W0109]: this pattern always matches, so `if let` never takes its `else`
- --> main.la:3:8
+warning[W0109]: this pattern always matches
+ --> main.la:3:12
   |
 3 |     if let (a, b) = pair { … } else { … }
-  |        ^^^^^^^^^^^^^^^^^ always matches
-  = help: write `let (a, b) = pair;` and drop the `else`
+  |            ^^^^^^ always matches, so the `if` is always taken
+  |
+  = help: a plain `let p = e;` binds the same names; drop the `if` and any `else`
 ```
 
 ## CONTEXT

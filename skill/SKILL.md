@@ -56,7 +56,8 @@ languages it looks like.
 - **A variant in a pattern has a leading dot.** Build with the enum's name,
   `Shape.Circle(2.0)`; match with `.Circle(r) =>`. `Some`, `None`, `Ok` and
   `Err` are built without a prefix but matched with the dot too: `.Some(x)`.
-- **Loops:** `for x of items` goes over values; `for i in 0..n` over a range.
+- **Loops:** `for x of items` goes over values; `for i in 0..n` over a range
+  without `n`, `for i in 1..=n` with it.
 - **No implicit number conversions.** `1 + 2.5` with an `i64` is an error.
   `as` only widens without loss (`n as i64` for an `i32` `n`); narrowing says
   how: `n.truncate<u8>()`, `x.round<f64>()`, `n.try_into<u8>()`.

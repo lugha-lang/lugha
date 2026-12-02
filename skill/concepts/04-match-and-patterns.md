@@ -96,7 +96,9 @@ found 4
 - **Every variant in a pattern takes the dot**, `.Some(x)` and `.None`
   included; building a value doesn't (`Some(x)`, `Shape.Circle(2.0)`).
 - **`if let pattern = value { } else { }`** runs the block when the pattern
-  fits. **`while let`** repeats while it fits.
+  fits. **`while let`** repeats while it fits. A pattern there that always
+  fits, such as a plain name or a tuple of names, is warning W0109: write a
+  plain `let` instead.
 - **`let pattern = value;`** works when the pattern always fits, such as a
   tuple: `let (a, b) = pair;`.
 - **Arms give values of one type;** an arm may `return`, `break`,

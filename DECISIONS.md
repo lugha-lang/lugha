@@ -1119,7 +1119,7 @@ Questions about the *language* are answered by `docs/specs/Language v17 Specific
 **Decision:** `docs/specs/Language v9 Draft.md` is approved: `match` and everyday conveniences, as milestones 31–33.
 - **M31 patterns:** or-patterns `p | q` anywhere a pattern goes (nested, guard covers the arm); every alternative binds the same names at the same types, else E0428 (also `mut` on a variant); exhaustiveness/W0102 per alternative. `mut name` bindings (every binding position, incl. type patterns) are an owned mutable copy; plain bindings stay read-only (E0501).
 - **M32 unwrapping:** built-in `unwrap()` / `expect(msg: string)` on `Option` and `Result`, panicking `unwrap on None` / `unwrap on Err` / the message at the method name (not in the prelude); E0415 elsewhere. `%=` (zero-divisor panic).
-- **M33 conditional patterns:** `if let p = cond block [else …]` (expression with `else`; `else if let` chains; irrefutable allowed silently), `while let p = cond block`, `let p = e else block;` whose `else` must not finish (E0429), bindings in scope after; scrutinees in no-struct-literal mode.
+- **M33 conditional patterns:** `if let p = cond block [else …]` (expression with `else`; `else if let` chains; irrefutable allowed silently; from milestone 304 still allowed, with warning W0109, at the user's request), `while let p = cond block`, `let p = e else block;` whose `else` must not finish (E0429), bindings in scope after; scrutinees in no-struct-literal mode.
 - **New codes:** E0428, E0429.
 
 **Why:** the session 76 discovery; the user took every recommendation plus `while let` and `let … else`.

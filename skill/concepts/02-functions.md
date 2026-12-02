@@ -60,7 +60,8 @@ negative
   changes the caller's variable, and the call says so, `f(mut xs)`, with
   `xs` a `let mut` variable.
 - **Loops:**
-  - `for i in 0..n` counts from 0 to n−1 (the end is left out).
+  - `for i in 0..n` counts from 0 to n−1 (the end is left out);
+    `for i in 1..=n` from 1 to n (the end included).
   - `for x of items` goes over an array's, a string's or an iterator's values.
   - `while condition { }` repeats while the condition holds.
   - `loop { }` repeats until a `break` or `return`. A function whose only way

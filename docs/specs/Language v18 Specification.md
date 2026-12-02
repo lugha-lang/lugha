@@ -102,6 +102,7 @@ The language's history before v18 (what each version from v1 to v17 added, and w
 - Character, range and constant patterns (milestone 301; section 4): `'a' =>`, `'0'..='9' =>`, `200..=299 =>`, `0..10 =>` and `== NEWLINE =>` (a constant), anywhere a pattern goes; W0102 sees a literal inside an earlier range; E0516 for a range matching nothing, E0517 for something other than a constant after `==`.
 - Views of C's integer types, and library folders per target (milestone 302; sections 8 and 9): `View<c_size>`, `MutView<c_long>` and the rest read and write C's memory at C's width on the target, seen as `i64`/`u64`; `LUGHA_LIBS_<TARGET>` names folders searched for `[link] libs` (E0340 for one that can't be). A callback's view on a 32-bit target now gets its count whole: it was read as 64 bits where C passes `size_t`'s 32.
 - Lugha values C holds between calls (milestone 303; sections 4, 8 and 9): `extern fun open(start: i64): Held<Tally> = Held.new(Tally { start: start });` gives C a `LughaHeld`, a 64-bit handle it passes back to later calls and lets go of with `lugha_held_release` (Kotlin's and Java's `releaseHeld`); `h.value()` reads the value, and a released or wrong handle panics instead of reading freed memory.
+- Inclusive range loops and W0109 (milestone 304; sections 3 and 5): `for i in 1..=n` includes `n`, and `0..=255` on a `u8` runs without overflowing; an `if let`, `while let` or `let … else` whose pattern always matches is warning W0109, with help naming the plain form.
 - Capabilities for exported functions (milestone 300; section 8): `extern fun save(fs: Fs, path: string): bool { … }` takes `Fs` as `main` would, made by the runtime when C calls; C's and Kotlin's signatures leave it out (`bool save(const char *path)`).
 
 **Breaking** (each by its milestone):
@@ -344,7 +345,7 @@ assign_op    = "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<
 if_expr      = "if" ( cond | "let" pattern "=" cond ) block [ "else" ( if_expr | block ) ] ;   (* if let (v9) *)
 while_stmt   = "while" ( cond | "let" pattern "=" cond ) block ;                            (* while let (v9) *)
 for_stmt     = "for" ( for_head | "(" for_head ")" ) block ;
-for_head     = ( IDENT | "(" pattern "," pattern { "," pattern } ")" ) ( "in" cond ".." cond | "of" [ "mut" ] cond ) ;   (* `of mut`: v13; a tuple pattern: v14 *)
+for_head     = ( IDENT | "(" pattern "," pattern { "," pattern } ")" ) ( "in" cond ( ".." | "..=" ) cond | "of" [ "mut" ] cond ) ;   (* `of mut`: v13; a tuple pattern: v14; `..=`: v18 *)
 cond         = expr ;            (* parsed in no-struct-literal mode *)
 
 match_expr   = "match" cond "{" [ arm { arm_sep arm } [ "," ] ] "}" ;
@@ -993,11 +994,11 @@ let sign = if x < 0 { -1 } else if x == 0 { 0 } else { 1 };
 **while.** Evaluates the condition before each iteration; stops when it is `false`.
 
 **Conditional patterns** (v9). Each tests one pattern, typed as a `match` arm's (or-patterns and `mut` included), with no exhaustiveness check; the scrutinee is a condition, so a struct literal needs parentheses.
-- **`if let p = e { a } [else b]`** evaluates `e` once; if `p` matches it runs `a` with `p`'s bindings in scope, otherwise `b` (or nothing). It is an `if`: with `else` both branches agree on a type and it is a value; without, it is `()`. `else if let` chains. An irrefutable pattern (`if let x = e`) is allowed.
+- **`if let p = e { a } [else b]`** evaluates `e` once; if `p` matches it runs `a` with `p`'s bindings in scope, otherwise `b` (or nothing). It is an `if`: with `else` both branches agree on a type and it is a value; without, it is `()`. `else if let` chains. An irrefutable pattern (`if let x = e`) is allowed, with warning W0109 (v18, milestone 304), as it is for `while let` and `let … else`: a pattern that matches every value (a name, `_`, a tuple of them, the only variant of an enum, or-patterns covering every variant, judged as E0433 judges a `let`) tests nothing, and the warning's help names the plain form (`let p = e;`, `loop { let p = e; … }`, or the `let` without its `else`). A pattern with an error isn't judged.
 - **`while let p = e { body }`** evaluates `e` and tests `p` before each iteration, running `body` with the bindings while it matches; `break` ends the loop and `continue` goes to the next test.
-- **`let p = e else { … };`** evaluates `e`; if `p` matches, its bindings are in scope for the rest of the block. Otherwise the `else` block runs, and it must not finish normally: it ends in `return`, `break`, `continue` or `panic(…)`, or is otherwise of type `never` (E0429). `let x = e else { … };` reads `x` as a pattern, a binding, so it always matches; `let .Empty = e else { … };` tests a variant. `mut` goes inside the pattern: `let .Some(mut n) = o else { return; };`.
+- **`let p = e else { … };`** evaluates `e`; if `p` matches, its bindings are in scope for the rest of the block. Otherwise the `else` block runs, and it must not finish normally: it ends in `return`, `break`, `continue` or `panic(…)`, or is otherwise of type `never` (E0429). `let x = e else { … };` reads `x` as a pattern, a binding, so it always matches (W0109); `let .Empty = e else { … };` tests a variant. `mut` goes inside the pattern: `let .Some(mut n) = o else { return; };`.
 
-**for over a range.** `for i in a..b { body }` runs with `i` = `a`, `a+1`, …, `b-1`. The range is half-open, and empty when `a >= b`. `a` and `b` must have the same integer type, which becomes the type of `i`. Both bounds are evaluated once, before the first iteration. `i` is a fresh immutable binding on each iteration. It desugars to:
+**for over a range.** `for i in a..b { body }` runs with `i` = `a`, `a+1`, …, `b-1`. The range is half-open, and empty when `a >= b`. `for i in a..=b` (v18, milestone 304) includes `b`: it runs with `i` = `a`, …, `b`, and is empty when `a > b`; it never computes `b + 1`, so `for x in 0..=255` on a `u8` runs 256 times without overflowing. `a` and `b` must have the same integer type, which becomes the type of `i`. Both bounds are evaluated once, before the first iteration. `i` is a fresh immutable binding on each iteration. It desugars to:
 
 ```
 {
@@ -1007,6 +1008,23 @@ let sign = if x < 0 { -1 } else if x == 0 { 0 } else { 1 };
         let i = __i;
         body
         __i += 1;   // also run on continue
+    }
+}
+```
+
+and `for i in a..=b { body }` to:
+
+```
+{
+    let __end = b;
+    let mut __i = a;
+    if __i <= __end {
+        loop {
+            let i = __i;
+            body
+            if __i == __end { break; }   // also run on continue
+            __i += 1;
+        }
     }
 }
 ```
@@ -2079,6 +2097,7 @@ Name and type errors, reported by the checker:
 | W0106 | A `let` holding `()` (warning) | `let x = log();` where `log` has no return type; not `let x: () = log();`, `let x = ();` or `let _ = log();` |
 | W0107 | A leading zero that looks octal (warning) | `0600`, `007` (decimal; write `0o600` for octal) |
 | W0108 | `==` and `<` can disagree (warning, v18) | `struct Run { … } with Eq` beside a hand-written `impl Ord for Run` |
+| W0109 | A conditional pattern that always matches (warning, v18) | `if let (a, b) = pair { … }` |
 
 **JSON diagnostics.** With `--diagnostics=json`, the compiler writes one JSON object per line to stderr, one per diagnostic, and nothing else. Lines and columns are 1-based; columns and offsets count UTF-8 bytes. `label` is the text shown under the primary span, or `null`. `labels` holds secondary spans, and `help` is an optional suggestion. Internal errors have `"code":null`, and `"span":null` when they have no location. `"file"` is the file of the primary span: the main file as given on the command line, or a file's path from the program's package folder, where its `lugha.toml` is (`src/shapes.la`, `test/a_test.la`), or from the main file's directory without one (`shapes/circle.la`); a file outside that folder (a git package's) keeps its full path; `lughac test` names every file it builds so (milestone 246). Lines, columns and offsets are within that file. A label in a different file carries its own `"file"` key, which appears only then. `rendered` (v18, milestone 244) is the diagnostic as the human format prints it, without the blank line after it and the closing "For more about" hint, so a tool can show lughac's own text. `lughac fmt` and `lughac test` take `--diagnostics=json` too, for their syntax and compile errors.
 
@@ -4334,6 +4353,7 @@ The spec is implemented in five milestones, each ending in a program that runs. 
 | 301 | Character, range and constant patterns (v18) | `'a'`, `lo..=hi` and `lo..hi` on integers and characters, `== NAME` for a constant, anywhere a pattern goes; ranges as intervals in the usefulness check (W0102), integer and character matches still needing `_`; a `== NAME` arm counting as guarded; E0516 (an empty range), E0517 (`==` before anything but a constant), E0468 for a constant's name bound where a pattern tests |
 | 302 | Views of C's integer types, library folders per target (v18) | `View<c_size>` and kin at C's width per target, seen as `i64`/`u64`, narrowed with a panic on write; a callback's view count as C's `size_t`; `LUGHA_LIBS_<TARGET>` folders searched for `libs` (E0340); `src/link/target_libs.rs` | `tests/c_sized.rs` natively and on 32-bit ARM, `tests/android.rs` (done) |
 | 303 | Lugha values C holds between calls (v18) | `Held<T>` (`T: Sendable`), `Held.new` and `value()`; `Held<T>` and `Option<Held<T>>` across exports as `LughaHeld` (`uint64_t`); `lugha_held_release` in every shared library and `releaseHeld` in Kotlin's and Java's class; a table of slots and generations checking each use; E0515 for a WebAssembly export of one; `runtime/tasks/held.c`, `src/check/held.rs`, `src/codegen/held.rs` | `tests/held.rs`, `tests/jni.rs`, `tests/arm32.rs`, `tests/wasm.rs` |
+| 304 | Inclusive range loops; always-matching conditional patterns (v18) | `for i in a..=b`, never adding past `b`; W0109 for an `if let`, `while let` or `let … else` whose pattern matches every value, judged as E0433 is | `tests/programs/control/inclusive_ranges/`, `tests/programs/patterns/always_matches/` |
 
 In milestones 1 and 2, every value can be treated as `i64`, so codegen can start before the type checker exists. Until milestone 4 provides `lugha_rt_panic`, integer `+`, `-` and `*` wrap, and `/` and `%` stop the program with a trap on a zero divisor or `MIN / -1`. Milestone 3 then replaces that assumption with real types. The process exit code is the low 8 bits of `main`'s result, so milestone tests use results below 256.
 
