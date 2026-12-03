@@ -189,10 +189,14 @@ mod tests {
         );
     }
 
+    /// What separates the variable's folders: `;` on Windows, whose paths
+    /// hold `:` after the drive letter, else `:`.
+    const SEP: char = if cfg!(windows) { ';' } else { ':' };
+
     #[test]
-    fn folders_split_on_colons_in_order() {
+    fn folders_split_on_the_separator_in_order() {
         let (a, b) = (std::env::temp_dir(), std::env::current_dir().unwrap());
-        let value = format!("{}:{}", a.display(), b.display());
+        let value = format!("{}{SEP}{}", a.display(), b.display());
         let env = only("LUGHA_LIBS_AARCH64_LINUX_ANDROID", value.clone());
         assert_eq!(
             find(Kind::Libs, "aarch64-linux-android", &env),
@@ -265,10 +269,10 @@ mod tests {
         let tmp = std::env::temp_dir();
         assert_eq!(at("libs".into()), Err(Bad::Relative(PathBuf::from("libs"))));
         assert_eq!(
-            at(format!("{}::{}", tmp.display(), tmp.display())),
+            at(format!("{}{SEP}{SEP}{}", tmp.display(), tmp.display())),
             Err(Bad::Empty)
         );
-        assert_eq!(at(format!("{}:", tmp.display())), Err(Bad::Empty));
+        assert_eq!(at(format!("{}{SEP}", tmp.display())), Err(Bad::Empty));
         let gone = tmp.join("lugha-no-such-folder-318");
         assert_eq!(at(gone.display().to_string()), Err(Bad::NotAFolder(gone)));
     }
