@@ -129,6 +129,9 @@ int main(void) {
 }
 "#;
 
+// Only the Unix tests run a host, so the fixtures for them exist only there:
+// on Windows they'd be dead code, which CI's build refuses.
+#[cfg(unix)]
 const CAPABILITIES: &str = r#"
 extern fun save(fs: Fs, folder: string, text: string): bool {
     match fs.dir(folder) {
@@ -143,6 +146,7 @@ extern fun minus(a: i64, clock: Clock, b: i64, entropy: Entropy): i64 {
 }
 "#;
 
+#[cfg(unix)]
 const CAPABILITIES_HOST: &str = r#"#include <stdio.h>
 #include "lib.h"
 
@@ -439,6 +443,7 @@ fn a_shared_library_links_for_every_target() {
     }
 }
 
+#[cfg(unix)]
 const MANY_HOST: &str = r#"#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
