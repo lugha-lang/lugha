@@ -14,14 +14,14 @@ fun usage(name: string): string {
         """;
 }
 
-fun main() {
-    print(usage("tool"));
+fun main(console: Console) {
+    console.print(usage("tool"));
     let q = """sql
         SELECT name, age
         FROM users
         WHERE age > ?\
         """;
-    println(q);
+    console.println(q);
 }
 ```
 
@@ -42,8 +42,8 @@ Today a string ends on its line (E0102, "strings end on the line they start; wri
 
 ## CONTEXT
 - **Read first:** the spec's section 2, "String details" and "String interpolation" (and `format` templates after them), section 5's `format`; `src/lexer/string.rs`, `src/lexer/interp.rs` (`Interp`, `string_text`), `src/lexer/token.rs` (`Str`, `StrStart`, `StrMid`, `StrEnd`), `src/lexer/mod.rs`; `src/parser/format.rs`, the parser's string and interpolation expressions; `src/formatter/` (literals copied from their spans; `verify.rs`); `editors/vscode/syntaxes/lugha.tmLanguage.json` (`#string`, `#interpolation`), `editors/vscode/package.json` (`grammars`), `editors/vscode/test/grammar/`; `skill/concepts/01-values-and-types.md`.
-- **Creates:** `src/lexer/text_block.rs` (the `"""` form: opening line, lines, closing line, indentation), `docs/errors/E0114.md`, `docs/errors/W0110.md`, the check for W0110 (`src/check/sql_text.rs`), cases in `tests/programs/strings/multiline/`, a grammar case `editors/vscode/test/grammar/multiline.la`.
-- **Changes:** the lexer (`string.rs`, `interp.rs`: a string knows whether it is a block, so a line break inside it is text); the string literal in the AST (its tag, `Option<(String, Span)>`); the formatter (moves a block's lines with its first line); the VS Code grammar and its `embeddedLanguages`, the extension's version (minor); `src/explain.rs`; the spec (section 2, §11's row, the change list), the skill's values page, CHANGELOG.
+- **Creates:** `src/lexer/text_block.rs` (the `"""` form: opening line, lines, closing line, indentation), `src/formatter/block_tests.rs`, `docs/errors/E0114.md`, `docs/errors/W0110.md`, cases in `tests/programs/text/multiline/`, a grammar case `editors/vscode/test/grammar/multiline.la`.
+- **Changes:** the lexer (`string.rs`, `interp.rs`: a string knows whether it is a block, so a line break inside it is text); the interpolated string in the AST (its tag); W0110 in `src/check/input.rs`, its builder in `check/errors/templates.rs`; the language server's semantic tokens (`driver/lsp/tokens.rs`), which leave a tagged block's text to the grammar (found during the build: a string token over it hides the SQL colours); the formatter (moves a block's lines with its first line); the VS Code grammar and its `embeddedLanguages`, the extension's version (minor); `src/explain.rs`; the spec (section 2, §11's row, the change list), the skill's values page, CHANGELOG.
 - **Decisions:** none open applies. Core decision 6 (symbols), "no implicit conversions" and the formatter's decision (literals copied from spans) are followed; the formatter gains one rule for blocks, below.
 
 ## REQUIREMENTS
@@ -78,7 +78,8 @@ Today a string ends on its line (E0102, "strings end on the line they start; wri
 
 ## DESIGN
 - **Lexer.** `"` followed by `""` starts `text_block`: it reads the tag and the opening line, then the text with a flag saying "block", so `string_text` and `Interp` treat a line break as text, not an end. A raw line break records, in the part being built, where a line starts and the whitespace that started it; escapes add text but never margin. At the closing line the margin is known: each recorded line start is checked against it (E0114) and stripped, across all the string's parts (`Str`, or `StrStart` … `StrEnd`), before the tokens are pushed. Today's `""` (an empty string) is unchanged: `""` followed by anything but `"` is still the empty string.
-- **AST.** The string literal (plain and interpolated) carries its tag and the tag's span; the formatter and W0110 read it, codegen ignores it.
+- **AST.** An interpolated string carries its tag and the tag's span (`ExprKind::Interp(parts, tag)`), passed by the lexer as a `TextTag` token before its `StrStart`; W0110 reads it, codegen ignores it. A plain block's tag isn't kept: nothing reads it (the formatter copies source text, the grammar reads the file).
+- **A word after `"""` is a tag.** `"""first` alone on its line is the tag `first`, as a Markdown fence's word is; `"""first line` is E0114.
 - **Diagnostics.**
   - **E0114** "malformed multiline string", one code with the message saying which: text after the opening `"""` that isn't a tag ("only a tag may follow `\"\"\"`"); the closing `"""` with text before it on its line ("the closing `\"\"\"` must be on its own line"); a line not starting with the margin ("this line is indented less than the closing `\"\"\"`", the span on the line's whitespace, a note on the closing line; mixed tabs and spaces say so). Lexing goes on after each.
   - An unclosed block is **E0102** at the opening `"""`, with help "a multiline string ends at a line holding only `\"\"\"`". It runs to the end of the file, since a block's line breaks are text; the lexer reports it once and stops there.
@@ -103,14 +104,15 @@ Today a string ends on its line (E0102, "strings end on the line they start; wri
 ## TESTS
 - [ ] **Lexer units** (`src/lexer/text_block.rs`): the OBJECTIVE's two strings; an empty block; blank lines inside (shorter than the margin, and with stray whitespace); whitespace after the margin kept; `\r\n` lines; `\` at a line's end, also on the last line; `\t` and `\u{20}` at a line's start kept as text; `"`, `""` and `\"""` inside; interpolation on several lines of one block, nested `"…"` inside it; a tag read, with its span; `""` followed by other tokens still the empty string; `format("""` … `""", x)` keeping braces.
 - [ ] **Each error:** text after `"""` (E0114), text before the closing `"""` (E0114), a line indented less (E0114, also tabs against spaces), unclosed at end of file (E0102, once), `{` unclosed on its line (E0111), lexing going on after E0114.
-- [ ] **Checker** (`src/check/sql_text.rs` units): W0110 for a local, a parameter and a call inside `"""sql`; none for a `const`, `m.CONST`, `{{`, a `"""json` block or a plain `"…"`.
-- [ ] **Formatter** (`tests/fmt.rs` or the formatter's tests): a block inside a block that the formatter re-indents moves whole and keeps its value; an already formatted block is unchanged; blank lines stay empty.
-- [ ] **Programs** (`tests/programs/strings/multiline/`): `usage.la` (the OBJECTIVE, `.stdout`), `in_match.la` (a block as a pattern), `format_template.la`, `escapes.la`, `sql_warning.la` (W0110 in `.stderr`, still runs), `bad_margin.la` and `text_after_open.la` (E0114, `.stderr`, `.exit` 1).
+- [ ] **Checker** (`src/check/input.rs` units): W0110 for a local, a parameter and a call inside `"""sql`; none for a `const`, `m.CONST`, `{{`, a `"""json` block or a plain `"…"`.
+- [ ] **Formatter** (`src/formatter/block_tests.rs`): a block inside a block that the formatter re-indents moves whole and keeps its value; an already formatted block is unchanged; blank lines stay empty.
+- [ ] **Programs** (`tests/programs/text/multiline/`): `usage.la` (the OBJECTIVE, `.stdout`), `escapes.la`, `patterns_and_format.la` (a block as a pattern and as a template), `w0110.la` (W0110 in `.stderr`, still runs), `e0114.la` (each E0114, `.stderr`).
+- [ ] **Language server** (`driver/lsp/tokens.rs` units): a tagged block's text gets no string token; an untagged one does.
 - [ ] **VS Code** (`editors/vscode/test/grammar/multiline.la`): a plain block, a `sql` block with an interpolation and an escape, an unknown tag; `npm test`.
 - [ ] Error pages' examples checked with `lughac check` by hand; `tests/explain.rs` on CI.
 
 ## ACCEPTANCE
 - [ ] The OBJECTIVE program prints the text shown, and `"""sql` text is coloured as SQL in VS Code with `{…}` coloured as Lugha.
 - [ ] Every existing program lexes as before (`""` included); the `programs`, `spec` and `fmt` suites pass on CI.
-- [ ] `cargo test --lib lexer check::sql_text formatter` and the touched integration tests pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean; `npm test` in `editors/vscode` passes.
+- [ ] `cargo test --lib lexer check::input formatter driver::lsp` and the touched integration tests pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean; `npm test` in `editors/vscode` passes.
 - [ ] Every `pub` item documented; spec (section 2, §11 row 309, the change list), the skill's values page, CHANGELOG, E0114's and W0110's pages updated.

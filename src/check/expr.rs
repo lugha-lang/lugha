@@ -181,7 +181,7 @@ impl Checker {
             ExprKind::Loop { label, body } => self.loop_expr(label.as_ref(), body, expect),
             ExprKind::Match(scrutinee, arms) => self.match_expr(expr, scrutinee, arms, expect),
             ExprKind::Str(_) => Type::String,
-            ExprKind::Interp(parts) => self.interpolation(parts),
+            ExprKind::Interp(parts, tag) => self.interpolation(parts, tag.as_ref()),
             ExprKind::Format(call) => self.format_call(call),
             ExprKind::Closure(c) => {
                 let ty = self.closure(expr, c, expect);

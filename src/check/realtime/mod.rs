@@ -261,7 +261,7 @@ impl<'a> Pass<'a> {
             );
         }
         match &e.kind {
-            ExprKind::Interp(_) | ExprKind::Format(_) => {
+            ExprKind::Interp(..) | ExprKind::Format(_) => {
                 self.report(
                     Breaks::Allocates,
                     "this string is built at run time",

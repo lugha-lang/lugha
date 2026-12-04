@@ -1,0 +1,24 @@
+// Multiline strings: the closing `"""` sets the margin every line loses.
+fun usage(name: string): string {
+    return """
+        usage: {name} [options]
+          -v  verbose
+          -h  help
+        """;
+}
+
+const USERS: string = "users";
+
+fun main(console: Console) {
+    console.print(usage("tool"));
+    // A tag is for editors; `\` at a line's end drops its line break.
+    let q = """sql
+        SELECT name, age
+        FROM {USERS}
+        WHERE age > ?\
+        """;
+    console.println(q);
+    let empty = """
+        """;
+    console.println("[{empty}] {empty.len}");
+}

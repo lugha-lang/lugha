@@ -7,6 +7,7 @@ use crate::ast::{
     Bound, Ident, Param, Pattern, PatternKind, Receiver, Type, TypeKind, TypeParam, Visibility,
     VisibilityKind,
 };
+use crate::span::Span;
 
 impl Printer<'_> {
     /// A written type with one space after `,` and `:`; `Self` stays `Self`.
@@ -44,6 +45,26 @@ impl Printer<'_> {
     }
 
     /// An identifier as written.
+    /// A literal as written. A multiline string's later lines move with
+    /// the line it starts on, so its margin moves with its text.
+    pub(super) fn literal(&self, span: Span) -> Doc {
+        let written = self.text(span);
+        if !written.starts_with("\"\"\"") || !written.contains('\n') {
+            return text(written);
+        }
+        let line = &self.src[self.src[..span.start].rfind('\n').map_or(0, |i| i + 1)..];
+        let base = line.len() - line.trim_start_matches([' ', '\t']).len();
+        let mut lines = written
+            .split('\n')
+            .map(|l| l.strip_suffix('\r').unwrap_or(l).to_string());
+        let first = lines.next().unwrap_or_default();
+        Doc::Block {
+            first,
+            rest: lines.collect(),
+            base,
+        }
+    }
+
     pub(super) fn ident(&self, i: &Ident) -> String {
         self.name(i.span)
     }

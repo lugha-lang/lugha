@@ -1,0 +1,12 @@
+fun main(console: Console) {
+    let a = """first line
+        line
+        """;
+    let b = """
+        text
+      less
+        """;
+    let c = """
+        end""";
+    console.print(a + b + c);
+}

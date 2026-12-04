@@ -1,0 +1,6 @@
+	indented by a tab
+say "hi", "" or """
+
+  two spaces kept!
+joined line
+71

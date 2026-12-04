@@ -1,0 +1,13 @@
+// Escapes are text, never margin; quotes inside are plain text.
+fun main(console: Console) {
+    let s = """
+        \tindented by a tab
+        say "hi", "" or \"""
+
+          two spaces kept\u{21}
+        joined \
+        line
+        """;
+    console.print(s);
+    console.println(s.len);
+}

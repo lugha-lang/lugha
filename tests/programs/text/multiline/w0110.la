@@ -1,0 +1,12 @@
+// A value interpolated into SQL text warns; a constant doesn't.
+const USERS: string = "users";
+
+fun query(name: string): string {
+    """sql
+    SELECT id FROM {USERS} WHERE name = '{name}'
+    """
+}
+
+fun main(console: Console) {
+    console.print(query("ada"));
+}

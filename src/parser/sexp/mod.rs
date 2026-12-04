@@ -140,7 +140,7 @@ fn bare(expr: &Expr) -> String {
         ExprKind::Float(value) => format!("{value:?}"),
         ExprKind::Char(code) => char_text(*code),
         ExprKind::Str(value) => format!("{value:?}"),
-        ExprKind::Interp(parts) => {
+        ExprKind::Interp(parts, tag) => {
             let shown: Vec<String> = parts
                 .iter()
                 .map(|p| match p {
@@ -149,7 +149,10 @@ fn bare(expr: &Expr) -> String {
                     Part::Expr(e, Some(f)) => format!("(fmt {} {:?})", self::expr(e), f.text),
                 })
                 .collect();
-            format!("(interp {})", shown.join(" "))
+            match tag {
+                Some(t) => format!("(interp:{} {})", t.name, shown.join(" ")),
+                None => format!("(interp {})", shown.join(" ")),
+            }
         }
         ExprKind::Format(call) => {
             let mut parts = vec![format!("(format {:?}", call.template)];

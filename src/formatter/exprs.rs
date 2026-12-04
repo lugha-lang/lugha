@@ -52,10 +52,10 @@ impl Printer<'_> {
             | ExprKind::Char(_)
             | ExprKind::Str(_)
             | ExprKind::Bool(_)
-            | ExprKind::Interp(_) => text(self.text(e.span)),
+            | ExprKind::Interp(..) => self.literal(e.span),
             ExprKind::Name(name) => text(format!("{name}{}", self.type_args(e))),
             ExprKind::Format(call) => {
-                let mut items = vec![text(self.text(call.template_span))];
+                let mut items = vec![self.literal(call.template_span)];
                 items.extend(self.exprs(&call.args));
                 concat(vec![text("format"), list("(", items, ")")])
             }

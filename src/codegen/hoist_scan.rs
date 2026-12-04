@@ -305,7 +305,7 @@ impl<'ctx> Lowerer<'ctx> {
                 self.scan_read(scan, a);
                 self.scan_read(scan, b);
             }
-            ExprKind::Interp(parts) => parts
+            ExprKind::Interp(parts, _) => parts
                 .iter()
                 .filter_map(|p| p.expr())
                 .for_each(|e| self.scan_read(scan, e)),

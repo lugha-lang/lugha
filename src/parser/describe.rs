@@ -12,7 +12,9 @@ pub(super) fn found(kind: &TokenKind) -> String {
     match kind {
         TokenKind::Int(value) => format!("integer `{value}`"),
         TokenKind::Float(value) => format!("float `{value:?}`"),
-        TokenKind::Str(_) | TokenKind::StrStart(_) => "string literal".to_string(),
+        TokenKind::Str(_) | TokenKind::StrStart(_) | TokenKind::TextTag(_) => {
+            "string literal".to_string()
+        }
         TokenKind::StrMid(_) | TokenKind::StrEnd(_) => "`}` of an interpolation".to_string(),
         TokenKind::FmtSpec(_) => "format specifier".to_string(),
         TokenKind::Ident(name) => format!("identifier `{name}`"),
@@ -49,7 +51,7 @@ pub(super) fn symbol(kind: &TokenKind) -> &'static str {
     match kind {
         Int(_) => "integer",
         Float(_) => "float",
-        Str(_) | StrStart(_) => "string",
+        Str(_) | StrStart(_) | TextTag(_) => "string",
         StrMid(_) | StrEnd(_) => "}",
         FmtSpec(_) => ":",
         Ident(_) => "identifier",

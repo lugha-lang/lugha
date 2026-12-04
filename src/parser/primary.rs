@@ -21,7 +21,19 @@ impl Parser<'_> {
             }
             TokenKind::StrStart(text) => {
                 self.bump();
-                return self.interpolated(start, text);
+                return self.interpolated(start, text, None);
+            }
+            // `"""sql`: the lexer puts a tag only before an interpolated
+            // string's first part.
+            TokenKind::TextTag(name) => {
+                let span = self.bump();
+                let TokenKind::StrStart(text) = self.peek().clone() else {
+                    return Err(self.expected("a string"));
+                };
+                // The string starts at its `"""`, before the tag.
+                let start = self.span().start;
+                self.bump();
+                return self.interpolated(start, text, Some(Ident { name, span }));
             }
             TokenKind::True => ExprKind::Bool(true),
             TokenKind::False => ExprKind::Bool(false),
@@ -211,7 +223,7 @@ impl Parser<'_> {
 impl Parser<'_> {
     /// `"a {x} b"` after its `StrStart`: an expression, then `StrMid` and
     /// another expression, until `StrEnd`.
-    fn interpolated(&mut self, start: usize, first: String) -> PResult<Expr> {
+    fn interpolated(&mut self, start: usize, first: String, tag: Option<Ident>) -> PResult<Expr> {
         let mut parts = vec![Part::Text(first)];
         loop {
             // Inside `{…}` a struct literal is fine: the braces delimit it.
@@ -233,7 +245,7 @@ impl Parser<'_> {
                 TokenKind::StrEnd(text) => {
                     self.bump();
                     parts.push(Part::Text(text));
-                    return Ok(self.mk(start, ExprKind::Interp(parts)));
+                    return Ok(self.mk(start, ExprKind::Interp(parts, tag)));
                 }
                 _ => return Err(self.expected("`}`")),
             }

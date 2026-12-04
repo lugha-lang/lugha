@@ -68,8 +68,9 @@ pub enum ExprKind {
     Char(u32),
     Float(f64),
     Str(String),
-    /// `"a {x} b"`: literal text and interpolated expressions in order.
-    Interp(Vec<Part>),
+    /// `"a {x} b"`: literal text and interpolated expressions in order,
+    /// and a multiline string's tag (`sql` in `"""sql`).
+    Interp(Vec<Part>, Option<Ident>),
     /// `format("{} has {:>4}", a, b)` with a literal template, boxed
     /// so `Expr` stays small.
     Format(Box<FormatCall>),

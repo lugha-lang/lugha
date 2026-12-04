@@ -28,6 +28,10 @@ pub enum TokenKind {
     StrMid(String),
     /// Text after the last interpolation's `}`, up to the closing `"`.
     StrEnd(String),
+    /// A multiline string's tag, `sql` in `"""sql`, just before the
+    /// string's `StrStart`; only an interpolated string carries one, since
+    /// only its checks read it.
+    TextTag(String),
     /// A format specifier, the raw text after an interpolation's
     /// top-level `:` up to its `}`.
     FmtSpec(String),

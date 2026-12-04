@@ -123,7 +123,33 @@ pub(super) fn answer(text: &str, names: Option<(&Names, &str)>) -> SemanticToken
         }
     }
     let mut after_at = false;
+    // Inside a tagged multiline string (`"""sql`): how deep its own and
+    // nested interpolated strings are open.
+    let mut tagged = 0usize;
     for (i, token) in tokens.iter().enumerate() {
+        // A tagged block's text is left to the editor's grammar, which
+        // colours it as its language; a string token over it would hide that.
+        let skip = match &token.kind {
+            TokenKind::TextTag(_) => true,
+            TokenKind::Str(_) | TokenKind::StrStart(_) if is_tagged(text, token) => {
+                tagged = usize::from(matches!(token.kind, TokenKind::StrStart(_)));
+                true
+            }
+            TokenKind::StrStart(_) if tagged > 0 => {
+                tagged += 1;
+                false
+            }
+            TokenKind::StrMid(_) | TokenKind::FmtSpec(_) => tagged == 1,
+            TokenKind::StrEnd(_) if tagged > 0 => {
+                tagged -= 1;
+                tagged == 0
+            }
+            _ => false,
+        };
+        if skip {
+            after_at = false;
+            continue;
+        }
         let classified = match &token.kind {
             // The name in `@test`.
             TokenKind::Ident(_) if after_at => Some((Kind::Decorator, 0)),
@@ -176,6 +202,13 @@ pub(super) fn answer(text: &str, names: Option<(&Names, &str)>) -> SemanticToken
         result_id: None,
         data: encode(text, &raw),
     }
+}
+
+/// Whether `token` starts a multiline string with a tag: `"""sql`.
+fn is_tagged(text: &str, token: &Token) -> bool {
+    text.get(token.span.start..token.span.end)
+        .and_then(|t| t.strip_prefix("\"\"\""))
+        .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_alphabetic()))
 }
 
 /// An unresolved call of an intrinsic (`println(…)`) or a built-in
@@ -334,6 +367,17 @@ mod tests {
         let tokens = decoded("/** Doubles. */\nfun f() {}\n// plain\n");
         assert_eq!(tokens[0], (0, 0, 15, COMMENT, DOCUMENTATION));
         assert_eq!(tokens.last(), Some(&(2, 0, 8, COMMENT, 0)));
+    }
+
+    #[test]
+    fn a_tagged_block_is_left_to_the_grammar() {
+        let src = "let q = \"\"\"sql\n    WHERE a = {n:>2} AND b = {\"s\"}\n    \"\"\";\nlet r = \"\"\"\n    x\n    \"\"\";\n";
+        let tokens = decoded(src);
+        let strings: Vec<_> = tokens.iter().filter(|t| t.3 == STR).collect();
+        // Only the nested `"s"` and the untagged block's three lines.
+        assert_eq!(strings.len(), 4, "{tokens:?}");
+        assert_eq!((strings[0].0, strings[0].2), (1, 3));
+        assert!(strings[1..].iter().all(|t| t.0 >= 3), "{tokens:?}");
     }
 
     #[test]

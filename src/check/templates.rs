@@ -32,7 +32,7 @@ impl Checker {
             return Type::String;
         }
         let parts = template::parts(&pieces, &call.args, span, exact(call));
-        self.interpolation(&parts)
+        self.interpolation(&parts, None)
     }
 
     /// `format(e, …)` whose template isn't a string literal.

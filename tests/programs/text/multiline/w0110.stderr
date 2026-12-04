@@ -1,0 +1,9 @@
+warning[W0110]: a value interpolated into SQL text
+  --> tests/programs/text/multiline/w0110.la:6:43
+  |
+6 |     SELECT id FROM {USERS} WHERE name = '{name}'
+  |                                           ^^^^ this text becomes part of the query
+  |
+  = help: pass it as a query parameter (`?`, `$1`) instead; text from a `const` doesn't warn
+
+For more about W0110, run `lughac explain W0110`.

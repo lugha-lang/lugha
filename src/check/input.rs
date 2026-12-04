@@ -5,7 +5,7 @@
 use super::expr::Expect;
 use super::results::RESULT;
 use super::{Checker, Type, errors};
-use crate::ast::{Expr, Part};
+use crate::ast::{Expr, Ident, Part};
 use crate::format;
 
 /// The input and I/O intrinsics, checked here rather than in
@@ -89,12 +89,18 @@ impl Checker {
 
     /// `"a {x} b"`: each interpolated value prints (E0403 for `void`),
     /// and the whole is a `string`.
-    pub(super) fn interpolation(&mut self, parts: &[Part]) -> Type {
+    pub(super) fn interpolation(&mut self, parts: &[Part], tag: Option<&Ident>) -> Type {
+        let sql = tag.is_some_and(|t| t.name == "sql");
         for part in parts {
             let Part::Expr(e, format) = part else {
                 continue;
             };
             let ty = self.value(e, None);
+            // W0110: SQL built from a value, not from a constant, is how
+            // injection happens; a constant's text is the program's own.
+            if sql && !self.const_uses.contains_key(&e.id) {
+                self.report(errors::sql_value(e.span));
+            }
             if self.displayed(&ty, e.span) {
                 self.printed(e, &ty);
             }
@@ -139,6 +145,28 @@ mod tests {
         crate::check::test_util::ok(
             "struct P { x: i64 }\nfun main() { let t = \"{[1].debug()} {P { x: 1 }.debug()}\"; }",
         );
+    }
+
+    #[test]
+    fn a_value_interpolated_into_sql_is_w0110() {
+        let w = |body: &str| {
+            let src = format!(
+                "const TABLE: string = \"users\";\nfun id(n: i64): i64 = n;\nfun main() {{ let n = 1; {body} }}"
+            );
+            crate::check::test_util::diagnostics_or_warnings(&src)
+                .into_iter()
+                .filter(|d| d.code == "W0110")
+                .map(|d| src[d.span.start..d.span.end].to_string())
+                .collect::<Vec<_>>()
+        };
+        let sql = |inside: &str| format!("let q = \"\"\"sql\n  {inside}\n  \"\"\";");
+        assert_eq!(w(&sql("WHERE a = {n} AND b = {id(n)}")), ["n", "id(n)"]);
+        assert_eq!(w(&sql("FROM {TABLE} WHERE a = ?")), Vec::<String>::new());
+        assert_eq!(w(&sql("WHERE a = {n:>3}")), ["n"]);
+        assert!(w(&sql("SELECT {{x}}")).is_empty());
+        assert!(w("let q = \"\"\"json\n  {n}\n  \"\"\";").is_empty());
+        assert!(w("let q = \"\"\"\n  {n}\n  \"\"\";").is_empty());
+        assert!(w("let q = \"WHERE a = {n}\";").is_empty());
     }
 
     #[test]

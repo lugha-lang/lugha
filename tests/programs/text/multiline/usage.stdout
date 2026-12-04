@@ -1,0 +1,7 @@
+usage: tool [options]
+  -v  verbose
+  -h  help
+SELECT name, age
+FROM users
+WHERE age > ?
+[] 0

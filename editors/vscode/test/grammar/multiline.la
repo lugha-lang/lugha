@@ -1,0 +1,35 @@
+// SYNTAX TEST "source.lugha" "multiline strings, tags and format templates"
+
+let s = """
+//      ^^^ string.quoted.triple.lugha punctuation.definition.string.begin.lugha
+    a {name}\t\
+//    ^ meta.interpolation.lugha punctuation.section.interpolation.begin.lugha
+//          ^^ constant.character.escape.lugha
+//            ^ constant.character.escape.lugha
+    """;
+//  ^^^ string.quoted.triple.lugha punctuation.definition.string.end.lugha
+//     ^ - string
+
+let q = """sql
+//      ^^^ string.quoted.triple.lugha punctuation.definition.string.begin.lugha
+//         ^^^ entity.name.type.language.lugha
+    SELECT a FROM t WHERE b = {n} AND c = {{x}}
+//  ^^^^^^ meta.embedded.block.sql
+//                            ^ meta.interpolation.lugha
+//                                        ^^ constant.character.escape.lugha
+    """;
+//  ^^^ punctuation.definition.string.end.lugha
+
+let r = """thing
+//         ^^^^^ string.quoted.triple.lugha entity.name.type.language.lugha
+    plain
+//  ^^^^^ string.quoted.triple.lugha
+    """;
+
+let t = format("""
+//      ^^^^^^ support.function.format.lugha
+    {} has {:>4} items
+//  ^^ constant.other.placeholder.lugha
+//         ^^^^^ constant.other.placeholder.lugha
+    """, a, b);
+//       ^ - string

@@ -11,6 +11,7 @@ mod interp;
 mod number;
 mod punct;
 mod string;
+mod text_block;
 pub mod token;
 
 pub use token::{Token, TokenKind};
@@ -22,7 +23,7 @@ use crate::span::Span;
 ///
 /// # Errors
 ///
-/// Returns every lexical error found (codes E0101–E0109) if there is at least one.
+/// Returns every lexical error found (codes E0101–E0114) if there is at least one.
 ///
 /// # Examples
 ///
@@ -103,6 +104,8 @@ struct Lexer<'a> {
     diagnostics: Vec<Diagnostic>,
     /// The interpolations being lexed, innermost last, since they nest.
     interp: Vec<interp::Interp>,
+    /// The multiline string being lexed, if any.
+    block: Option<text_block::Block>,
     /// A bundled source, where `$` may start an identifier.
     bundled: bool,
     /// Doc comments seen, outermost only.
@@ -119,6 +122,7 @@ impl<'a> Lexer<'a> {
             tokens: Vec::new(),
             diagnostics: Vec::new(),
             interp: Vec::new(),
+            block: None,
             bundled,
             docs: Vec::new(),
             comments: Vec::new(),

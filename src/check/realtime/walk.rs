@@ -72,7 +72,7 @@ pub(super) fn expr_children(e: &Expr) -> Vec<Child<'_>> {
     use Child::{Block as B, Expr as E};
     match &e.kind {
         ExprKind::Tuple(xs) | ExprKind::Array(xs) => xs.iter().map(E).collect(),
-        ExprKind::Interp(parts) => parts
+        ExprKind::Interp(parts, _) => parts
             .iter()
             .filter_map(|p| match p {
                 crate::ast::Part::Expr(x, _) => Some(E(x)),

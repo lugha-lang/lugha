@@ -53,6 +53,11 @@ Lugha L true 14 21 5.0
 - **Interpolation:** `"{expr}"` inside a string puts in the value of any
   expression that prints; `{{` and `}}` write braces. A format may follow a
   colon: `"{x:.2}"` (two decimals), `"{n:5}"` (width 5), `"{n:x}"` (hex).
+- **Multiline strings:** `"""` ends its line; the text follows; a line
+  holding only `"""` closes it, and its indentation is taken off every
+  line. Each line ends with `\n`; `\` at a line's end joins the next.
+  `"""sql` tags the text for editors; a non-constant `{value}` in `sql`
+  text warns (W0110): pass query parameters instead.
 - **Operators:** `+ - * / %` on numbers of the same type; `== != < <= > >=`
   compare; `&`, `|`, `^`, `<<`, `>>` on integers. `x += 1` and its kin
   assign. There is no `++`.
@@ -88,6 +93,30 @@ fun main(console: Console) {
 300 44 false
 3.14 ff 333
 43
+```
+
+```lugha
+fun usage(name: string): string {
+    return """
+        usage: {name} [options]
+          -v  verbose
+        """;
+}
+
+fun main(console: Console) {
+    console.print(usage("tool"));
+    let query = """sql
+        SELECT name FROM users
+        WHERE age > ?\
+        """;
+    console.println(query);
+}
+```
+```output
+usage: tool [options]
+  -v  verbose
+SELECT name FROM users
+WHERE age > ?
 ```
 
 ## Mistakes

@@ -18,6 +18,8 @@ mod stmts;
 mod verify;
 
 #[cfg(test)]
+mod block_tests;
+#[cfg(test)]
 mod tests;
 
 use crate::diagnostic::Diagnostic;

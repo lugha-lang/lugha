@@ -1,0 +1,18 @@
+// A multiline string is a literal wherever one goes.
+fun kind(s: string): string = match s {
+    """
+    a
+    b
+    """ => "two lines",
+    _ => "other",
+};
+
+fun main(console: Console) {
+    console.println(kind("a\nb\n"));
+    console.println(kind("a"));
+    let table = format("""
+        {:<6}|{:>4}
+        {:<6}|{:>4}
+        """, "box", 12, "crate", 340);
+    console.print(table);
+}

@@ -28,6 +28,14 @@ pub(super) enum Doc {
     /// it fits; else the second — the hugged form, `f(a, [` … `])` — if its
     /// first line fits; else the first, broken.
     Hug(Box<Doc>, Box<Doc>),
+    /// A multiline string as written: its first line, then its later
+    /// lines, which move with the line it starts on. `base` is the
+    /// indentation that line had in the source.
+    Block {
+        first: String,
+        rest: Vec<String>,
+        base: usize,
+    },
 }
 
 /// The width a line may reach.
@@ -197,6 +205,16 @@ pub(super) fn print(doc: &Doc, indent: usize) -> String {
             }
             Doc::Broken(inner) => stack.push((ind, true, inner)),
             Doc::Huggable(inner) => stack.push((ind, broken, inner)),
+            Doc::Block { first, rest, base } => {
+                out.push_str(first);
+                let line = out.rfind('\n').map_or(0, |i| i + 1);
+                let here = out[line..].len() - out[line..].trim_start_matches(' ').len();
+                for l in shifted(rest, *base, here) {
+                    out.push('\n');
+                    out.push_str(&l);
+                    column = l.chars().count();
+                }
+            }
             Doc::Hug(normal, hugged) => {
                 let left = WIDTH.saturating_sub(column);
                 let flat = match &**normal {
@@ -212,6 +230,30 @@ pub(super) fn print(doc: &Doc, indent: usize) -> String {
         }
     }
     out
+}
+
+/// A multiline string's later lines, moved by as much as the line it
+/// starts on moved, from `base` columns to `here`: the string's margin
+/// moves with its text, so its value stays. Lines holding only whitespace
+/// are empty, as they are in the value. A line can't move left past its
+/// own indentation, so every line moves less then.
+fn shifted(lines: &[String], base: usize, here: usize) -> Vec<String> {
+    let text = || lines.iter().filter(|l| !l.trim().is_empty());
+    let spaces = |l: &String| l.len() - l.trim_start_matches(' ').len();
+    let left = base
+        .saturating_sub(here)
+        .min(text().map(spaces).min().unwrap_or(0));
+    let right = here.saturating_sub(base);
+    lines
+        .iter()
+        .map(|l| {
+            if l.trim().is_empty() {
+                String::new()
+            } else {
+                format!("{}{}", " ".repeat(right), &l[left..])
+            }
+        })
+        .collect()
 }
 
 /// Whether `doc`, flat, and then what follows it up to the next line
@@ -238,6 +280,8 @@ fn fits(doc: &Doc, left: usize, rest: &[(usize, bool, &Doc)]) -> bool {
             Doc::Text(s) => left -= s.chars().count() as isize,
             Doc::Line | Doc::SoftLine | Doc::Hard if broken => return true,
             Doc::Hard => return true,
+            // Only its first line shares the line being measured.
+            Doc::Block { first, .. } => return left >= first.chars().count() as isize,
             Doc::Line => left -= 1,
             Doc::SoftLine => {}
             Doc::IfBreak(b, f) => left -= if broken { b.len() } else { f.len() } as isize,

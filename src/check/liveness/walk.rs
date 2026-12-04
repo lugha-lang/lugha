@@ -372,7 +372,7 @@ impl Walk<'_> {
                 }
             }
             // Interpolated values are read, like any other mention.
-            ExprKind::Interp(parts) => parts
+            ExprKind::Interp(parts, _) => parts
                 .iter()
                 .filter_map(Part::expr)
                 .for_each(|e| self.expr(e)),

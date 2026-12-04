@@ -231,7 +231,7 @@ impl<'ctx> Lowerer<'ctx> {
             ExprKind::Loop { label, body } => return self.loop_expr(expr, label.as_ref(), body),
             ExprKind::Match(scrutinee, arms) => return self.match_expr(expr, scrutinee, arms),
             ExprKind::Str(text) => self.string_literal(text).into(),
-            ExprKind::Interp(parts) => self.interpolation(parts)?,
+            ExprKind::Interp(parts, _) => self.interpolation(parts)?,
             // `format`: its template's parts, lowered as interpolation.
             ExprKind::Format(call) => {
                 let pieces = crate::template::pieces(&call.template)

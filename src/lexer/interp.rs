@@ -1,3 +1,4 @@
+use super::text_block::Step;
 use super::{Lexer, TokenKind};
 use crate::diagnostic::Diagnostic;
 use crate::span::Span;
@@ -14,18 +15,44 @@ pub(super) struct Interp {
     /// Open `(` and `[` of its expression: a `:` inside them isn't a
     /// format specifier's.
     parens: usize,
+    /// Its string is a multiline one.
+    block: bool,
 }
 
 impl Lexer<'_> {
     /// The text of a string from `pos` to its closing `"` or next `{`.
     /// `first` is false when it continues after an interpolation's `}`,
-    /// which `start` holds.
-    pub(super) fn string_text(&mut self, start: usize, string_start: usize, first: bool) {
+    /// which `start` holds; `block` is true in a multiline string.
+    pub(super) fn string_text(
+        &mut self,
+        start: usize,
+        string_start: usize,
+        first: bool,
+        block: bool,
+    ) {
         let mut value = String::new();
         loop {
             let Some(c) = self.peek_char() else {
+                if block {
+                    return self.block_unclosed();
+                }
                 return self.string_unclosed(string_start);
             };
+            if block {
+                match self.block_step(&mut value) {
+                    Step::Plain => {}
+                    Step::Consumed => continue,
+                    Step::Closed => {
+                        let kind = if first {
+                            TokenKind::Str(value)
+                        } else {
+                            TokenKind::StrEnd(value)
+                        };
+                        self.push(kind, start);
+                        return self.finish_block();
+                    }
+                }
+            }
             match c {
                 '\n' => return self.string_unclosed(string_start),
                 '\r' if self.byte_at(1) == Some(b'\n') => {
@@ -78,6 +105,7 @@ impl Lexer<'_> {
                         brace,
                         depth: 0,
                         parens: 0,
+                        block,
                     });
                     return;
                 }
@@ -108,11 +136,11 @@ impl Lexer<'_> {
                 return true;
             }
             '}' => {
-                let string_start = interp.string_start;
+                let (string_start, block) = (interp.string_start, interp.block);
                 self.interp.pop();
                 let start = self.pos;
                 self.pos += 1;
-                self.string_text(start, string_start, false);
+                self.string_text(start, string_start, false, block);
                 return true;
             }
             '"' => {
@@ -120,7 +148,7 @@ impl Lexer<'_> {
                 return true;
             }
             '\n' => {
-                self.interp_unclosed();
+                self.line_ends_in_interpolation();
                 return true;
             }
             _ => {}
@@ -128,8 +156,29 @@ impl Lexer<'_> {
         false
     }
 
-    /// A line or the input ends inside the innermost interpolation: the
-    /// string it belongs to never ends.
+    /// A line or the input ends inside an interpolation. In a multiline
+    /// string the `{` is the mistake, and its text goes on; otherwise the
+    /// string never ends.
+    fn line_ends_in_interpolation(&mut self) {
+        match self.interp.first().copied() {
+            Some(bottom) if bottom.block => self.resume_block(bottom),
+            _ => self.interp_unclosed(),
+        }
+    }
+
+    /// E0111 at the innermost `{`, every interpolation ended, and the
+    /// multiline string `bottom` belongs to lexed on from here.
+    fn resume_block(&mut self, bottom: Interp) {
+        let inner = self.interp.last().copied().unwrap_or(bottom);
+        self.interp.clear();
+        let help = "an interpolation in a multiline string closes on its line";
+        let at = inner.brace;
+        self.interp_error(at, at + 1, "`{` in a string is never closed", help);
+        self.string_text(self.pos, bottom.string_start, false, true);
+    }
+
+    /// The input ends inside the innermost interpolation: the string it
+    /// belongs to never ends.
     fn interp_unclosed(&mut self) {
         if let Some(interp) = self.interp.pop() {
             self.string_unclosed(interp.string_start);
@@ -140,6 +189,11 @@ impl Lexer<'_> {
     /// interpolation, the missing `}` is the likely mistake: E0111 at that
     /// `{`. Otherwise E0102. Either way every open interpolation ends.
     fn string_unclosed(&mut self, string_start: usize) {
+        if let Some(bottom) = self.interp.first().copied()
+            && bottom.block
+        {
+            return self.resume_block(bottom);
+        }
         match self.interp.last().copied() {
             Some(outer) => {
                 self.interp.clear();
@@ -153,7 +207,7 @@ impl Lexer<'_> {
 
     /// At the end of input: a string whose interpolation never closed.
     pub(super) fn finish_interpolation(&mut self) {
-        self.interp_unclosed();
+        self.line_ends_in_interpolation();
     }
 
     fn interp_error(&mut self, start: usize, end: usize, message: &str, help: &str) {

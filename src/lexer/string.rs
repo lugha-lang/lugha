@@ -2,7 +2,9 @@
 //!
 //! A string may not contain a raw line break: an unclosed string ends at the
 //! end of its line, so one missing `"` can't swallow the rest of the file.
+//! Multiline strings, `"""`, are `lexer::text_block`'s.
 
+use super::text_block::Step;
 use super::{Lexer, TokenKind};
 use crate::diagnostic::Diagnostic;
 use crate::span::Span;
@@ -11,16 +13,19 @@ impl Lexer<'_> {
     /// Lexes a string literal starting at `start`, which holds `"`.
     /// Interpolations are lexed in `lexer::interp`.
     pub(super) fn string(&mut self, start: usize) {
+        if self.src[start..].starts_with("\"\"\"") {
+            return self.text_block(start);
+        }
         self.pos += 1;
         if self.after_format() {
-            return self.template(start);
+            return self.template(start, false);
         }
-        self.string_text(start, start, true);
+        self.string_text(start, start, true, false);
     }
 
     /// Whether the tokens so far end in `format (`, not after a `.`: the
     /// intrinsic's template comes next.
-    fn after_format(&self) -> bool {
+    pub(super) fn after_format(&self) -> bool {
         match self.tokens.as_slice() {
             [.., before, name, paren] => {
                 paren.kind == TokenKind::LParen
@@ -35,12 +40,24 @@ impl Lexer<'_> {
         }
     }
 
-    /// A `format` template after its `"`: escapes decoded, braces kept
-    /// as written for `template` to read, so nothing interpolates.
-    fn template(&mut self, start: usize) {
+    /// A `format` template after its `"` (or a block's first line):
+    /// escapes decoded, braces kept as written for `template` to read, so
+    /// nothing interpolates.
+    pub(super) fn template(&mut self, start: usize, block: bool) {
         let mut value = String::new();
         loop {
+            if block {
+                match self.block_step(&mut value) {
+                    Step::Plain => {}
+                    Step::Consumed => continue,
+                    Step::Closed => {
+                        self.push(TokenKind::Str(value), start);
+                        return self.finish_block();
+                    }
+                }
+            }
             match self.peek_char() {
+                None if block => return self.block_unclosed(),
                 None | Some('\n') => return self.unterminated(start),
                 Some('\r') if self.byte_at(1) == Some(b'\n') => return self.unterminated(start),
                 Some('"') => {
