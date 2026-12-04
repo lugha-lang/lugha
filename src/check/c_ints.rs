@@ -239,8 +239,9 @@ mod tests {
             .values()
             .filter(|t| matches!(t, Type::CInt(_)))
             .count();
-        // Each of the thirteen written in the declarations above.
-        assert_eq!(written, 13);
+        // Each of the thirteen written in the declarations above, and the
+        // prelude's `$Bytes` length.
+        assert_eq!(written, 14);
         let fields = &checked.structs["Mixed"];
         assert!(matches!(fields[0].1, Type::CInt(_)), "{fields:?}");
     }
