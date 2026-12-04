@@ -1,0 +1,99 @@
+/**
+ * std.$http_client: the client's side of `std.http` that every request
+ * shares: connecting and sending the request, and reading the response's
+ * head. Bundled sources only.
+ */
+import std.tls;
+import std.$http_limits { Limits };
+import std.$http_wire { Fail, Reader, clean, digits, lower, token, visible };
+
+/** `addr`, or `address` (an IP literal) at `addr`'s port, as `std.tls` connects. */
+fun pinned(addr: string, address: string): Result<string, string> {
+    if address == "" {
+        return Ok(addr);
+    }
+    let ip = match $os.net_resolve(address, 1) {
+        .Ok(ip) => ip,
+        .Err(_) => {
+            return Err("address must be an IP address: {address}");
+        }
+    };
+    let parts = addr.split(":");
+    let port = parts[parts.len - 1];
+    Ok(if ip.contains(":") { "[{ip}]:{port}" } else { "{ip}:{port}" })
+}
+
+/** Connects for `url` (`https://` verified, `ca_pem` trusted too) and sends the request; the connection, its response still to read. */
+fun send_request(net: Net, method: string, url: string, headers: Map<string, string>, body: u8[], limits: Limits, ca_pem: string, address: string): Result<Conn, string> {
+    let secure = url.starts_with("https://");
+    if !(secure || url.starts_with("http://")) || !token(method) {
+        return Err("bad URL");
+    }
+    let rest = url.slice(if secure { 8 } else { 7 }, url.len);
+    let mut cut_at = rest.len;
+    let raw = rest.to_bytes();
+    for i in 0..raw.len {
+        if (raw[i] == 47 || raw[i] == 63) && i < cut_at {
+            cut_at = i;
+        }
+    }
+    let host = rest.slice(0, cut_at);
+    let path = if cut_at == rest.len { "/" } else if rest.slice(cut_at, cut_at + 1) == "?" { "/" + rest.slice(cut_at, rest.len) } else { rest.slice(cut_at, rest.len) };
+    if host.len == 0 || !visible(host) || !visible(path) {
+        return Err("bad URL");
+    }
+    let port = if secure { ":443" } else { ":80" };
+    let addr = if host.ends_with("]") || !host.contains(":") { host + port } else { host };
+    let conn = if secure {
+        let c: Conn = tls.connect_with(net, addr, tls.Options { ca_pem: ca_pem, timeout_ms: limits.timeout_ms, address: address })?;
+        c
+    } else {
+        net.connect_timeout(pinned(addr, address)?, limits.timeout_ms)?
+    };
+    conn.set_timeout(limits.timeout_ms);
+    let mut head = "{method} {path} HTTP/1.1\r\nhost: {host}\r\ncontent-length: {body.len}\r\nconnection: close\r\n";
+    for (name, value) of headers {
+        let lname = lower(name);
+        if lname != "host" && lname != "content-length" && lname != "connection" && token(name) && clean(value) {
+            head = head + lname + ": " + value + "\r\n";
+        }
+    }
+    let sent = match conn.write((head + "\r\n").to_bytes()) {
+        .Ok(_) => conn.write(body),
+        .Err(e) => Err(e),
+    };
+    match sent {
+        .Ok(_) => Ok(conn),
+        .Err(e) => {
+            conn.close();
+            Err(e)
+        }
+    }
+}
+
+/** A response's status and headers, after any `1xx` responses before it. */
+fun read_head(mut reader: Reader, limits: Limits): Result<(i64, Map<string, string>), string> {
+    let mut status = 100;
+    let mut headers: Map<string, string> = Map {};
+    while status >= 100 && status < 200 {
+        let line = reader.line(limits.line, 400).map_err(failure)?.ok_or("malformed response")?;
+        let text = string_from_utf8(line).map_err(fun(_e: string): string = "malformed response")?;
+        let parts = text.split(" ");
+        if parts.len < 2 || !parts[0].starts_with("HTTP/1.") || parts[1].len != 3 {
+            return Err("malformed response");
+        }
+        status = digits(parts[1]).ok_or("malformed response")?;
+        headers = reader.headers(limits.headers, limits.header_count).map_err(failure)?;
+    }
+    Ok((status, headers))
+}
+
+/** What a failed read means to the client. */
+fun failure(f: Fail): string {
+    match f {
+        .Status(413) => "response too large",
+        .Status(408) => "timed out",
+        .Status(_) => "malformed response",
+        .Gone(e) => e,
+    }
+}

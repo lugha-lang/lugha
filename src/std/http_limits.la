@@ -1,0 +1,31 @@
+/**
+ * std.$http_limits: `Limits`, how much `std.http` reads from the other
+ * side, shared by the server, the client and streams; `std.http`
+ * re-exports it. Bundled sources only.
+ */
+
+/**
+ * How much is read from the other side before it is refused (`limits()`
+ * gives the defaults): a request by the server, a response by the client.
+ */
+public struct Limits {
+    /** The request line, in bytes (8192): longer is 414. */
+    public line: i64,
+    /** All the header lines together, in bytes (8192): more is 431. */
+    public headers: i64,
+    /** How many headers (100): more is 431. */
+    public header_count: i64,
+    /** The body, in bytes (1048576): more is 413. For a `Stream`, one line or one event. */
+    public body: i64,
+    /** Milliseconds for a whole request to arrive, and for a write (30000). For a `Stream`, for its head and for each read's next bytes. */
+    public timeout_ms: i64,
+} with Eq
+
+/** The default limits. */
+public fun limits(): Limits = Limits {
+    line: 8192,
+    headers: 8192,
+    header_count: 100,
+    body: 1048576,
+    timeout_ms: 30000,
+};

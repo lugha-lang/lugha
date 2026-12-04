@@ -33,6 +33,9 @@ pub const STD: &[(&str, &str)] = &[
     ("toml", include_str!("std/toml.la")),
     // Internal to `std.http`: a `$` name no program can write.
     ("$http_wire", include_str!("std/http_wire.la")),
+    ("$http_limits", include_str!("std/http_limits.la")),
+    ("$http_client", include_str!("std/http_client.la")),
+    ("$http_stream", include_str!("std/http_stream.la")),
     // Internal to `std.toml`.
     ("$toml_value", include_str!("std/toml_value.la")),
     ("$toml_strings", include_str!("std/toml_strings.la")),

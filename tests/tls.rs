@@ -264,6 +264,8 @@ fun main(console: Console, net: Net, fs: Fs, root: Scope) {
     let opts = tls.Options { ca_pem: pem(fs, \"ca.pem\"), ..tls.options() };
     let res = http.request_tls(net, \"POST\", \"https://localhost:{port}/x\", Map {}, \"b\".to_bytes(), opts).unwrap();
     console.println(\"{res.status} {res.text().unwrap()}\");
+    let mut s = http.open_with(net, \"GET\", \"https://localhost:{port}/s\", Map {}, [], http.limits(), opts).unwrap();
+    console.println(\"{s.status} {s.text().unwrap()} {s.read().debug()}\");
     match http.get(net, \"https://localhost:{port}/\") {
         .Ok(_) => console.println(\"?\"),
         .Err(e) => console.println(e),
@@ -275,7 +277,7 @@ fun main(console: Console, net: Net, fs: Fs, root: Scope) {
         return;
     };
     case.runs(
-        "200 secure POST /x\ncertificate verify failed: unable to get local issuer certificate\ntrue\n",
+        "200 secure POST /x\n200 secure GET /s Ok(None)\ncertificate verify failed: unable to get local issuer certificate\ntrue\n",
     );
 }
 

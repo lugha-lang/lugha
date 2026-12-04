@@ -1,0 +1,479 @@
+/**
+ * std.$http_stream: `Stream`, a response whose body is read as it arrives:
+ * as bytes, lines or Server-Sent Events, and `open`, which starts one.
+ * Bundled sources only; `std.http` re-exports them.
+ */
+import std.tls;
+import std.$http_client { failure, read_head, send_request };
+import std.$http_limits { Limits, limits };
+import std.$http_wire { Reader, cut, digits, hex, lower };
+
+/** How a streamed body ends. */
+enum Framing {
+    /** `chunked`: the bytes left in the current chunk, 0 before a size line. */
+    Chunked(i64),
+    /** `content-length`: the bytes left. */
+    Length(i64),
+    /** Neither: the connection's end. */
+    ToEnd,
+    /** It has ended. */
+    Done,
+}
+
+/** One Server-Sent Event, as `Stream.event` gives it. */
+public struct Event {
+    /** Its type: the `event` field, or `"message"` without one. */
+    public event: string,
+    /** Its `data` lines, joined with a line break. */
+    public data: string,
+    /** The last `id` the stream sent, in this event or before it; `""` before any. */
+    public id: string,
+    /** The `retry` field, in milliseconds, when this event had a valid one. */
+    public retry: Option<i64>,
+} with Eq
+
+/**
+ * A response whose body is read as it arrives, from `http.open`: as bytes
+ * (`read`), lines (`line`), Server-Sent Events (`event`), or all that is
+ * left (`text`). The three share one buffer. The connection closes at the
+ * body's end, on any failure, and on `close`; leaving early, `defer s.close()`.
+ */
+public struct Stream {
+    /** The status code: 200, 429, … */
+    public status: i64,
+    /** Header names in lower case. */
+    public headers: Map<string, string>,
+    reader: Reader,
+    framing: Framing,
+    /** Body bytes taken off the framing and not yet given out, from `at`. */
+    body: u8[],
+    at: i64,
+    /** One line's or one event's most bytes. */
+    max: i64,
+    timeout_ms: i64,
+    last_id: string,
+    /** The first line has been read: a byte-order mark is skipped only before it. */
+    started: bool,
+    /** The connection is still open. */
+    open: bool,
+    /** `close` was called, or a read failed. */
+    closed: bool,
+}
+
+/** The `Stream` of a response whose head `reader` has read. */
+fun stream_of(reader: Reader, status: i64, headers: Map<string, string>, method: string, limits: Limits): Result<Stream, string> {
+    let coding = headers.get("transfer-encoding");
+    let length = headers.get("content-length");
+    let framing = if method == "HEAD" || status == 204 || status == 304 {
+        Framing.Done
+    } else if coding.is_some() && length.is_some() {
+        return Err("malformed response");
+    } else if let .Some(c) = coding {
+        if lower(c.trim()) != "chunked" {
+            return Err("malformed response");
+        }
+        Framing.Chunked(0)
+    } else if let .Some(n) = length {
+        Framing.Length(digits(n.trim()).ok_or("malformed response")?)
+    } else {
+        Framing.ToEnd
+    };
+    let mut s = Stream {
+        status: status,
+        headers: headers,
+        reader: reader,
+        framing: framing,
+        body: [],
+        at: 0,
+        max: limits.body,
+        timeout_ms: limits.timeout_ms,
+        last_id: "",
+        started: false,
+        open: true,
+        closed: false,
+    };
+    if let .Done = s.framing {
+        s.finish();
+    }
+    Ok(s)
+}
+
+/** Sends a request and reads the response's head: the `Stream` of its body. */
+fun open_stream(net: Net, method: string, url: string, headers: Map<string, string>, body: u8[], limits: Limits, ca_pem: string, address: string): Result<Stream, string> {
+    let mut sent = headers;
+    let asked = headers.keys().any(fun(k: string): bool = lower(k) == "accept-encoding");
+    // A compressed stream couldn't be read: ask for the bytes as they are.
+    if !asked {
+        sent["accept-encoding"] = "identity";
+    }
+    let conn = send_request(net, method, url, sent, body, limits, ca_pem, address)?;
+    let mut reader = Reader { conn: conn, buf: [], pos: 0, deadline: $os.now_ms() + limits.timeout_ms };
+    let head = read_head(mut reader, limits);
+    let made = match head {
+        .Ok((status, got)) => stream_of(reader, status, got, method, limits),
+        .Err(e) => Err(e),
+    };
+    if made.is_err() {
+        conn.close();
+    }
+    made
+}
+
+/**
+ * A request whose response is read as it arrives: returns once the status
+ * and headers are in, the body then read from the `Stream` as bytes, lines
+ * or Server-Sent Events. Asks for the body uncompressed (`accept-encoding:
+ * identity`) unless `headers` names an encoding. The default limits: each
+ * read waits up to 30 s for more, a line or event holds up to 1 MiB.
+ * @param net the network to connect through
+ * @param method `GET`, `POST`, …
+ * @param url `http://` or `https://host[:port]/path?query`
+ * @param headers extra headers
+ * @param body the bytes, `[]` for none
+ */
+public fun open(net: Net, method: string, url: string, headers: Map<string, string>, body: u8[]): Result<Stream, string> =
+    open_stream(net, method, url, headers, body, limits(), "", "");
+
+/**
+ * `open` with other limits and trust: `limits.timeout_ms` for the head and
+ * each read, `limits.body` for one line or event; `opts.ca_pem` trusted for
+ * `https://`, `opts.address` connected to, and `opts.timeout_ms`, when not
+ * 0, in place of `limits.timeout_ms`.
+ * @param net the network to connect through
+ * @param method `GET`, `POST`, …
+ * @param url `http://` or `https://host[:port]/path?query`
+ * @param headers extra headers
+ * @param body the bytes
+ * @param limits what to accept from the server
+ * @param opts what to trust
+ */
+public fun open_with(net: Net, method: string, url: string, headers: Map<string, string>, body: u8[], limits: Limits, opts: tls.Options): Result<Stream, string> {
+    let mut l = limits;
+    if opts.timeout_ms > 0 {
+        l.timeout_ms = opts.timeout_ms;
+    }
+    open_stream(net, method, url, headers, body, l, opts.ca_pem, opts.address)
+}
+
+impl Stream {
+    /**
+     * A header's value.
+     * @param name its name, in any case
+     */
+    public fun header(self, name: string): Option<string> = self.headers.get(lower(name));
+
+    /**
+     * The body's next bytes as they arrive, at most 65536.
+     * @returns `None` once the body has ended; `Err` on a failure, or after `close`
+     */
+    public fun read(mut self): Result<Option<u8[]>, string> {
+        if self.closed {
+            return Err("stream closed");
+        }
+        if self.at < self.body.len {
+            let left = cut(self.body, self.at, self.body.len);
+            self.body = [];
+            self.at = 0;
+            return Ok(Some(left));
+        }
+        let got = self.piece();
+        if got.is_err() {
+            self.shut();
+        }
+        got
+    }
+
+    /**
+     * The body's next line, without its end (`\n`, `\r\n` or `\r`), as soon
+     * as it is complete; a last line without an end at the body's end.
+     * @returns `None` after the last line; `Err` for a line over `limits.body`
+     * bytes, one that isn't UTF-8, a failure, or after `close`
+     */
+    public fun line(mut self): Result<Option<string>, string> {
+        if self.closed {
+            return Err("stream closed");
+        }
+        let got: Result<Option<string>, string> = match self.raw_line("line too long") {
+            .Ok(.Some(bytes)) => match string_from_utf8(bytes) {
+                .Ok(text) => Ok(Some(text)),
+                .Err(_) => Err("malformed line"),
+            },
+            .Ok(.None) => Ok(None),
+            .Err(e) => Err(e),
+        };
+        if got.is_err() {
+            self.shut();
+        }
+        got
+    }
+
+    /**
+     * The next Server-Sent Event: `data` lines joined, `event` and `id` and
+     * `retry` kept, comments and events without `data` skipped.
+     * @returns `None` at the body's end, an unfinished event dropped; `Err`
+     * for an event over `limits.body` bytes, one that isn't UTF-8, a failure,
+     * or after `close`
+     */
+    public fun event(mut self): Result<Option<Event>, string> {
+        if self.closed {
+            return Err("stream closed");
+        }
+        let got = self.next_event();
+        if got.is_err() {
+            self.shut();
+        }
+        got
+    }
+
+    /**
+     * The rest of the body as text: an error's message, say.
+     * @returns `Err` past `limits.body` bytes, for bytes that aren't UTF-8,
+     * on a failure, or after `close`
+     */
+    public fun text(mut self): Result<string, string> {
+        if self.closed {
+            return Err("stream closed");
+        }
+        let got = self.rest_text();
+        if got.is_err() {
+            self.shut();
+        }
+        got
+    }
+
+    /** Closes the connection; reading afterwards is `Err`. Twice, or after the end, is fine. */
+    public fun close(mut self) {
+        self.shut();
+    }
+
+    fun shut(mut self) {
+        if self.open {
+            self.reader.conn.close();
+            self.open = false;
+        }
+        self.closed = true;
+    }
+
+    /** The body has ended: its connection closes, the stream stays readable. */
+    fun finish(mut self) {
+        self.framing = Framing.Done;
+        if self.open {
+            self.reader.conn.close();
+            self.open = false;
+        }
+    }
+
+    /** At most `n` bytes off the connection, waiting at most the timeout; `None` at its end. */
+    fun take(mut self, n: i64): Result<Option<u8[]>, string> {
+        if self.reader.buf.len == self.reader.pos {
+            self.reader.deadline = $os.now_ms() + self.timeout_ms;
+            if !self.reader.fill().map_err(failure)? {
+                return Ok(None);
+            }
+        }
+        let have = self.reader.buf.len - self.reader.pos;
+        let end = self.reader.pos + if n < have { n } else { have };
+        let got = cut(self.reader.buf, self.reader.pos, end);
+        self.reader.pos = end;
+        Ok(Some(got))
+    }
+
+    /** The body's next bytes by its framing, at most 65536; `None` at its end. */
+    fun piece(mut self): Result<Option<u8[]>, string> {
+        loop {
+            match self.framing {
+                .Done => {
+                    return Ok(None);
+                }
+                .ToEnd => {
+                    let got = self.take(65536)?;
+                    if got.is_none() {
+                        self.finish();
+                    }
+                    return Ok(got);
+                }
+                .Length(left) => {
+                    if left == 0 {
+                        self.finish();
+                        return Ok(None);
+                    }
+                    let got = self.take(if left < 65536 { left } else { 65536 })?.ok_or("malformed response")?;
+                    self.framing = Framing.Length(left - got.len);
+                    return Ok(Some(got));
+                }
+                .Chunked(0) => {
+                    self.reader.deadline = $os.now_ms() + self.timeout_ms;
+                    let line = self.reader.line(1024, 400).map_err(failure)?.ok_or("malformed response")?;
+                    let size = hex(line).ok_or("malformed response")?;
+                    if size == 0 {
+                        // Trailers, up to the empty line: dropped.
+                        while self.reader.line(8192, 431).map_err(failure)?.ok_or("malformed response")?.len > 0 {}
+                        self.finish();
+                        return Ok(None);
+                    }
+                    self.framing = Framing.Chunked(size);
+                }
+                .Chunked(left) => {
+                    let got = self.take(if left < 65536 { left } else { 65536 })?.ok_or("malformed response")?;
+                    if got.len == left {
+                        self.reader.deadline = $os.now_ms() + self.timeout_ms;
+                        if self.reader.line(0, 400).map_err(failure)?.ok_or("malformed response")?.len != 0 {
+                            return Err("malformed response");
+                        }
+                    }
+                    self.framing = Framing.Chunked(left - got.len);
+                    return Ok(Some(got));
+                }
+            }
+        }
+    }
+
+    /**
+     * The next line's bytes without its end; a last line without one at the
+     * body's end. A `\r` last in the buffer waits for the next byte, which
+     * may be its `\n`. Longer than `max`: `Err(too_long)`.
+     */
+    fun raw_line(mut self, too_long: string): Result<Option<u8[]>, string> {
+        let mut from = self.at;
+        loop {
+            let mut i = from;
+            while i < self.body.len {
+                let b = self.body[i];
+                if b == 10 || (b == 13 && i + 1 < self.body.len) {
+                    if i - self.at > self.max {
+                        return Err(too_long);
+                    }
+                    let line = cut(self.body, self.at, i);
+                    let crlf = b == 13 && self.body[i + 1] == 10;
+                    self.at = i + if crlf { 2 } else { 1 };
+                    return Ok(Some(line));
+                }
+                if b == 13 {
+                    break;
+                }
+                i += 1;
+            }
+            if i - self.at > self.max {
+                return Err(too_long);
+            }
+            match self.piece()? {
+                .Some(more) => {
+                    if self.at > 0 {
+                        self.body = cut(self.body, self.at, self.body.len);
+                        i -= self.at;
+                        self.at = 0;
+                    }
+                    for b of more {
+                        self.body.push(b);
+                    }
+                    from = i;
+                }
+                .None => {
+                    if self.at == self.body.len {
+                        return Ok(None);
+                    }
+                    let n = self.body.len;
+                    let end = if self.body[n - 1] == 13 { n - 1 } else { n };
+                    let line = cut(self.body, self.at, end);
+                    self.at = n;
+                    return Ok(Some(line));
+                }
+            }
+        }
+    }
+
+    /** Lines up to the blank one ending an event with `data`, by the standard's rules. */
+    fun next_event(mut self): Result<Option<Event>, string> {
+        let mut kind = "";
+        let mut data = "";
+        let mut has_data = false;
+        let mut retry: Option<i64> = None;
+        loop {
+            let mut bytes = match self.raw_line("event too large")? {
+                .Some(b) => b,
+                .None => {
+                    return Ok(None);
+                }
+            };
+            if !self.started {
+                self.started = true;
+                if bytes.len >= 3 && bytes[0] == 239 && bytes[1] == 187 && bytes[2] == 191 {
+                    bytes = cut(bytes, 3, bytes.len);
+                }
+            }
+            let text = match string_from_utf8(bytes) {
+                .Ok(t) => t,
+                .Err(_) => {
+                    return Err("malformed event");
+                }
+            };
+            if text.len == 0 {
+                if has_data {
+                    let event = if kind == "" { "message" } else { kind };
+                    return Ok(Some(Event { event: event, data: data, id: self.last_id, retry: retry }));
+                }
+                kind = "";
+                retry = None;
+                continue;
+            }
+            if text.starts_with(":") {
+                continue;
+            }
+            let (field, value) = split_field(text);
+            if field == "event" {
+                kind = value;
+            } else if field == "data" {
+                data = if has_data { data + "\n" + value } else { value };
+                has_data = true;
+                if data.len > self.max {
+                    return Err("event too large");
+                }
+            } else if field == "id" {
+                // An id holding NUL is ignored, as the standard says.
+                if !value.contains("\0") {
+                    self.last_id = value;
+                }
+            } else if field == "retry" {
+                if let .Some(ms) = digits(value) {
+                    retry = Some(ms);
+                }
+            }
+        }
+    }
+
+    /** Everything left, buffered bytes first, as UTF-8. */
+    fun rest_text(mut self): Result<string, string> {
+        let mut all = cut(self.body, self.at, self.body.len);
+        self.body = [];
+        self.at = 0;
+        loop {
+            if all.len > self.max {
+                return Err("response too large");
+            }
+            match self.piece()? {
+                .Some(more) => {
+                    for b of more {
+                        all.push(b);
+                    }
+                }
+                .None => {
+                    break;
+                }
+            }
+        }
+        string_from_utf8(all).map_err(fun(_e: string): string = "malformed response")
+    }
+}
+
+/** `field: value`, one space after the colon dropped; a line without a colon is a field with an empty value. */
+fun split_field(line: string): (string, string) {
+    let bytes = line.to_bytes();
+    for i in 0..bytes.len {
+        if bytes[i] == 58 {
+            let value = line.slice(i + 1, line.len);
+            let value = if value.starts_with(" ") { value.slice(1, value.len) } else { value };
+            return (line.slice(0, i), value);
+        }
+    }
+    (line, "")
+}

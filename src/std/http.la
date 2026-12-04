@@ -15,7 +15,10 @@
 // Named `js` here: `json` is this module's response builder.
 import std.json as js;
 import std.tls;
-import std.$http_wire { Fail, Head, Reader, clean, digits, lower, reason, token, visible };
+import std.$http_wire { Fail, Head, Reader, clean, lower, reason, token };
+import std.$http_client { failure, read_head, send_request };
+public import std.$http_limits { Limits, limits };
+public import std.$http_stream { Event, Stream, open, open_with };
 
 /** A request as the server received it. */
 public struct Request {
@@ -43,28 +46,6 @@ public struct Response {
     public body: u8[],
 } with Eq
 
-/** How much the server reads before it refuses a request (`limits()` gives the defaults). */
-public struct Limits {
-    /** The request line, in bytes (8192): longer is 414. */
-    public line: i64,
-    /** All the header lines together, in bytes (8192): more is 431. */
-    public headers: i64,
-    /** How many headers (100): more is 431. */
-    public header_count: i64,
-    /** The body, in bytes (1048576): more is 413. */
-    public body: i64,
-    /** Milliseconds for a whole request to arrive, and for a write (30000). */
-    public timeout_ms: i64,
-} with Eq
-
-/** The default limits. */
-public fun limits(): Limits = Limits {
-    line: 8192,
-    headers: 8192,
-    header_count: 100,
-    body: 1048576,
-    timeout_ms: 30000,
-};
 
 /**
  * A `text/plain` response.
@@ -368,97 +349,18 @@ public fun request_tls_with(net: Net, method: string, url: string, headers: Map<
     exchange(net, method, url, headers, body, l, opts.ca_pem, opts.address)
 }
 
-/** `addr`, or `address` (an IP literal) at `addr`'s port, as `std.tls` connects. */
-fun pinned(addr: string, address: string): Result<string, string> {
-    if address == "" {
-        return Ok(addr);
-    }
-    let ip = match $os.net_resolve(address, 1) {
-        .Ok(ip) => ip,
-        .Err(_) => {
-            return Err("address must be an IP address: {address}");
-        }
-    };
-    let parts = addr.split(":");
-    let port = parts[parts.len - 1];
-    Ok(if ip.contains(":") { "[{ip}]:{port}" } else { "{ip}:{port}" })
-}
-
 /** One request on its own connection; `https://` verified (and `ca_pem` trusted). */
 fun exchange(net: Net, method: string, url: string, headers: Map<string, string>, body: u8[], limits: Limits, ca_pem: string, address: string): Result<Response, string> {
-    let secure = url.starts_with("https://");
-    if !(secure || url.starts_with("http://")) || !token(method) {
-        return Err("bad URL");
-    }
-    let rest = url.slice(if secure { 8 } else { 7 }, url.len);
-    let mut cut_at = rest.len;
-    let raw = rest.to_bytes();
-    for i in 0..raw.len {
-        if (raw[i] == 47 || raw[i] == 63) && i < cut_at {
-            cut_at = i;
-        }
-    }
-    let host = rest.slice(0, cut_at);
-    let path = if cut_at == rest.len { "/" } else if rest.slice(cut_at, cut_at + 1) == "?" { "/" + rest.slice(cut_at, rest.len) } else { rest.slice(cut_at, rest.len) };
-    if host.len == 0 || !visible(host) || !visible(path) {
-        return Err("bad URL");
-    }
-    let port = if secure { ":443" } else { ":80" };
-    let addr = if host.ends_with("]") || !host.contains(":") { host + port } else { host };
-    let conn = if secure {
-        let c: Conn = tls.connect_with(net, addr, tls.Options { ca_pem: ca_pem, timeout_ms: limits.timeout_ms, address: address })?;
-        c
-    } else {
-        net.connect_timeout(pinned(addr, address)?, limits.timeout_ms)?
-    };
-    conn.set_timeout(limits.timeout_ms);
-    let mut head = "{method} {path} HTTP/1.1\r\nhost: {host}\r\ncontent-length: {body.len}\r\nconnection: close\r\n";
-    for (name, value) of headers {
-        let lname = lower(name);
-        if lname != "host" && lname != "content-length" && lname != "connection" && token(name) && clean(value) {
-            head = head + lname + ": " + value + "\r\n";
-        }
-    }
-    let sent = conn.write((head + "\r\n").to_bytes());
-    let result = match sent {
-        .Ok(_) => {
-            match conn.write(body) {
-                .Ok(_) => read_response(conn, method, limits),
-                .Err(e) => Err(e),
-            }
-        }
-        .Err(e) => Err(e),
-    };
+    let conn = send_request(net, method, url, headers, body, limits, ca_pem, address)?;
+    let result = read_response(conn, method, limits);
     conn.close();
     result
 }
 
 fun read_response(conn: Conn, method: string, limits: Limits): Result<Response, string> {
     let mut reader = Reader { conn: conn, buf: [], pos: 0, deadline: $os.now_ms() + limits.timeout_ms };
-    let mut status = 100;
-    let mut headers: Map<string, string> = Map {};
-    // `100 Continue` and other 1xx responses come before the real one.
-    while status >= 100 && status < 200 {
-        let line = reader.line(limits.line, 400).map_err(failure)?.ok_or("malformed response")?;
-        let text = string_from_utf8(line).map_err(fun(_e: string): string = "malformed response")?;
-        let parts = text.split(" ");
-        if parts.len < 2 || !parts[0].starts_with("HTTP/1.") || parts[1].len != 3 {
-            return Err("malformed response");
-        }
-        status = digits(parts[1]).ok_or("malformed response")?;
-        headers = reader.headers(limits.headers, limits.header_count).map_err(failure)?;
-    }
+    let (status, headers) = read_head(mut reader, limits)?;
     let none = method == "HEAD" || status == 204 || status == 304;
     let body = if none { [] } else { reader.body(headers, limits.body, true).map_err(failure)? };
     Ok(Response { status: status, headers: headers, body: body })
 }
-
-fun failure(f: Fail): string {
-    match f {
-        .Status(413) => "response too large",
-        .Status(408) => "timed out",
-        .Status(_) => "malformed response",
-        .Gone(e) => e,
-    }
-}
-
