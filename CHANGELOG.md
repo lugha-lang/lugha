@@ -195,6 +195,7 @@ Never deleted. Older entries are never modified.
 
 ### Changed
 - A Windows build writes only its `.exe` (milestone 276, PRP-301): no 2.4 MB `.pdb` beside it, which described only zig's C libraries, since lughac emits no debug information for Lugha code. The `.exe` is about a third smaller; panics unwind as before.
+- `lughac`'s version is `0.18.35`: bytes across an export, `u8[]` and `Option<u8[]>`, as C's pointer and count in and `LughaBytes` out, Kotlin's `ByteArray` (milestone 308, PRP-324).
 - `lughac`'s version is `0.18.34`: header folders per target, so a package's C files find headers built for the target, `LUGHA_INCLUDE_<TARGET>` (milestone 307, PRP-323).
 - `lughac`'s version is `0.18.33`: actors build their own state, so an actor can own what isn't sendable (milestone 306, PRP-322).
 - `lughac`'s version is `0.18.32`: scopes C opens and closes, so a library's tasks and actors outlive the call that starts them (milestone 305, PRP-321).
