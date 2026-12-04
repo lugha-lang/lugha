@@ -198,6 +198,7 @@ Never deleted. Older entries are never modified.
 
 ### Changed
 - A Windows build writes only its `.exe` (milestone 276, PRP-301): no 2.4 MB `.pdb` beside it, which described only zig's C libraries, since lughac emits no debug information for Lugha code. The `.exe` is about a third smaller; panics unwind as before.
+- `lughac`'s version is `0.18.38`: raw strings, `r"…"`, `r#"…"#` and raw multiline strings `r"""`, text taken exactly as written with no escapes or interpolation (milestone 311, PRP-327).
 - `lughac`'s version is `0.18.37`: streamed HTTP responses, `http.open` and a `Stream` read as bytes, lines or Server-Sent Events, for model APIs and anything else a server streams (milestone 310, PRP-326).
 - `lughac`'s version is `0.18.36`: multiline strings, `"""` with the closing line setting the margin, a language tag editors colour and W0110 for values interpolated into SQL (milestone 309, PRP-325).
 - `lughac`'s version is `0.18.35`: bytes across an export, `u8[]` and `Option<u8[]>`, as C's pointer and count in and `LughaBytes` out, Kotlin's `ByteArray` (milestone 308, PRP-324).
