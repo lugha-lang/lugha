@@ -1,0 +1,17 @@
+fun main(console: Console) {
+    let body = r"""json
+        {"model": "a-model", "messages": [{"role": "user", "content": "Hi"}]}
+        """;
+    console.print(body);
+    console.println(r"C:\Users\ann\notes.txt");
+    console.println(r"\d+\.\d+ and {not an interpolation}");
+    console.println(r#"she said "hi" \o/"#);
+    console.println(format(r"{} matched \w+", 3));
+    let latex = r#"""
+        \begin{itemize} \\
+          \item """quoted"""
+        \end{itemize}
+        """#;
+    console.print(latex);
+    console.println(r"" + r#""# + "end");
+}

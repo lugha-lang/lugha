@@ -1,0 +1,56 @@
+// SYNTAX TEST "source.lugha" "raw strings, raw blocks and raw templates"
+
+let p = r"C:\new {x}";
+//      ^^ string.quoted.double.raw.lugha punctuation.definition.string.begin.lugha
+//          ^^ string.quoted.double.raw.lugha - constant.character.escape.lugha
+//               ^^^ string.quoted.double.raw.lugha - meta.interpolation.lugha
+//                  ^ string.quoted.double.raw.lugha punctuation.definition.string.end.lugha
+//                   ^ - string
+
+let q = r#"say "hi" \o/"#;
+//      ^^^ punctuation.definition.string.begin.lugha
+//             ^^^^ string.quoted.double.raw.lugha
+//                     ^^ punctuation.definition.string.end.lugha
+//                       ^ - string
+
+let r = r = 1;
+//  ^ - string
+//      ^ - string
+
+// The text is SQL's (`meta.embedded.block.sql`) where VS Code has SQL's
+// grammar; this runner has none, so the block is a plain raw string here.
+let s = r"""sql
+//      ^^^^ string.quoted.triple.raw.lugha punctuation.definition.string.begin.lugha
+//          ^^^ entity.name.type.language.lugha
+    SELECT a FROM t WHERE b = {n} \
+//                            ^^^ string.quoted.triple.raw.lugha - meta.interpolation.lugha
+//                                ^ - constant.character.escape.lugha
+    """;
+//  ^^^ string.quoted.triple.raw.lugha punctuation.definition.string.end.lugha
+
+let t = r#"""
+//      ^^^^^ string.quoted.triple.raw.lugha
+    """
+//  ^^^ string.quoted.triple.raw.lugha - punctuation.definition.string.end.lugha
+    {x} \n
+//  ^^^ string.quoted.triple.raw.lugha - meta.interpolation.lugha
+//      ^^ string.quoted.triple.raw.lugha - constant.character.escape.lugha
+    """#;
+//  ^^^^ punctuation.definition.string.end.lugha
+//      ^ - string
+
+let u = format(r"{} matched \w+ {{", 3);
+//      ^^^^^^ support.function.format.lugha
+//             ^^ string.quoted.double.template.lugha punctuation.definition.string.begin.lugha
+//               ^^ constant.other.placeholder.lugha
+//                          ^^ - constant.character.escape.lugha
+//                              ^^ constant.character.escape.lugha
+//                                ^ punctuation.definition.string.end.lugha
+//                                   ^ - string
+
+let v = format(r#"""
+//             ^^^^^ punctuation.definition.string.begin.lugha
+    {} "items"
+//  ^^ constant.other.placeholder.lugha
+    """#, 3);
+//  ^^^^ punctuation.definition.string.end.lugha

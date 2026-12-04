@@ -49,7 +49,8 @@ impl Printer<'_> {
     /// the line it starts on, so its margin moves with its text.
     pub(super) fn literal(&self, span: Span) -> Doc {
         let written = self.text(span);
-        if !written.starts_with("\"\"\"") || !written.contains('\n') {
+        // Only a block (`"""`, `r"""`, `r#"""`) spans lines: no other literal can.
+        if !written.contains('\n') {
             return text(written);
         }
         let line = &self.src[self.src[..span.start].rfind('\n').map_or(0, |i| i + 1)..];

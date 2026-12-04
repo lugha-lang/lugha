@@ -9,8 +9,12 @@
       "patterns": [
         { "include": "#block-comment" },
         { "include": "#comment" },
+        { "include": "#format-raw-block" },
+        { "include": "#format-raw" },
         { "include": "#format-block" },
         { "include": "#format-template" },
+        { "include": "#raw-block" },
+        { "include": "#raw-string" },
         { "include": "#text-block" },
         { "include": "#string" },
         { "include": "#char" },
@@ -340,6 +344,161 @@
             { "include": "#interpolation" }
           ]
         }
+      ]
+    },
+    "raw-block": {
+      "comment": "A raw multiline string: `r`, `#`s, `\"\"\"`, an optional tag, lines, and a line holding only `\"\"\"` and the same `#`s. Nothing inside is Lugha's: a known tag's text is its language's alone.",
+      "patterns": [
+        {
+          "begin": "\\b(r(#*)\"\"\")(sql)(?=[ \\t]*$)",
+          "beginCaptures": {
+            "1": { "name": "string.quoted.triple.raw.lugha punctuation.definition.string.begin.lugha" },
+            "3": { "name": "entity.name.type.language.lugha" }
+          },
+          "end": "^[ \\t]*(\"\"\"\\2)",
+          "endCaptures": { "1": { "name": "string.quoted.triple.raw.lugha punctuation.definition.string.end.lugha" } },
+          "contentName": "meta.embedded.block.sql",
+          "patterns": [{ "include": "source.sql" }]
+        },
+        {
+          "begin": "\\b(r(#*)\"\"\")(json)(?=[ \\t]*$)",
+          "beginCaptures": {
+            "1": { "name": "string.quoted.triple.raw.lugha punctuation.definition.string.begin.lugha" },
+            "3": { "name": "entity.name.type.language.lugha" }
+          },
+          "end": "^[ \\t]*(\"\"\"\\2)",
+          "endCaptures": { "1": { "name": "string.quoted.triple.raw.lugha punctuation.definition.string.end.lugha" } },
+          "contentName": "meta.embedded.block.json",
+          "patterns": [{ "include": "source.json" }]
+        },
+        {
+          "begin": "\\b(r(#*)\"\"\")(html)(?=[ \\t]*$)",
+          "beginCaptures": {
+            "1": { "name": "string.quoted.triple.raw.lugha punctuation.definition.string.begin.lugha" },
+            "3": { "name": "entity.name.type.language.lugha" }
+          },
+          "end": "^[ \\t]*(\"\"\"\\2)",
+          "endCaptures": { "1": { "name": "string.quoted.triple.raw.lugha punctuation.definition.string.end.lugha" } },
+          "contentName": "meta.embedded.block.html",
+          "patterns": [{ "include": "text.html.basic" }]
+        },
+        {
+          "begin": "\\b(r(#*)\"\"\")(css)(?=[ \\t]*$)",
+          "beginCaptures": {
+            "1": { "name": "string.quoted.triple.raw.lugha punctuation.definition.string.begin.lugha" },
+            "3": { "name": "entity.name.type.language.lugha" }
+          },
+          "end": "^[ \\t]*(\"\"\"\\2)",
+          "endCaptures": { "1": { "name": "string.quoted.triple.raw.lugha punctuation.definition.string.end.lugha" } },
+          "contentName": "meta.embedded.block.css",
+          "patterns": [{ "include": "source.css" }]
+        },
+        {
+          "begin": "\\b(r(#*)\"\"\")(js)(?=[ \\t]*$)",
+          "beginCaptures": {
+            "1": { "name": "string.quoted.triple.raw.lugha punctuation.definition.string.begin.lugha" },
+            "3": { "name": "entity.name.type.language.lugha" }
+          },
+          "end": "^[ \\t]*(\"\"\"\\2)",
+          "endCaptures": { "1": { "name": "string.quoted.triple.raw.lugha punctuation.definition.string.end.lugha" } },
+          "contentName": "meta.embedded.block.js",
+          "patterns": [{ "include": "source.js" }]
+        },
+        {
+          "begin": "\\b(r(#*)\"\"\")(xml)(?=[ \\t]*$)",
+          "beginCaptures": {
+            "1": { "name": "string.quoted.triple.raw.lugha punctuation.definition.string.begin.lugha" },
+            "3": { "name": "entity.name.type.language.lugha" }
+          },
+          "end": "^[ \\t]*(\"\"\"\\2)",
+          "endCaptures": { "1": { "name": "string.quoted.triple.raw.lugha punctuation.definition.string.end.lugha" } },
+          "contentName": "meta.embedded.block.xml",
+          "patterns": [{ "include": "text.xml" }]
+        },
+        {
+          "begin": "\\b(r(#*)\"\"\")(yaml)(?=[ \\t]*$)",
+          "beginCaptures": {
+            "1": { "name": "string.quoted.triple.raw.lugha punctuation.definition.string.begin.lugha" },
+            "3": { "name": "entity.name.type.language.lugha" }
+          },
+          "end": "^[ \\t]*(\"\"\"\\2)",
+          "endCaptures": { "1": { "name": "string.quoted.triple.raw.lugha punctuation.definition.string.end.lugha" } },
+          "contentName": "meta.embedded.block.yaml",
+          "patterns": [{ "include": "source.yaml" }]
+        },
+        {
+          "begin": "\\b(r(#*)\"\"\")(sh)(?=[ \\t]*$)",
+          "beginCaptures": {
+            "1": { "name": "string.quoted.triple.raw.lugha punctuation.definition.string.begin.lugha" },
+            "3": { "name": "entity.name.type.language.lugha" }
+          },
+          "end": "^[ \\t]*(\"\"\"\\2)",
+          "endCaptures": { "1": { "name": "string.quoted.triple.raw.lugha punctuation.definition.string.end.lugha" } },
+          "contentName": "meta.embedded.block.sh",
+          "patterns": [{ "include": "source.shell" }]
+        },
+        {
+          "begin": "\\b(r(#*)\"\"\")(md)(?=[ \\t]*$)",
+          "beginCaptures": {
+            "1": { "name": "string.quoted.triple.raw.lugha punctuation.definition.string.begin.lugha" },
+            "3": { "name": "entity.name.type.language.lugha" }
+          },
+          "end": "^[ \\t]*(\"\"\"\\2)",
+          "endCaptures": { "1": { "name": "string.quoted.triple.raw.lugha punctuation.definition.string.end.lugha" } },
+          "contentName": "meta.embedded.block.md",
+          "patterns": [{ "include": "text.html.markdown" }]
+        },
+        {
+          "begin": "\\b(r(#*)\"\"\")([A-Za-z][A-Za-z0-9_]*)?",
+          "beginCaptures": {
+            "1": { "name": "punctuation.definition.string.begin.lugha" },
+            "3": { "name": "entity.name.type.language.lugha" }
+          },
+          "end": "^[ \\t]*(\"\"\"\\2)",
+          "endCaptures": { "1": { "name": "punctuation.definition.string.end.lugha" } },
+          "name": "string.quoted.triple.raw.lugha"
+        }
+      ]
+    },
+    "raw-string": {
+      "comment": "A raw string: `r`, `#`s, `\"`, text with no escapes or interpolations, then `\"` and the same `#`s, on one line.",
+      "name": "string.quoted.double.raw.lugha",
+      "begin": "\\br(#*)\"",
+      "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.lugha" } },
+      "end": "\"\\1|$",
+      "endCaptures": { "0": { "name": "punctuation.definition.string.end.lugha" } }
+    },
+    "format-raw-block": {
+      "comment": "A raw multiline string right after `format(`: a template with no escapes, its braces holes.",
+      "begin": "(?<!\\.)\\b(format)\\s*(\\()\\s*(r(#*)\"\"\")",
+      "beginCaptures": {
+        "1": { "name": "support.function.format.lugha" },
+        "2": { "name": "punctuation.parenthesis.lugha" },
+        "3": { "name": "string.quoted.triple.template.lugha punctuation.definition.string.begin.lugha" }
+      },
+      "end": "^[ \\t]*(\"\"\"\\4)",
+      "endCaptures": { "1": { "name": "string.quoted.triple.template.lugha punctuation.definition.string.end.lugha" } },
+      "contentName": "string.quoted.triple.template.lugha",
+      "patterns": [{ "include": "#template-holes" }]
+    },
+    "format-raw": {
+      "comment": "A raw string right after `format(`: a template with no escapes, its braces holes.",
+      "begin": "(?<!\\.)\\b(format)\\s*(\\()\\s*(r(#*)\")",
+      "beginCaptures": {
+        "1": { "name": "support.function.format.lugha" },
+        "2": { "name": "punctuation.parenthesis.lugha" },
+        "3": { "name": "string.quoted.double.template.lugha punctuation.definition.string.begin.lugha" }
+      },
+      "end": "\"\\4|$",
+      "endCaptures": { "0": { "name": "string.quoted.double.template.lugha punctuation.definition.string.end.lugha" } },
+      "contentName": "string.quoted.double.template.lugha",
+      "patterns": [{ "include": "#template-holes" }]
+    },
+    "template-holes": {
+      "comment": "A template's `{{`, `}}` and `{}` or `{:spec}` holes.",
+      "patterns": [
+        { "name": "constant.character.escape.lugha", "match": "\\{\\{|\\}\\}" },
+        { "name": "constant.other.placeholder.lugha", "match": "\\{(?::[^{}\"]*)?\\}" }
       ]
     },
     "block-escape": {

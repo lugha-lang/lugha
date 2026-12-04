@@ -1,0 +1,9 @@
+error[E0102]: unterminated raw string
+  --> tests/programs/text/raw/e0102.la:2:21
+  |
+2 |     console.println(r#"one "quote" and no close"
+  |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: a raw string ends at `"#` on its line; use `r"""` for text over several lines
+
+For more about E0102, run `lughac explain E0102`.

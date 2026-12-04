@@ -1,0 +1,9 @@
+fun main(console: Console) {
+    let a = r"""
+        text
+      less
+        """;
+    let b = r#"""
+        end"""#;
+    console.print(a + b);
+}

@@ -108,6 +108,7 @@ The language's history before v18 (what each version from v1 to v17 added, and w
 - Bytes across an export (milestone 308; section 8): `extern fun picture(n: i64): Option<u8[]>` and `extern fun sum(data: u8[]): i64` cross to C, a parameter as C's pointer and count (`const uint8_t *data, size_t data_len`) and a result as `LughaBytes`, a `malloc`ed copy C frees; Kotlin and Java see `ByteArray` (`byte[]`), `null` for `None`.
 - Multiline strings and W0110 (milestone 309; sections 2 and 5): `"""` on its own, or `"""sql`, ends its line; lines of text follow, up to a line holding only `"""`, whose indentation every line loses (E0114 for a line indented less); escapes and `{…}` work as in `"…"`, and `\` at a line's end joins the next. A tag is for editors (VS Code colours `"""sql` as SQL); in a `sql` string a value interpolated that isn't a constant is warning W0110.
 - Streamed HTTP responses (milestone 310; section 6): `http.open(net, method, url, headers, body)` returns a `Stream` at the response's headers, its body read as it arrives with `s.read()` (bytes), `s.line()` (lines, for NDJSON) or `s.event()` (Server-Sent Events, as model APIs send), each read waiting at most `limits.timeout_ms` for more, one line or event at most `limits.body` bytes.
+- Raw strings (milestone 311; section 2): `r"…"` and `r#"…"#` (as many `#` as the text needs) hold text exactly as written, `\` and `{` included; `r"""` and `r#"""` are raw multiline strings, with the margin and tags of `"""` and no escapes, interpolation or `\` joining. A raw string is a string literal wherever one goes, `format`'s template included.
 - Header folders per target (milestone 307; section 9): `LUGHA_INCLUDE_<TARGET>` names folders searched for the headers of `[link] c` files built for that target, the twin of `LUGHA_LIBS_<TARGET>` (E0341 for one that can't be); a foreign build's E0330 for a header not found names it.
 - Capabilities for exported functions (milestone 300; section 8): `extern fun save(fs: Fs, path: string): bool { … }` takes `Fs` as `main` would, made by the runtime when C calls; C's and Kotlin's signatures leave it out (`bool save(const char *path)`).
 
@@ -254,14 +255,24 @@ let usage = """
 
 **Tags** (v18, milestone 309). The tag names the text's language for editors (VS Code colours `sql`, `json`, `html`, `css`, `js`, `xml`, `yaml`, `sh` and `md` as those languages, `{…}` still as Lugha); it never changes the value or the type, and any name is allowed. In a string tagged `sql`, an interpolated value that isn't a constant (a `const` by name or `m.NAME`) is warning W0110, since text made from a value is how SQL injection happens; pass values as the query's parameters instead.
 
-**`format` templates** (v14). A string literal (multiline too) directly after `format` `(` (the name not after a `.`) is a template: one `STRING` token whose escapes are decoded but whose braces are kept as written, so nothing in it interpolates. Section 5 says what its braces mean.
+**Raw strings** (v18, milestone 311). `r"…"` is a string whose text is every character between its quotes, exactly as written: no escapes (`\` is a backslash) and no interpolation (`{` and `}` are braces). It ends at the first `"` on its line. `r#"…"#`, `r##"…"##` and so on end at the first `"` followed by as many `#` as opened them, so the text may hold `"`; at most 255 `#` (E0114). `r` is a prefix only when it is a whole word directly followed by `#`s and `"` (`r "x"` is the name `r` and a string). `r"""` and `r#"""` start a raw multiline string: the opening line, tag, margin and `\r\n` rules are those of `"""`, its closing line is `"""` followed by the same `#`s (so `r#"""` text may hold a line of `"""`), and inside nothing is special: a `\` at a line's end stays a backslash, so the value always ends with `\n`. A raw string's tag is for editors only; W0110 never applies, since nothing is interpolated. A raw string is a string literal wherever one goes: a value, a pattern, `include_str`'s argument and `format`'s template. Unclosed, it is E0102 (`r"abc` at a line's end; a raw multiline string at its opening); a raw multiline string's other mistakes are E0114, as for `"""`.
+
+```lugha
+let path = r"C:\Users\ann";             // C:\Users\ann
+let quoted = r#"say "hi" {x}"#;        // say "hi" {x}
+let body = r"""json
+    {"model": "a-model"}
+    """;                               // {"model": "a-model"}\n
+```
+
+**`format` templates** (v14). A string literal (multiline or raw too) directly after `format` `(` (the name not after a `.`) is a template: one `STRING` token whose escapes are decoded but whose braces are kept as written, so nothing in it interpolates. Section 5 says what its braces mean.
 
 **Lexical errors.** The lexer reports every error it finds, not just the first.
 
 | Code | Error | Example |
 | --- | --- | --- |
 | E0101 | Unexpected character | `#`, `` ` ``, `é` or `$` outside a string (`@` starts an attribute) |
-| E0102 | Unterminated string | `"abc` at end of line or file |
+| E0102 | Unterminated string | `"abc` at end of line or file; `r#"abc"` never closed by `"#` |
 | E0103 | Unknown escape sequence | `"\q"` |
 | E0104 | Integer literal too large | `18446744073709551616` |
 | E0105 | Misplaced `_` in a number | `1__0`, `1_`, `0x_FF`, `1_0.5` |
@@ -273,7 +284,7 @@ let usage = """
 | E0111 | Bad interpolation in a string | `"a } b"`, `"{x"`, `"{}"` — write `{{`/`}}` for literal braces |
 | E0112 | A bad `char` literal | `''`, `'ab'`, `'\q'`, `'\u{D800}'`, `'\u{110000}'`, an unclosed `'a` |
 | E0113 | Unterminated block comment | `/* never closed`, `/* a /* b */` |
-| E0114 | A malformed multiline string (v18) | `"""text` then a line break, a line indented less than the closing `"""`, `text"""` closing mid-line, a `"""` inside `{…}` |
+| E0114 | A malformed multiline string (v18) | `"""text` then a line break, a line indented less than the closing `"""`, `text"""` closing mid-line, a `"""` inside `{…}`, more than 255 `#` around a raw string |
 
 **Operators and punctuation.** The lexer uses longest match, so `<=` is one token, not `<` then `=`.
 
@@ -4383,6 +4394,7 @@ The spec is implemented in five milestones, each ending in a program that runs. 
 | 308 | Bytes across an export (v18) | `u8[]` and `Option<u8[]>` as an export's parameter (C's pointer and count, copied by `lugha_rt_export_bytes_in`; `NULL` is `None`) and result (`LughaBytes`, the prelude's `$Bytes`, a `malloc`ed copy by `lugha_rt_export_bytes_out`); the header's `LughaBytes`; Kotlin's `ByteArray`, Java's `byte[]`, read with `GetByteArrayElements` and released with `JNI_ABORT`, made with `NewByteArray`; `src/codegen/export_bytes.rs` | `tests/export_bytes.rs`, `tests/jni.rs`, `tests/wasm.rs`, `tests/arm32.rs` (done) |
 | 309 | Multiline strings (v18) | `"""` strings whose closing line sets the margin, `\r\n` read as `\n`, `\` joining lines, a tag (`"""sql`) the lexer passes on only for an interpolated string (`TextTag`), E0114 for a malformed block, W0110 for a value interpolated into `sql` text; the formatter moves a block's lines with the line it starts on; the language server leaves a tagged block's text to the editor's grammar, which colours nine languages | `tests/programs/text/multiline/`, `src/lexer/text_block.rs`, `src/formatter/block_tests.rs`, `editors/vscode/test/grammar/multiline.la` (done) |
 | 310 | Streamed HTTP responses (v18) | `http.open`, `open_with`, `Stream` (`read`, `line`, `event`, `text`, `close`), `Event`; idle timeouts and per-line limits; `accept-encoding: identity`; the client split into `std.$http_client`, `std.$http_stream` and `std.$http_limits` | `tests/http_stream.rs`, `tests/tls.rs` (done) |
+| 311 | Raw strings (v18) | `r"…"`, `r#"…"#` and raw multiline strings (`r"""`, `r#"""`): no escapes, no interpolation, no `\` joining; the block's margin and tags; E0102 and E0114 for their mistakes; the formatter, the language server and the VS Code grammar (raw blocks coloured by tag, raw `format` templates) know them | `tests/programs/text/raw/`, `src/lexer/raw.rs`, `src/formatter/block_tests.rs`, `editors/vscode/test/grammar/raw.la` (done) |
 
 In milestones 1 and 2, every value can be treated as `i64`, so codegen can start before the type checker exists. Until milestone 4 provides `lugha_rt_panic`, integer `+`, `-` and `*` wrap, and `/` and `%` stop the program with a trap on a zero divisor or `MIN / -1`. Milestone 3 then replaces that assumption with real types. The process exit code is the low 8 bits of `main`'s result, so milestone tests use results below 256.
 

@@ -10,6 +10,7 @@ mod format_spec;
 mod interp;
 mod number;
 mod punct;
+mod raw;
 mod string;
 mod text_block;
 pub mod token;
@@ -265,13 +266,6 @@ impl Lexer<'_> {
             .with_primary_label("this comment is never closed")
             .with_help("close it with `*/`"),
         );
-    }
-
-    fn identifier(&mut self, start: usize) {
-        self.skip_while(is_ident_byte);
-        let word = &self.src[start..self.pos];
-        let kind = token::keyword(word).unwrap_or_else(|| TokenKind::Ident(word.to_string()));
-        self.push(kind, start);
     }
 }
 

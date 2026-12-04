@@ -26,6 +26,8 @@ pub(super) struct Block {
     /// The closing line's whitespace; `None` when a `"""` closed the
     /// block in the middle of a line (an error).
     margin: Option<Span>,
+    /// What closes it: `"""`, and a raw block's `#`s after it.
+    pub(super) close: String,
 }
 
 /// One line of a block's text.
@@ -53,9 +55,10 @@ pub(super) enum Step {
 }
 
 impl Lexer<'_> {
-    /// Lexes a multiline string whose `"""` starts at `start`.
-    pub(super) fn text_block(&mut self, start: usize) {
-        self.pos = start + 3;
+    /// Lexes a multiline string starting at `start`, its `"""` at
+    /// `quotes`; `raw` is a raw block's count of `#`.
+    pub(super) fn text_block(&mut self, start: usize, quotes: usize, raw: Option<usize>) {
+        self.pos = quotes + 3;
         if !self.interp.is_empty() {
             let help = "an interpolation stays on one line; build the text in a `let` first";
             let message = "a multiline string can't go inside an interpolation";
@@ -63,7 +66,7 @@ impl Lexer<'_> {
             self.error(Diagnostic::error("E0114", message, span).with_help(help));
             return self.string_text(start, start, true, false);
         }
-        let template = self.after_format();
+        let template = raw.is_none() && self.after_format();
         let tag_start = self.pos;
         if self.byte_at(0).is_some_and(|b| b.is_ascii_alphabetic()) {
             self.skip_while(super::is_ident_byte);
@@ -90,11 +93,12 @@ impl Lexer<'_> {
             self.pos = end;
         }
         self.block = Some(Block {
-            open: Span::new(start, start + 3),
+            open: Span::new(start, quotes + 3),
             tag,
             first_token: self.tokens.len(),
             lines: Vec::new(),
             margin: None,
+            close: format!("\"\"\"{}", "#".repeat(raw.unwrap_or(0))),
         });
         // The opening line's break is not part of the text.
         let Some(n) = self.line_break() else {
@@ -105,7 +109,9 @@ impl Lexer<'_> {
             self.push(TokenKind::Str(String::new()), start);
             return self.finish_block();
         }
-        if template {
+        if raw.is_some() {
+            self.raw_lines(start);
+        } else if template {
             self.template(start, true);
         } else {
             self.string_text(start, start, true, true);
@@ -113,7 +119,7 @@ impl Lexer<'_> {
     }
 
     /// The length of the line break at `pos`, if there is one.
-    fn line_break(&self) -> Option<usize> {
+    pub(super) fn line_break(&self) -> Option<usize> {
         match (self.byte_at(0), self.byte_at(1)) {
             (Some(b'\n'), _) => Some(1),
             (Some(b'\r'), Some(b'\n')) => Some(2),
@@ -155,7 +161,7 @@ impl Lexer<'_> {
         Step::Plain
     }
 
-    fn after_break(&mut self, offset: usize) -> Step {
+    pub(super) fn after_break(&mut self, offset: usize) -> Step {
         if self.line_start(offset) {
             Step::Closed
         } else {
@@ -170,7 +176,11 @@ impl Lexer<'_> {
         let ws_start = self.pos;
         self.skip_while(|b| b == b' ' || b == b'\t');
         let ws = Span::new(ws_start, self.pos);
-        let closing = self.src[self.pos..].starts_with("\"\"\"");
+        let close = self.block.as_ref().map_or(3, |b| b.close.len());
+        let closing = self
+            .block
+            .as_ref()
+            .is_some_and(|b| self.src[self.pos..].starts_with(&b.close));
         let blank = self.byte_at(0).is_none() || self.line_break().is_some();
         // The part being built is the next token pushed: none comes
         // between a line's start and the end of its part.
@@ -180,7 +190,7 @@ impl Lexer<'_> {
         };
         if closing {
             block.margin = Some(ws);
-            self.pos += 3;
+            self.pos += close;
             return true;
         }
         block.lines.push(Line {

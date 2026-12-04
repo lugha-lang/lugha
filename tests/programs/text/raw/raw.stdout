@@ -1,0 +1,9 @@
+{"model": "a-model", "messages": [{"role": "user", "content": "Hi"}]}
+C:\Users\ann\notes.txt
+\d+\.\d+ and {not an interpolation}
+she said "hi" \o/
+3 matched \w+
+\begin{itemize} \\
+  \item """quoted"""
+\end{itemize}
+end

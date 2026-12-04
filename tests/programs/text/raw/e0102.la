@@ -1,0 +1,4 @@
+fun main(console: Console) {
+    console.println(r#"one "quote" and no close"
+    );
+}

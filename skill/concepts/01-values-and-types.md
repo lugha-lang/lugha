@@ -58,6 +58,9 @@ Lugha L true 14 21 5.0
   line. Each line ends with `\n`; `\` at a line's end joins the next.
   `"""sql` tags the text for editors; a non-constant `{value}` in `sql`
   text warns (W0110): pass query parameters instead.
+- **Raw strings:** `r"C:\dir\{x}"` keeps every character as written: no
+  escapes, no `{…}`. `r#"say "hi""#` may hold `"`. `r"""json` is a raw
+  multiline string (JSON, regexes, shell) with the same margin rule.
 - **Operators:** `+ - * / %` on numbers of the same type; `== != < <= > >=`
   compare; `&`, `|`, `^`, `<<`, `>>` on integers. `x += 1` and its kin
   assign. There is no `++`.
@@ -117,6 +120,22 @@ usage: tool [options]
   -v  verbose
 SELECT name FROM users
 WHERE age > ?
+```
+
+```lugha
+fun main(console: Console) {
+    let body = r"""json
+        {"model": "a-model", "stream": true}
+        """;
+    console.print(body);
+    console.println(r"C:\Users\ann and {braces}");
+    console.println(r#"she said "hi""#);
+}
+```
+```output
+{"model": "a-model", "stream": true}
+C:\Users\ann and {braces}
+she said "hi"
 ```
 
 ## Mistakes

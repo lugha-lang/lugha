@@ -1,4 +1,4 @@
-//! Multiline strings: written as they are, their later lines moving with
+//! Multiline strings, raw ones too: written as they are, their later lines moving with
 //! the line they start on.
 
 use super::format;
@@ -56,4 +56,18 @@ fn a_format_template_block_moves_too() {
         "fun f(): string {\nformat(\"\"\"\n    {} items\n    \"\"\", 3)\n}\n",
         "fun f(): string {\n    format(\"\"\"\n        {} items\n        \"\"\", 3)\n}\n",
     );
+}
+
+#[test]
+fn a_raw_block_moves_as_a_block_does() {
+    check(
+        "fun f(): string {\nlet s = r#\"\"\"json\n    {\"a\": \"\\n\"} \\\n    \"\"\"#;\ns\n}\n",
+        "fun f(): string {\n    let s = r#\"\"\"json\n        {\"a\": \"\\n\"} \\\n        \"\"\"#;\n    s\n}\n",
+    );
+}
+
+#[test]
+fn a_raw_string_is_copied_as_written() {
+    let src = "fun f(): string {\n    r#\"a\\d{2} \"q\"\"#\n}\n";
+    check(src, src);
 }

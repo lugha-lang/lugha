@@ -1,0 +1,19 @@
+error[E0114]: this line is indented less than the closing `"""`
+  --> tests/programs/text/raw/e0114.la:4:1
+  |
+4 |       less
+  | ^^^^^^
+5 |         """;
+  |         --- this line's indentation is the margin
+  |
+  = help: start every line with the closing `"""`'s indentation, or more
+
+error[E0114]: the closing `"""#` must be on its own line
+  --> tests/programs/text/raw/e0114.la:7:12
+  |
+7 |         end"""#;
+  |            ^^^^
+  |
+  = help: put the closing `"""#` on a line of its own: its indentation is the margin
+
+For more about E0114, run `lughac explain E0114`.

@@ -14,7 +14,7 @@ impl Lexer<'_> {
     /// Interpolations are lexed in `lexer::interp`.
     pub(super) fn string(&mut self, start: usize) {
         if self.src[start..].starts_with("\"\"\"") {
-            return self.text_block(start);
+            return self.text_block(start, start, None);
         }
         self.pos += 1;
         if self.after_format() {

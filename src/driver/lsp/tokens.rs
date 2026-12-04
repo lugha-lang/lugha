@@ -204,9 +204,11 @@ pub(super) fn answer(text: &str, names: Option<(&Names, &str)>) -> SemanticToken
     }
 }
 
-/// Whether `token` starts a multiline string with a tag: `"""sql`.
+/// Whether `token` starts a multiline string with a tag: `"""sql`, or a
+/// raw one's `r"""sql` and `r#"""sql`.
 fn is_tagged(text: &str, token: &Token) -> bool {
     text.get(token.span.start..token.span.end)
+        .map(|t| t.strip_prefix('r').map_or(t, |t| t.trim_start_matches('#')))
         .and_then(|t| t.strip_prefix("\"\"\""))
         .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_alphabetic()))
 }
@@ -378,6 +380,17 @@ mod tests {
         assert_eq!(strings.len(), 4, "{tokens:?}");
         assert_eq!((strings[0].0, strings[0].2), (1, 3));
         assert!(strings[1..].iter().all(|t| t.0 >= 3), "{tokens:?}");
+    }
+
+    #[test]
+    fn a_tagged_raw_block_is_left_to_the_grammar() {
+        let src =
+            "let q = r#\"\"\"sql\n    {a}\n    \"\"\"#;\nlet r = r\"\"\"\n    x\n    \"\"\";\n";
+        let tokens = decoded(src);
+        let strings: Vec<_> = tokens.iter().filter(|t| t.3 == STR).collect();
+        // Only the untagged raw block's three lines.
+        assert_eq!(strings.len(), 3, "{tokens:?}");
+        assert!(strings.iter().all(|t| t.0 >= 3), "{tokens:?}");
     }
 
     #[test]

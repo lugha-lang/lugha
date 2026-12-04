@@ -1,0 +1,14 @@
+fun kind(path: string): string {
+    match path {
+        r"C:\Windows" => "system",
+        r"C:\Users" => "people",
+        _ => "other",
+    }
+}
+
+fun main(console: Console) {
+    console.println(kind("C:\\Users"));
+    console.println(kind(r"C:\Windows"));
+    console.println(kind("D:"));
+    console.print(include_str(r"data.txt"));
+}
