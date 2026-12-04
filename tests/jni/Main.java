@@ -33,5 +33,14 @@ public class Main {
         } catch (Words.Panic e) {
             System.out.println("Panic: " + e.getMessage());
         }
+        byte[] r = Words.reversed(new byte[] {1, 2, -1});
+        System.out.println(r[0] + " " + r[1] + " " + r[2]);
+        System.out.println(Words.picture(2) == null);
+        try {
+            Words.reversed(null);
+            System.out.println("not reached");
+        } catch (NullPointerException e) {
+            System.out.println("null: " + e.getMessage());
+        }
     }
 }

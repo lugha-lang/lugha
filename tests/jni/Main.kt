@@ -50,4 +50,9 @@ fun main() {
     } catch (e: Words.Panic) {
         println("Panic: ${e.message}")
     }
+    println(Words.reversed(byteArrayOf(1, 2, -1)).joinToString(" "))
+    println(Words.picture(0)?.joinToString(" "))
+    println("${Words.picture(1)?.size} ${Words.picture(2)}")
+    println("${Words.counted(null)} ${Words.counted(ByteArray(0))} ${Words.counted(ByteArray(3))}")
+    println(Words.reversed(ByteArray(0)).size)
 }

@@ -23,3 +23,15 @@ extern fun describe(t: Held<Tally>): string {
 }
 fun boom(why: string) { panic(why); }
 extern fun crash(s: Scope, why: string) { s.spawn(boom(why)); }
+extern fun reversed(data: u8[]): u8[] {
+    let mut out: u8[] = [];
+    for i in 0..data.len {
+        out.push(data[data.len - 1 - i]);
+    }
+    out
+}
+extern fun picture(n: i64): Option<u8[]> = if n == 0 { Some([137, 80]) } else if n == 1 { Some([]) } else { None };
+extern fun counted(data: Option<u8[]>): i64 = match data {
+    .Some(b) => b.len,
+    .None => -1,
+};

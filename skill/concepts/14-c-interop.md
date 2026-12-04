@@ -90,6 +90,11 @@ hello from C
   capabilities as `main` does (`extern fun save(fs: Fs, path: string)`):
   the runtime makes them, and C passes only the rest. `lughac build --shared lib.la` makes `liblib.so` (and
   `lib.h`) from a file with such functions and no `main`.
+- **Bytes across an export:** `extern fun sum(data: u8[]): i64` is C's
+  `sum(const uint8_t *data, size_t data_len)`, a copy; a `u8[]` or
+  `Option<u8[]>` result is `LughaBytes { uint8_t *data; size_t len; }`,
+  C's to `free(data)`, `data` `NULL` only for `None`. Kotlin sees
+  `ByteArray` (`ByteArray?`), Java `byte[]`.
 - **Lugha values C keeps between calls:** an export returns
   `Held.new(value)` as a `Held<T>` (`T` sendable); C gets a `LughaHeld`
   (`uint64_t`, Kotlin's `Long`), passes it back to later calls, where
@@ -115,7 +120,8 @@ hello from C
   com.example.Words lib.la` also writes `com/example/Words.kt`, an `object`
   whose methods are the exports (`word_count` is `Words.wordCount`;
   `--jni-lang java` writes a Java class). A panic reaches the caller as
-  `Words.Panic`. Unsigned integers and extern structs can't cross (E0487).
+  `Words.Panic`. Unsigned integers and extern structs can't cross (E0487);
+  bytes are a `ByteArray`.
 - **The `ffi` grant:** a dependency that declares `extern` items or has a
   `[link]` table builds only with `allow = ["ffi"]` in the program's
   `lugha.toml`.

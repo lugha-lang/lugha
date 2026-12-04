@@ -5,7 +5,7 @@
 //! wait. The body converts C's arguments, calls the Lugha function through
 //! its function value (the one calling convention every internal path
 //! uses), lets go of what it copied from C, and gives C its result, a
-//! string as a `malloc`ed copy. A panic isn't caught here: it ends the
+//! string as a `malloc`ed copy, bytes as `LughaBytes` (`export_bytes`). A panic isn't caught here: it ends the
 //! task, and with it the process. Lugha calls the function as any other.
 
 use inkwell::attributes::AttributeLoc;
@@ -13,11 +13,12 @@ use inkwell::module::Linkage;
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue, ValueKind};
 
 use super::CodegenError;
+use super::export_bytes::{bytes_params, bytes_struct};
 use super::externs::converts_from_c;
 use super::lower::{Lowerer, POSITIONED};
 use super::value::{Value, is_aggregate};
 use crate::ast::Item;
-use crate::check::{Type, Unit, export_capability, qualify};
+use crate::check::{Type, Unit, export_bytes, export_capability, qualify};
 
 impl<'ctx> Lowerer<'ctx> {
     /// A C entry for every exported function in `units`.
@@ -57,13 +58,25 @@ impl<'ctx> Lowerer<'ctx> {
         params: &[Type],
         ret: &Type,
     ) {
-        // A held value crosses as its handle's word.
+        // A held value crosses as its handle's word, bytes as C's pointer
+        // and count in and `LughaBytes` out.
+        let size = self.c_size_bytes();
         let c_params: Vec<Type> = params
             .iter()
             .filter(|ty| export_capability(ty).is_none())
-            .map(Self::c_side)
+            .flat_map(|ty| {
+                if export_bytes(ty) {
+                    bytes_params(size).to_vec()
+                } else {
+                    vec![Self::c_side(ty)]
+                }
+            })
             .collect();
-        let c_ret = Self::c_side(ret);
+        let c_ret = if export_bytes(ret) {
+            bytes_struct()
+        } else {
+            Self::c_side(ret)
+        };
         let fn_type = self.c_function_type(&c_params, &c_ret, None);
         let entry = self
             .module
@@ -128,7 +141,12 @@ impl<'ctx> Lowerer<'ctx> {
                 continue;
             }
             let value = incoming.next().expect("one C argument per C parameter");
-            let value = if let Type::CInt(_) = ty {
+            let value = if export_bytes(ty) {
+                let count = incoming.next().expect("bytes are a pointer and a count");
+                let lugha = self.bytes_from_c(ty, (value, count));
+                copied.push((lugha, ty.clone()));
+                lugha
+            } else if let Type::CInt(_) = ty {
                 self.c_int_in(value, ty)
             } else if crate::check::crosses_as_held(ty) {
                 // A word, holding nothing counted.
@@ -191,6 +209,11 @@ impl<'ctx> Lowerer<'ctx> {
                 );
                 self.rc_release(v, ret);
                 copy
+            }
+            Value::Val(v) if export_bytes(ret) => {
+                let copy = self.bytes_to_c(v, ret);
+                self.rc_release(v, ret);
+                Some(copy)
             }
             Value::Val(v) if crate::check::crosses_as_held(ret) => Some(self.held_to_c(v, ret)),
             Value::Val(v) => Some(v),

@@ -345,3 +345,57 @@ fn c_holds_lugha_values_on_32_bit_arm() {
         }
     }
 }
+
+/// A program whose own C passes bytes through its exports: a count is a
+/// 4-byte `size_t` on 32-bit ARM, and `LughaBytes` comes back in memory.
+const BYTES_MAIN: &str = "extern fun sum(data: u8[]): i64 {
+    let mut total = 0;
+    for b of data {
+        total += b as i64;
+    }
+    total
+}
+extern fun picture(n: i64): Option<u8[]> = if n == 0 { Some([137, 80]) } else { None };
+extern blocking fun host(): i64;
+
+fun main(console: Console) {
+    console.println(\"{host()}\");
+}
+";
+
+/// The C side of [`BYTES_MAIN`]: sums, a picture and `None`.
+const BYTES_SIDE: &str = "#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+typedef struct LughaBytes { uint8_t *data; size_t len; } LughaBytes;
+int64_t sum(const uint8_t *data, size_t data_len);
+LughaBytes picture(int64_t n);
+
+int64_t host(void) {
+    uint8_t in[3] = {1, 2, 255};
+    LughaBytes p = picture(0);
+    LughaBytes none = picture(1);
+    int64_t r = sum(in, 3) * 1000 + (int64_t)p.len * 10 + p.data[0] % 10;
+    free(p.data);
+    return r + (none.data == NULL && none.len == 0 ? 100000 : 0);
+}
+";
+
+#[test]
+fn bytes_cross_exports_on_32_bit_arm() {
+    for target in targets("bytes_arm32") {
+        let t = project(BYTES_MAIN);
+        std::fs::write(t.0.join("side.c"), BYTES_SIDE).unwrap();
+        std::fs::write(t.0.join("lugha.toml"), "[link]\nc = [\"side.c\"]\n").unwrap();
+        for opt in ["-O0", "-O2"] {
+            build(&t.0, "main.la", target, &t.0.join("prog"), opt);
+            let out = qemu(target, &t.0.join("prog"), &[]);
+            assert_eq!(
+                (out.status.code(), text(&out.stdout)),
+                (Some(0), "358027\n".to_string()),
+                "{opt} ({target}): {}",
+                text(&out.stderr)
+            );
+        }
+    }
+}

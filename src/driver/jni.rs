@@ -54,6 +54,10 @@ pub(super) enum Kind {
     /// A held value, `Held<T>` or `Option` of one, or a scope C opened:
     /// its handle's word.
     Held,
+    /// `u8[]`: a `byte[]`, copied each way.
+    Bytes,
+    /// `Option<u8[]>`: a `byte[]` that may be `null`.
+    OptBytes,
 }
 
 impl Kind {
@@ -67,7 +71,7 @@ impl Kind {
             Kind::Float => "float",
             Kind::Double => "double",
             Kind::Boolean => "uint8_t",
-            Kind::Str | Kind::OptStr => "void *",
+            Kind::Str | Kind::OptStr | Kind::Bytes | Kind::OptBytes => "void *",
         }
     }
 
@@ -86,6 +90,8 @@ impl Kind {
             Kind::Str | Kind::OptStr => "const char *",
             Kind::Handle => "void *",
             Kind::Held => "uint64_t",
+            Kind::Bytes | Kind::OptBytes if result => "LughaBytes",
+            Kind::Bytes | Kind::OptBytes => "const uint8_t *, size_t",
         }
     }
 
@@ -100,6 +106,8 @@ impl Kind {
             Kind::Boolean => "Boolean",
             Kind::Str => "String",
             Kind::OptStr => "String?",
+            Kind::Bytes => "ByteArray",
+            Kind::OptBytes => "ByteArray?",
         }
     }
 
@@ -113,12 +121,13 @@ impl Kind {
             Kind::Double => "double",
             Kind::Boolean => "boolean",
             Kind::Str | Kind::OptStr => "String",
+            Kind::Bytes | Kind::OptBytes => "byte[]",
         }
     }
 }
 
 /// What Java can take: for E0487's help.
-const JAVA_TAKES: &str = "Java takes `i8`, `i16`, `i32`, `i64`, `f32`, `f64`, `bool`, `char` (an `int`), `string`, `Option<string>`, handles, held values and scopes (a `long`); it has no unsigned integers and no struct values";
+const JAVA_TAKES: &str = "Java takes `i8`, `i16`, `i32`, `i64`, `f32`, `f64`, `bool`, `char` (an `int`), `string`, `Option<string>`, `u8[]` and `Option<u8[]>` (a `byte[]`), handles, held values and scopes (a `long`); it has no unsigned integers and no struct values";
 
 /// How `ty` crosses to Java, given the extern types (`handles`) and the
 /// module's own type names (`shadowed`); `None` when it can't.
@@ -142,6 +151,10 @@ fn kind(ty: &Type, handles: &HashSet<String>, shadowed: &HashSet<String>) -> Opt
         TypeKind::Char => Kind::Char,
         TypeKind::String => Kind::Str,
         TypeKind::Option(inner) if inner.kind == TypeKind::String => Kind::OptStr,
+        _ if super::c_header::bytes_written(ty) => match ty.kind {
+            TypeKind::Option(_) => Kind::OptBytes,
+            _ => Kind::Bytes,
+        },
         TypeKind::Option(inner) if handle(inner) => Kind::Handle,
         _ if handle(ty) => Kind::Handle,
         _ => return None,
@@ -421,14 +434,16 @@ fn methods_view(methods: &[Method]) -> Vec<super::jni_glue::Export> {
                         jni: k.jni(),
                         c: k.c(false),
                         string: matches!(k, Kind::Str | Kind::OptStr),
-                        nullable: *k == Kind::OptStr,
+                        bytes: matches!(k, Kind::Bytes | Kind::OptBytes),
+                        nullable: matches!(k, Kind::OptStr | Kind::OptBytes),
                     })
                     .collect(),
                 ret: m.ret.map(|k| super::jni_glue::Ret {
                     jni: k.jni(),
                     c: k.c(true),
                     string: k == Kind::Str,
-                    nullable: false,
+                    bytes: matches!(k, Kind::Bytes | Kind::OptBytes),
+                    nullable: k == Kind::OptBytes,
                 }),
             }
         })

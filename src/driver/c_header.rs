@@ -75,6 +75,7 @@ pub(super) fn header(stem: &str, modules: &[Module]) -> String {
     // A value C holds between calls, and how C lets go of it.
     out.push_str("/* A Lugha value C holds between calls: release it once, with lugha_held_release. */\ntypedef uint64_t LughaHeld;\n\n");
     out.push_str("/* A scope C opened with lugha_scope_open: the tasks the library starts in it run\n   until lugha_scope_close, which answers NULL, or the first failure (free it with free()). */\ntypedef uint64_t LughaScope;\n\n");
+    out.push_str("/* Bytes an export returns: data is malloc'ed (free it with free()),\n   and NULL only for None. */\ntypedef struct LughaBytes { uint8_t *data; size_t len; } LughaBytes;\n\n");
     for s in in_dependency_order(&used) {
         out.push_str(&c_struct(s, &handles));
     }
@@ -97,6 +98,16 @@ pub(super) fn held_written(ty: &Type, shadowed: &HashSet<String>) -> bool {
     };
     matches!(&inner.kind, TypeKind::Applied(a) if a.name.name == "Held")
         && !shadowed.contains("Held")
+}
+
+/// True for `u8[]` or `Option<u8[]>` written in a signature: bytes, C's
+/// pointer and count in and `LughaBytes` out.
+pub(super) fn bytes_written(ty: &Type) -> bool {
+    let inner = match &ty.kind {
+        TypeKind::Option(inner) => inner,
+        _ => ty,
+    };
+    matches!(&inner.kind, TypeKind::Array(e) if e.kind == TypeKind::U8)
 }
 
 /// True for the prelude's `Scope` written in a signature (`Scope` or
@@ -161,6 +172,8 @@ fn prototype(f: &FunDecl, handles: &HashSet<String>, shadowed: &HashSet<String>)
     let c = |t: &Type, result: bool| {
         if held_written(t, shadowed) {
             "LughaHeld".to_string()
+        } else if bytes_written(t) {
+            "LughaBytes".to_string()
         } else if scope_written(t, shadowed) {
             "LughaScope".to_string()
         } else {
@@ -172,7 +185,15 @@ fn prototype(f: &FunDecl, handles: &HashSet<String>, shadowed: &HashSet<String>)
         .params
         .iter()
         .filter(|p| !super::given::given(&p.ty, shadowed))
-        .map(|p| join(&c(&p.ty, false), &p.name.name))
+        .map(|p| {
+            if bytes_written(&p.ty) {
+                // Bytes in are C's pointer and count, as a callback takes an array.
+                let name = &p.name.name;
+                format!("const uint8_t *{name}, size_t {name}_len")
+            } else {
+                join(&c(&p.ty, false), &p.name.name)
+            }
+        })
         .collect();
     let params = if params.is_empty() {
         "void".to_string()
@@ -181,6 +202,9 @@ fn prototype(f: &FunDecl, handles: &HashSet<String>, shadowed: &HashSet<String>)
     };
     let note = match f.ret.as_ref().map(|t| &t.kind) {
         Some(TypeKind::String) => "/* The result is the caller's: free it with free(). */\n",
+        Some(_) if f.ret.as_ref().is_some_and(bytes_written) => {
+            "/* The result's data is the caller's: free it with free(). */\n"
+        }
         _ => "",
     };
     format!("{note}{}({params});\n", join(&ret, symbol))

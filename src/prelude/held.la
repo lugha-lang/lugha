@@ -19,3 +19,9 @@ impl<T: Sendable> Held<T> {
     /** The value held; panics when C has released the handle. */
     fun value(self): T = $os.held_get(self);
 }
+
+/**
+ * Bytes an exported function gives C, as C's `LughaBytes`: a copy C frees
+ * with `free()`, `NULL` only for `None`. Only lughac makes one.
+ */
+extern struct $Bytes { $data: CPtr, $len: c_size }

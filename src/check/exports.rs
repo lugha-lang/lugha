@@ -7,7 +7,7 @@ use super::{Checker, Type, errors};
 use crate::ast::{FunDecl, Param, Program, TypeKind};
 
 /// What C can pass an exported function, and take back from one.
-const CAN_CROSS: &str = "numbers, `bool`, `char`, `string`, `Option<string>` (a parameter only), handles, `Option` of a handle, extern structs, held values and, as a parameter, a `Scope` C opened";
+const CAN_CROSS: &str = "numbers, `bool`, `char`, `string`, `Option<string>` (a parameter only), `u8[]`, `Option<u8[]>`, handles, `Option` of a handle, extern structs, held values and, as a parameter, a `Scope` C opened";
 
 /// The prelude function making capability `ty` for an exported function:
 /// those `main` may take, but the root scope, which is `main`'s own.
@@ -25,6 +25,13 @@ pub fn export_capability(ty: &Type) -> Option<&'static str> {
 pub fn export_capability_named(name: &str) -> bool {
     let key = format!("$prelude.{name}");
     export_capability(&Type::Interface(key, Vec::new())).is_some()
+}
+
+/// True for `u8[]` and `Option<u8[]>`: bytes, copied across an export
+/// each way, as C's pointer and count in and `LughaBytes` out.
+pub fn export_bytes(ty: &Type) -> bool {
+    let array = |t: &Type| matches!(t, Type::Array(e) if **e == Type::U8);
+    array(ty) || matches!(ty, Type::Option(inner) if array(inner))
 }
 
 /// The scope handle's key: an exported function takes one C opened, never
@@ -123,9 +130,10 @@ impl Checker {
 
     /// True for what an exported function may give C: numbers, `bool`,
     /// `char`, handles, `Option` of a handle, extern structs, and a
-    /// `string`, which C gets as its own copy.
+    /// `string` and bytes, which C gets as its own copy.
     fn crosses_into_c(&self, ty: &Type) -> bool {
-        ty.is_numeric()
+        export_bytes(ty)
+            || ty.is_numeric()
             || matches!(ty, Type::Bool | Type::Char | Type::String | Type::Handle(_))
             || matches!(ty, Type::Option(inner) if matches!(**inner, Type::Handle(_)))
             || matches!(ty, Type::Struct(key, _) if self.c_structs.contains(key))
@@ -172,9 +180,19 @@ mod tests {
     }
 
     #[test]
+    fn bytes_cross_both_ways() {
+        ok("extern fun echo(b: u8[]): u8[] = b;\nfun main() {}");
+        ok("extern fun maybe(b: Option<u8[]>): Option<u8[]> = b;\nfun main() {}");
+        // From Lugha, bytes are passed as any array.
+        ok("extern fun len(b: u8[]): i64 = b.len;\nfun main() { debug(len([1, 2])); }");
+    }
+
+    #[test]
     fn what_c_cant_pass_is_e0485() {
         for (src, at) in [
             ("extern fun f(xs: i64[]) {}", "i64[]"),
+            ("extern fun f(): i32[] = [];", "i32[]"),
+            ("extern fun f(xs: Option<i8[]>) {}", "Option<i8[]>"),
             ("extern fun f(): Option<string> = None;", "Option<string>"),
             ("extern fun f(out x: i64) {}", "x: i64"),
             (

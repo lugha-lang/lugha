@@ -140,7 +140,12 @@ fn kotlin_calls_the_library_through_the_object_lughac_writes() {
             "laps from 3",
             "null",
             "true",
-            "Panic: this scope was closed, or isn't one"
+            "Panic: this scope was closed, or isn't one",
+            "-1 2 1",
+            "-119 80",
+            "0 null",
+            "-1 0 3",
+            "0"
         ],
         "{out}"
     );
@@ -184,7 +189,10 @@ fn java_calls_the_library_through_the_class_lughac_writes() {
             "laps from 3",
             "null",
             "true",
-            "Panic: this scope was closed, or isn't one"
+            "Panic: this scope was closed, or isn't one",
+            "-1 2 1",
+            "true",
+            "null: data is null"
         ],
         "{out}"
     );

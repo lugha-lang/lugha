@@ -309,6 +309,56 @@ fn c_glue_exports_what_a_host_calls_and_passes_bytes_both_ways() {
     assert_eq!(invoke(&wasm, "selftest", &[]).unwrap(), "14008");
 }
 
+const BYTES: &str = "extern fun sum(data: u8[]): i64 {
+    let mut total = 0;
+    for b of data {
+        total += b as i64;
+    }
+    total
+}
+
+extern fun picture(n: i64): Option<u8[]> = if n == 0 { Some([137, 80]) } else { None };
+";
+
+const BYTES_GLUE: &str = r#"#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+
+typedef struct LughaBytes { uint8_t *data; size_t len; } LughaBytes;
+int64_t sum(const uint8_t *data, size_t data_len);
+LughaBytes picture(int64_t n);
+
+/* The sum of 1, 2 and 255, times 1000; the picture's length times 10 and
+ * its first byte's last digit; 100000 when the other is None. */
+__attribute__((export_name("bytes_selftest"))) int64_t bytes_selftest(void) {
+    uint8_t in[3] = {1, 2, 255};
+    LughaBytes p = picture(0);
+    LughaBytes none = picture(1);
+    int64_t r = sum(in, 3) * 1000 + (int64_t)p.len * 10 + p.data[0] % 10;
+    free(p.data);
+    return r + (none.data == NULL && none.len == 0 ? 100000 : 0);
+}
+"#;
+
+#[test]
+fn bytes_cross_a_module_s_exports_with_32_bit_counts() {
+    if !cross::ready("bytes across wasm exports", &["zig"]) {
+        return;
+    }
+    let t = Temp::new();
+    t.write(
+        "lugha.toml",
+        "[package]\nname = \"koi\"\n\n[link]\nc = [\"glue.c\"]\n",
+    );
+    t.write("glue.c", BYTES_GLUE);
+    t.write("main.la", BYTES);
+    let wasm = module(&t, &["sum", "picture", "bytes_selftest"]);
+    if !cross::ready("bytes across wasm exports (running)", &["wasmtime"]) {
+        return;
+    }
+    assert_eq!(invoke(&wasm, "bytes_selftest", &[]).unwrap(), "358027");
+}
+
 #[test]
 fn a_call_to_c_nothing_defines_fails_the_link_naming_it() {
     if !cross::ready("a_call_to_c_nothing_defines", &["zig"]) {

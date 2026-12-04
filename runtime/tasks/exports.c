@@ -333,3 +333,29 @@ char *lugha_rt_export_string(const LughaString *s) {
     copy[s->len] = '\0';
     return copy;
 }
+
+/* `lugha_rt_export_bytes_in(data, len)`: bytes C passed an export, as a
+ * new array holding a copy, so Lugha never keeps C's pointer. `NULL` with
+ * no length is the empty array; with a length it panics. */
+LughaArray *lugha_rt_export_bytes_in(const uint8_t *data, int64_t len) {
+    if (data == NULL && len != 0) {
+        static const char why[] = "bytes from C: NULL with a length";
+        panic_with(why, sizeof why - 1);
+    }
+    return bytes_of(data, len);
+}
+
+/* `lugha_rt_export_bytes_out(array)`: bytes an export gives C, as C's own
+ * copy, which C frees with `free()`. Never `NULL`, even for no bytes, so
+ * C tells an empty array from `None`. */
+uint8_t *lugha_rt_export_bytes_out(const LughaArray *array) {
+    size_t len = (size_t)array->len;
+    uint8_t *copy = malloc(len > 0 ? len : 1);
+    if (copy == NULL) {
+        die("panic: out of memory\n");
+    }
+    if (len > 0) {
+        memcpy(copy, array->elems, len);
+    }
+    return copy;
+}

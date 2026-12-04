@@ -2451,6 +2451,14 @@ Printing sites and `==` reach a type's own plain `show`/`eq` too (`show_instance
 
 **Not now:** a constructor returning `Result<Self, E>`; dropping the `Sendable` bound on a type parameter used only in fields.
 
+### 240. Bytes across an export — milestone 308 (PRP-324)
+
+**Decision:** the user's choice (2026-12-04): an exported function takes and returns `u8[]` and `Option<u8[]>`, copied each way. A parameter is C's pointer and count, `const uint8_t *name, size_t name_len`, as a callback already takes an array (the user's choice over one struct both ways); a result is `LughaBytes { uint8_t *data; size_t len; }`, a `malloc`ed copy C frees, `NULL` only for `None`. Kotlin's `ByteArray`, Java's `byte[]`, read without pinning and never written back.
+
+**Why:** Rapidkoi's core holds an app's pictures and its Kotlin screens draw them; bytes in a string as base64 or through a file work around the door. One rule for arrays crossing to C (pointer and count) beats a second shape; a result needs one value, so it is a struct. Copies keep section 7's rule that neither side keeps the other's memory.
+
+**Not now:** other arrays; views or shared memory across an export; a size cap beyond Java's own.
+
 ## OPEN — Requires human input before implementation
 
 None.

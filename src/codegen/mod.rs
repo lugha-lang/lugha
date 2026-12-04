@@ -40,6 +40,7 @@ mod dispatch;
 mod emit;
 mod enums;
 mod equality;
+mod export_bytes;
 mod exports;
 mod expr;
 mod externs;
