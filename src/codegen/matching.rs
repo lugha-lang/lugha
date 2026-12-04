@@ -127,7 +127,10 @@ impl<'ctx> Lowerer<'ctx> {
             // Never in a flat match: a top-level binding goes to the arm chain.
             PatternKind::Binding(_) => None,
             // Never in a flat match: `is_flat` sends these to the arm chain.
-            PatternKind::Or(_) | PatternKind::Mut(_) | PatternKind::Tuple(_) => None,
+            PatternKind::Or(_)
+            | PatternKind::Mut(_)
+            | PatternKind::Tuple(_)
+            | PatternKind::Struct(_) => None,
             // Never in a flat match: each is tested on its own in the chain.
             PatternKind::Range { .. } | PatternKind::Const(_) => None,
             PatternKind::Char(c) => {

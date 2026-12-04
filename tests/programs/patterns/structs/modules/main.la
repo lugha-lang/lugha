@@ -1,0 +1,13 @@
+import geo;
+
+fun main(console: Console) {
+    let x = 1;
+    let y = 2;
+    let p = geo.Point { x, y };
+    let geo.Point { x: a, y: b } = p;
+    console.println(a + b);
+    match geo.secret(5) {
+        geo.Secret { shown: 5, .. } => console.println("five"),
+        geo.Secret { shown, .. } => console.println(shown),
+    }
+}

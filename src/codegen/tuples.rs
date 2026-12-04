@@ -1,6 +1,7 @@
 //! Tuples in codegen: a tuple is the named
 //! struct `%"(A, B)"`, so most of it is struct code. Here: literals, tuple
-//! patterns (each field's address tested, no tag), and `<` through one
+//! patterns (each field's address tested, no tag), struct patterns (each
+//! written field tested where its struct holds it), and `<` through one
 //! `lugha_cmp_<type>(a, b) -> i32` helper per tuple type.
 
 use inkwell::IntPredicate;
@@ -11,7 +12,7 @@ use super::CodegenError;
 use super::lower::{Lowerer, POSITIONED};
 use super::patterns::Subject;
 use super::value::llvm_type;
-use crate::ast::{BinOp, Expr, Pattern};
+use crate::ast::{BinOp, Expr, Ident, Pattern};
 use crate::check::Type;
 
 impl<'ctx> Lowerer<'ctx> {
@@ -71,6 +72,46 @@ impl<'ctx> Lowerer<'ctx> {
                 .build_struct_gep(struct_type, slot, index, "element")
                 .expect("the element exists");
             self.test(pattern, Subject::At(address), field_ty, next, false);
+        }
+    }
+
+    /// Tests a struct pattern's written `fields` against `subject` of
+    /// struct type `ty`, each where the struct holds it; unwritten fields
+    /// match anything.
+    pub(super) fn test_struct(
+        &mut self,
+        fields: &[(Ident, Pattern)],
+        subject: Subject<'ctx>,
+        ty: &Type,
+        next: BasicBlock<'ctx>,
+    ) {
+        if fields.is_empty() {
+            return;
+        }
+        let slot = match subject {
+            Subject::At(slot) => slot,
+            Subject::Value(value) => {
+                let slot = self.entry_alloca(ty, "struct");
+                self.builder.build_store(slot, value).expect(POSITIONED);
+                slot
+            }
+        };
+        let struct_type = llvm_type(self.context, ty).into_struct_type();
+        for (field, pattern) in fields {
+            let (index, field_ty) = self.field_index(ty, &field.name);
+            let address = self
+                .builder
+                .build_struct_gep(struct_type, slot, index, "field")
+                .expect("the field exists");
+            // An extern struct's C integer is held at C's width: the
+            // pattern sees it widened, as a read of the field does.
+            if let Type::CInt(c) = &field_ty {
+                let held = self.load_element(address, &field_ty);
+                let value = self.c_int_in(held, &field_ty);
+                self.test(pattern, Subject::Value(value), &c.kind.lugha(), next, false);
+                continue;
+            }
+            self.test(pattern, Subject::At(address), &field_ty, next, false);
         }
     }
 

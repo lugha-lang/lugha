@@ -127,6 +127,7 @@ mod signatures;
 mod slots;
 mod stmt;
 mod struct_literal;
+mod struct_patterns;
 mod structs;
 mod swap;
 mod tasks;
@@ -290,6 +291,8 @@ pub(super) struct Checker {
     c_structs: std::collections::HashSet<String>,
     /// The `extern union`s among `c_structs`.
     c_unions: std::collections::HashSet<String>,
+    /// Bindings written as a struct pattern's bare field, `P { x }`.
+    shorthand_bindings: std::collections::HashSet<crate::span::Span>,
     methods: methods::Methods,
     scopes: Vec<HashMap<String, Local>>,
     /// The return type of the function being checked.

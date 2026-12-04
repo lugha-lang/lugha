@@ -72,7 +72,11 @@ fun main(console: Console) {
 
 - **Structs:** `struct Name { field: Type, … }` at the top level. A literal
   sets every field, in any order: `Point { x: 1.0, y: 2.0 }`, or ends with
-  `..other` to take the rest from another value.
+  `..other` to take the rest from another value. A bare name is short for
+  a field of that name: `Point { x, y }` is `Point { x: x, y: y }`.
+- **Taking a struct apart:** `let Point { x, y } = p;` binds its fields;
+  in `match`, `Point { x: 0, .. }` tests one field and skips the rest (next
+  concept).
 - **Fields** are read with `p.x` and changed with `p.x = 1.0` when `p` is
   `let mut`.
 - **Methods:** `impl Point { … }` holds functions for the type.

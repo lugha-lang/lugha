@@ -102,6 +102,32 @@ impl Printer<'_> {
                 format!("{}{op}{}", self.pattern(lo), self.pattern(hi))
             }
             PatternKind::Const(name) => format!("== {}", self.text(name.span)),
+            PatternKind::Struct(sp) => {
+                let mut name = match &sp.module {
+                    Some(m) => format!("{}.", self.ident(m)),
+                    None => String::new(),
+                };
+                name.push_str(&self.ident(&sp.name));
+                if let Some(args) = &sp.args {
+                    name.push_str(&self.written_args(args));
+                }
+                let mut fields: Vec<String> = (0..sp.fields.len())
+                    .map(|i| {
+                        let (field, pattern) = &sp.fields[i];
+                        match sp.is_shorthand(i) {
+                            true => self.pattern(pattern),
+                            false => format!("{}: {}", self.ident(field), self.pattern(pattern)),
+                        }
+                    })
+                    .collect();
+                if sp.rest {
+                    fields.push("..".to_string());
+                }
+                match fields.is_empty() {
+                    true => format!("{name} {{}}"),
+                    false => format!("{name} {{ {} }}", fields.join(", ")),
+                }
+            }
         }
     }
 

@@ -19,7 +19,7 @@ pub use header::{
     Bound, Field, Import, ImportItem, InterfaceDecl, InterfaceItem, TypeParam, Visibility,
     VisibilityKind,
 };
-pub use pattern::{Arm, Pattern, PatternKind};
+pub use pattern::{Arm, Pattern, PatternKind, StructPattern};
 pub use types::{AppliedType, Type, TypeKind};
 
 use crate::span::Span;

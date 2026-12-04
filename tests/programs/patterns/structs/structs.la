@@ -1,0 +1,31 @@
+struct Point { x: i64, y: i64 }
+struct Event { name: string, data: string, id: i64 }
+
+fun at(x: i64, y: i64): Point = Point { x, y };
+
+fun describe(ev: Event): string {
+    match ev {
+        Event { name: "message", data, .. } => "says {data}",
+        Event { name: "ping", .. } => "ping",
+        Event { name, id, .. } => "{name} #{id}",
+    }
+}
+
+fun main(console: Console) {
+    let p = at(3, 4);
+    let Point { x, y } = p;
+    console.println(x * x + y * y);
+    let Point { x: px, .. } = p;
+    console.println(px);
+    let events = [
+        Event { name: "message", data: "hi", id: 1 },
+        Event { name: "ping", data: "", id: 2 },
+        Event { name: "close", data: "", id: 3 },
+    ];
+    for ev of events {
+        console.println(describe(ev));
+    }
+    for Point { x, y } of [p, Point { x: 1, y: 2 }] {
+        console.println("{x},{y}");
+    }
+}

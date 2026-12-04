@@ -110,9 +110,10 @@ impl Parser<'_> {
             && matches!(self.peek_at(2), TokenKind::In | TokenKind::Of)
     }
 
-    /// The loop variable: a name, or a tuple pattern under a hidden name.
+    /// The loop variable: a name, or a tuple or struct pattern under a
+    /// hidden name.
     pub(super) fn loop_var(&mut self) -> PResult<(Ident, Option<Pattern>)> {
-        if !self.at(&TokenKind::LParen) {
+        if !self.at(&TokenKind::LParen) && !self.at_struct_pattern() {
             return Ok((self.ident("loop variable")?, None));
         }
         let pattern = self.pattern()?;

@@ -1,0 +1,5 @@
+public struct Point { public x: i64, public y: i64 }
+
+public struct Secret { public shown: i64, private hidden: i64 }
+
+public fun secret(n: i64): Secret = Secret { shown: n, hidden: n * 2 };

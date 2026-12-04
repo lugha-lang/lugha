@@ -203,7 +203,11 @@ fn bare(expr: &Expr) -> String {
             let fields: String = lit
                 .fields
                 .iter()
-                .map(|(f, v)| format!(" ({} {})", f.name, self::expr(v)))
+                .enumerate()
+                .map(|(i, (f, v))| match lit.is_shorthand(i) {
+                    true => format!(" {}", f.name),
+                    false => format!(" ({} {})", f.name, self::expr(v)),
+                })
                 .collect();
             let base = lit
                 .base
@@ -331,6 +335,28 @@ fn pattern(pattern: &Pattern) -> String {
             ExprKind::Field(module, member) => format!("(== {}.{})", expr(module), member.name),
             _ => format!("(== {})", expr(name)),
         },
+        PatternKind::Struct(sp) => {
+            let mut name = qualified(&sp.module, &sp.name);
+            if let Some(args) = &sp.args {
+                let args: Vec<String> = args
+                    .args
+                    .iter()
+                    .map(|a| a.as_ref().map_or("_".to_string(), self::ty))
+                    .collect();
+                name = format!("(targs {name} {})", args.join(" "));
+            }
+            let fields: String = (0..sp.fields.len())
+                .map(|i| {
+                    let (field, p) = &sp.fields[i];
+                    match sp.is_shorthand(i) {
+                        true => format!(" {}", self::pattern(p)),
+                        false => format!(" ({} {})", field.name, self::pattern(p)),
+                    }
+                })
+                .collect();
+            let rest = if sp.rest { " .." } else { "" };
+            format!("(struct {name}{fields}{rest})")
+        }
         PatternKind::Tuple(elements) => {
             let shown: Vec<String> = elements.iter().map(self::pattern).collect();
             format!(

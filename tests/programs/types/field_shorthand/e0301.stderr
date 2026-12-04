@@ -1,0 +1,17 @@
+error[E0301]: cannot find `y` in this scope
+  --> tests/programs/types/field_shorthand/e0301.la:6:24
+  |
+6 |     let p = Point { x, y };
+  |                        ^
+  |
+  = help: `y` alone is short for `y: y`, which needs a value named `y` here; give the field its value: `y: …`
+
+error[E0301]: cannot find `value` in this scope
+  --> tests/programs/types/field_shorthand/e0301.la:7:19
+  |
+7 |     let b = Box { value };
+  |                   ^^^^^
+  |
+  = help: `value` alone is short for `value: value`, which needs a value named `value` here; give the field its value: `value: …`
+
+For more about E0301, run `lughac explain E0301`.

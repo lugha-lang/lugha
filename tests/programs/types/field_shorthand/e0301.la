@@ -1,0 +1,9 @@
+struct Point { x: i64, y: i64 }
+struct Box<T> { value: T }
+
+fun main(console: Console) {
+    let x = 1;
+    let p = Point { x, y };
+    let b = Box { value };
+    console.println(p.x + b.value);
+}

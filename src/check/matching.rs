@@ -174,7 +174,14 @@ impl Checker {
                 if !variants.is_empty() {
                     self.hover.unused_variants.insert(name.span, variants);
                 }
-                self.report(errors::unused_binding(&name.name, name.span));
+                let mut d = errors::unused_binding(&name.name, name.span);
+                if self.shorthand_bindings.contains(&name.span) {
+                    d.help = Some(format!(
+                        "`{0}` alone binds the field `{0}`: write `{0}: _`, or leave it out and end the pattern with `..`",
+                        name.name
+                    ));
+                }
+                self.report(d);
             }
         }
     }

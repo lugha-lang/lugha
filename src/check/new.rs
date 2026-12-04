@@ -20,6 +20,7 @@ impl Checker {
             const_order: Vec::new(),
             c_structs: std::collections::HashSet::new(),
             c_unions: std::collections::HashSet::new(),
+            shorthand_bindings: std::collections::HashSet::new(),
             methods: HashMap::new(),
             scopes: Vec::new(),
             ret: Type::Unit,

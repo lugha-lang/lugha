@@ -161,6 +161,7 @@ impl Parser<'_> {
                     false => PatternKind::Wildcard,
                 }
             }
+            TokenKind::Ident(_) if self.at_struct_pattern() => return self.struct_pattern(),
             TokenKind::Ident(_) if matches!(self.peek_at(1), TokenKind::Colon) => {
                 // `c: Circle`: a type pattern.
                 let name = self.ident("pattern")?;

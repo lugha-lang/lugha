@@ -36,6 +36,7 @@ impl<'ctx> Lowerer<'ctx> {
                         | PatternKind::Or(_)
                         | PatternKind::Mut(_)
                         | PatternKind::Tuple(_)
+                        | PatternKind::Struct(_)
                         | PatternKind::Range { .. }
                         | PatternKind::Const(_)
                 );
@@ -151,6 +152,7 @@ impl<'ctx> Lowerer<'ctx> {
             PatternKind::Or(alternatives) => self.test_or(alternatives, subject, ty, next, top),
             PatternKind::Mut(inner) => self.test_mut(inner, subject, ty, next, top),
             PatternKind::Tuple(given) => self.test_tuple(given, subject, ty, next),
+            PatternKind::Struct(sp) => self.test_struct(&sp.fields, subject, ty, next),
             PatternKind::Binding(name) => {
                 let value = self.load_subject(subject, ty);
                 self.bind(name, value, ty);

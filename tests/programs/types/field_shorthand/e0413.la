@@ -1,0 +1,8 @@
+struct Point { x: i64, y: i64 }
+
+fun main(console: Console) {
+    let x = 1;
+    let p = Point { x };
+    let q = Point { x, x, y: 2 };
+    console.println(p.x + q.y);
+}

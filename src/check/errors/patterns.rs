@@ -1,6 +1,7 @@
 //! Diagnostics for patterns: or-patterns and `mut` (E0428, E0429), refutable
 //! patterns where every value must match (E0433), conditional patterns that
-//! always match (W0109), ranges (E0516) and constants (E0468, E0517).
+//! always match (W0109), ranges (E0516), constants (E0468, E0517) and
+//! struct patterns (E0413, E0518).
 
 use crate::diagnostic::Diagnostic;
 use crate::span::Span;
@@ -91,4 +92,36 @@ pub(in crate::check) fn constant_binding(name: &str, span: Span) -> Diagnostic {
     .with_help(format!(
         "to test against it, write `== {name}`; to bind a new name, rename it"
     ))
+}
+
+/// E0518: a struct pattern naming `written` can't match a value of type
+/// `ty`; the help says what would.
+pub(in crate::check) fn struct_pattern_mismatch(
+    written: &str,
+    ty: &crate::check::Type,
+    span: Span,
+    help: String,
+) -> Diagnostic {
+    let message = format!("a `{written}` pattern can't match a value of type `{ty}`");
+    Diagnostic::error("E0518", message, span).with_help(help)
+}
+
+/// E0413: a struct pattern without `..` leaves out fields of `name`.
+pub(in crate::check) fn pattern_missing_fields(
+    missing: &[&str],
+    name: &str,
+    span: Span,
+) -> Diagnostic {
+    let s = if missing.len() == 1 { "" } else { "s" };
+    let list: Vec<String> = missing.iter().map(|f| format!("`{f}`")).collect();
+    let message = format!(
+        "missing field{s} {} in this `{name}` pattern",
+        list.join(", ")
+    );
+    let help = match missing {
+        [one] => format!("write `{one}` (or `{one}: _`), or end the pattern with `..` to skip it"),
+        _ => "write them (`field` or `field: _`), or end the pattern with `..` to skip them"
+            .to_string(),
+    };
+    Diagnostic::error("E0413", message, span).with_help(help)
 }

@@ -33,9 +33,14 @@ fn strength(e: &Expr) -> u8 {
 impl Printer<'_> {
     /// `e`'s written type arguments, `<i64, _>`, or nothing.
     fn type_args(&self, e: &Expr) -> String {
-        let Some(written) = &e.type_args else {
-            return String::new();
-        };
+        match &e.type_args {
+            Some(written) => self.written_args(written),
+            None => String::new(),
+        }
+    }
+
+    /// Written type arguments, `<i64, _>`.
+    pub(super) fn written_args(&self, written: &crate::ast::TypeArgs) -> String {
         let args: Vec<String> = written
             .args
             .iter()
@@ -138,11 +143,15 @@ impl Printer<'_> {
                                 None => p.expr(k),
                             })
                             .collect(),
-                        None => lit
-                            .fields
-                            .iter()
-                            .map(|(f, v)| {
-                                concat(vec![text(format!("{}: ", p.ident(f))), p.expr(v)])
+                        None => (0..lit.fields.len())
+                            .map(|i| {
+                                let (f, v) = &lit.fields[i];
+                                match lit.is_shorthand(i) {
+                                    true => text(p.ident(f)),
+                                    false => {
+                                        concat(vec![text(format!("{}: ", p.ident(f))), p.expr(v)])
+                                    }
+                                }
                             })
                             .collect(),
                     };

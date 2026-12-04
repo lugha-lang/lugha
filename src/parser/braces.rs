@@ -60,7 +60,10 @@ impl Parser<'_> {
             }
         }
         let pairs = written.iter().filter(|(_, v)| v.is_some()).count();
-        if pairs > 0 && pairs < written.len() {
+        // `P { x, y: 0 }`: bare names beside `field: value` are shorthand
+        // fields, so only the struct reading can take them.
+        let shorthand = written.iter().all(|(k, v)| v.is_some() || bare_name(k));
+        if pairs > 0 && pairs < written.len() && !shorthand {
             // The first element decides; the first that differs is the error.
             let first_pair = written[0].1.is_some();
             let odd = written.iter().find(|(_, v)| v.is_some() != first_pair);
@@ -80,6 +83,15 @@ impl Parser<'_> {
                         span: key.span,
                     },
                     v.clone(),
+                )),
+                // `P { x }`: the field `x`, its value the name `x`, both
+                // spanned on the one word.
+                (ExprKind::Name(n), None) if bare_name(key) => Some((
+                    Ident {
+                        name: n.clone(),
+                        span: key.span,
+                    },
+                    key.clone(),
                 )),
                 _ => None,
             })
@@ -186,6 +198,12 @@ impl Parser<'_> {
     }
 }
 
+/// True if `key` is a name alone, which as an element may be a shorthand
+/// field: `x`, not `x<T>` or `m.x`.
+fn bare_name(key: &Expr) -> bool {
+    matches!(key.kind, ExprKind::Name(_)) && key.type_args.is_none()
+}
+
 /// Puts written type arguments on the type names of `literal`'s collection
 /// calls, `Map<string, i64> {}`'s `Map<string, i64>.from_entries([], [])`.
 pub(super) fn type_args_to_calls(literal: &mut StructLiteral, args: &crate::ast::TypeArgs) {
@@ -221,6 +239,16 @@ mod tests {
             expr("Map<string, i64> {}"),
             "(targs (struct-lit Map) string i64)"
         );
+    }
+
+    #[test]
+    fn a_bare_name_is_a_shorthand_field_or_an_item() {
+        assert_eq!(expr("P { x, y }"), "(struct-lit P x y)");
+        assert_eq!(expr("P { x, y: 0 }"), "(struct-lit P x (y 0))");
+        assert_eq!(expr("P { y: 0, x, ..p }"), "(struct-lit P (y 0) x (.. p))");
+        // Only the type tells fields from items: both readings are kept.
+        assert_eq!(expr("Set { a, 1 }"), "(collection Set a 1)");
+        assert!(crate::parser::test_util::parse_src("fun f() { let s = Set { a, b }; }").is_ok());
     }
 
     #[test]

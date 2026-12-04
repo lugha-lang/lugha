@@ -57,6 +57,7 @@ fn pattern_names(pattern: &Pattern, out: &mut HashSet<String>) {
             subs.iter().for_each(|p| pattern_names(p, out))
         }
         PatternKind::Mut(inner) => pattern_names(inner, out),
+        PatternKind::Struct(sp) => sp.fields.iter().for_each(|(_, p)| pattern_names(p, out)),
         _ => {}
     }
 }

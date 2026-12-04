@@ -1,0 +1,8 @@
+import geo;
+
+fun main(console: Console) {
+    let geo.Secret { shown, hidden } = geo.secret(1);
+    console.println(shown + hidden);
+    let geo.Secret { shown: s } = geo.secret(2);
+    console.println(s);
+}

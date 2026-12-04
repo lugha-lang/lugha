@@ -86,6 +86,20 @@ impl Checker {
         }
     }
 
+    /// True if field `name` of struct `owner` may be named here.
+    pub(super) fn field_usable(&self, owner: &str, name: &str) -> bool {
+        let level = self
+            .privacy
+            .fields
+            .get(&(owner.to_string(), name.to_string()));
+        match (level, self.privacy.items.get(owner)) {
+            (Some(level), Some(type_owner)) => self
+                .denied(name, type_owner, *level, Span::new(0, 0), None)
+                .is_none(),
+            _ => true,
+        }
+    }
+
     /// E0313 if field `name` of struct `owner` may not be used here.
     pub(super) fn field_visible(&mut self, owner: &str, name: &str, span: Span) {
         let level = self

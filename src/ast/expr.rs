@@ -281,6 +281,15 @@ pub struct StructLiteral {
     pub collection: Option<Box<Collection>>,
 }
 
+impl StructLiteral {
+    /// True if field `i` was written as a bare name, `Point { x }`: its
+    /// value is the name read as an expression, spanned on the same text.
+    pub fn is_shorthand(&self, i: usize) -> bool {
+        let (field, value) = &self.fields[i];
+        field.span == value.span
+    }
+}
+
 /// The braces after a type name read as a collection: the elements as
 /// written, and the calls they stand for. The checker picks this reading
 /// or the struct's fields; both share the value expressions.

@@ -1,0 +1,23 @@
+error[E0413]: missing fields `y`, `z` in this `Point` pattern
+  --> tests/programs/patterns/structs/e0413.la:5:9
+  |
+5 |     let Point { x } = p;
+  |         ^^^^^^^^^^^
+  |
+  = help: write them (`field` or `field: _`), or end the pattern with `..` to skip them
+
+error[E0414]: field `x` is given twice
+  --> tests/programs/patterns/structs/e0413.la:6:23
+  |
+6 |     let Point { x: a, x: b, w, .. } = p;
+  |                 -     ^
+  |                 |
+  |                 first given here
+
+error[E0410]: no field `w` on `Point`
+  --> tests/programs/patterns/structs/e0413.la:6:29
+  |
+6 |     let Point { x: a, x: b, w, .. } = p;
+  |                             ^
+
+For more about E0413, E0414 and E0410, run `lughac explain <code>`.

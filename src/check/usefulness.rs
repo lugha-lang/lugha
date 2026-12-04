@@ -39,6 +39,9 @@ impl Space<'_> {
                 (Ctor::Bool(false), vec![]),
             ]);
         }
+        if let Some((ctor, fields)) = self.struct_signature(ty) {
+            return Some(vec![(ctor, fields)]);
+        }
         let variants = self.checker.variants_of(ty)?;
         let numbered = variants.into_iter().enumerate();
         Some(
@@ -57,8 +60,32 @@ impl Space<'_> {
                 .and_then(|v| v.into_iter().nth(*i))
                 .map(|(_, p)| p)
                 .unwrap_or_default(),
+            Ctor::Struct(..) => self
+                .struct_signature(ty)
+                .map(|(_, fields)| fields)
+                .unwrap_or_default(),
             _ => Vec::new(),
         }
+    }
+
+    /// A struct's one constructor and its fields' types.
+    fn struct_signature(&self, ty: &Type) -> Option<(Ctor, Vec<Type>)> {
+        let Type::Struct(key, args) = ty else {
+            return None;
+        };
+        if !self.checker.patterned(key) {
+            return None;
+        }
+        let names: Vec<String> = self.checker.structs[key]
+            .fields
+            .iter()
+            .map(|(f, _)| f.clone())
+            .collect();
+        let types = names
+            .iter()
+            .map(|f| self.checker.field_type(key, args, f).unwrap_or(Type::Error))
+            .collect();
+        Some((super::struct_patterns::struct_ctor(key, names), types))
     }
 
     /// True if `row` matches a value that no row in `rows` matches.
@@ -235,6 +262,22 @@ pub(super) fn show(pat: &Pat, top: bool) -> String {
         Pat::Ctor(Ctor::Const(key), _) => format!("== {}", key.rsplit('.').next().unwrap_or(key)),
         Pat::Ctor(Ctor::Str(text), _) => format!("{text:?}"),
         Pat::Ctor(Ctor::Type(ty), _) => format!("_: {ty}"),
+        // Any value of the struct: `_`, as before structs had patterns.
+        Pat::Ctor(Ctor::Struct(..), args) if args.iter().all(|a| *a == Pat::Wild) => "_".into(),
+        Pat::Ctor(Ctor::Struct(name, fields), args) => {
+            let written: Vec<String> = fields
+                .iter()
+                .zip(args)
+                .filter(|(_, a)| **a != Pat::Wild)
+                .map(|(f, a)| format!("{f}: {}", show(a, false)))
+                .collect();
+            let rest = if written.len() < fields.len() {
+                ", .."
+            } else {
+                ""
+            };
+            format!("{name} {{ {}{rest} }}", written.join(", "))
+        }
     }
 }
 

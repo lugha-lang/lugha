@@ -1,7 +1,7 @@
 ---
 title: Match and patterns
 prerequisites: [values-and-types, functions, structs-and-enums]
-summary: Taking values apart with match, if let, while let and let, with guards and wildcards.
+summary: Taking values apart with match, if let, while let and let, struct fields included, with guards and wildcards.
 ---
 
 # Match and patterns
@@ -83,9 +83,14 @@ found 4
     `.Ok(v)`, `.Err(e)`; its parts are patterns too, so they nest:
     `.Some(.Circle(r))`;
   - a tuple: `(a, b)`, `(0, _)`;
+  - a struct's fields, with its name: `Point { x, y }` binds both,
+    `Point { x: 0, .. }` tests one and skips the rest with `..`,
+    `Event { name: "ping", .. }`; a field is `name: pattern`, a bare `name`
+    or `mut name`;
   - alternatives: `.Rect(_, _) | .Empty`, `"q" | "quit"`.
-- **Structs aren't patterns:** bind the whole value and read its fields,
-  with a guard when the arm depends on them.
+- **A struct pattern names every field or ends with `..`** (E0413), and
+  matches only its own struct (E0518): an `Option<Point>` is taken apart
+  with `.Some(Point { x, .. })`.
 - **Integers, characters and strings always need `_`** (or a binding),
   even when ranges cover every value.
 - **A constant's name alone is a new binding,** so the compiler refuses it
@@ -100,7 +105,8 @@ found 4
   fits, such as a plain name or a tuple of names, is warning W0109: write a
   plain `let` instead.
 - **`let pattern = value;`** works when the pattern always fits, such as a
-  tuple: `let (a, b) = pair;`.
+  tuple or a struct's fields: `let (a, b) = pair;`,
+  `let Point { x, y } = p;`, and in loops: `for Point { x, y } of points`.
 - **Arms give values of one type;** an arm may `return`, `break`,
   `continue` or `panic` instead, written in a block: `.None => { return 0; }`.
 
@@ -120,6 +126,14 @@ fun command(word: string): string = match word {
 
 const NEWLINE: char = '\n';
 
+struct Event { name: string, data: string }
+
+fun handle(ev: Event): string = match ev {
+    Event { name: "ping", .. } => "pong",
+    Event { name: "message", data } => "says {data}",
+    Event { name, .. } => "unknown {name}",
+};
+
 fun kind(c: char): string = match c {
     'a'..='z' | 'A'..='Z' => "letter",
     '0'..='9' => "digit",
@@ -132,6 +146,11 @@ fun main(console: Console) {
     console.println(where_is((2, 3)));
     console.println("{command("quit")} {command("x")}");
     console.println("{kind('e')} {kind('7')} {kind(' ')} {kind('!')}");
+    let name = "message";
+    let data = "hi";
+    console.println(handle(Event { name, data }));
+    let Event { data: text, .. } = Event { name: "ping", data: "" };
+    console.println("{handle(Event { name: "ping", data: text })} [{text}]");
 }
 ```
 ```output
@@ -139,6 +158,8 @@ on the y axis
 at 2,3
 leave unknown
 letter digit space other
+says hi
+pong []
 ```
 
 ## Mistakes

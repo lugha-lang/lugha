@@ -1,0 +1,25 @@
+error[E0518]: a `Point` pattern can't match a value of type `Line`
+   --> tests/programs/patterns/structs/e0518.la:14:9
+   |
+14 |     let Point { x, .. } = line;
+   |         ^^^^^^^^^^^^^^^
+   |
+   = help: match a `Point` value, or name the matched value's own type
+
+error[E0518]: a `Point` pattern can't match a value of type `Option<Point>`
+   --> tests/programs/patterns/structs/e0518.la:16:12
+   |
+16 |     if let Point { x, .. } = maybe {
+   |            ^^^^^^^^^^^^^^^
+   |
+   = help: an `Option` holds it: `.Some(Point { … })`
+
+error[E0518]: a `Point` pattern can't match a value of type `Shape`
+   --> tests/programs/patterns/structs/e0518.la:21:9
+   |
+21 |         Point { x, .. } => console.println(x),
+   |         ^^^^^^^^^^^^^^^
+   |
+   = help: test the type first, `p: Point =>`, then read `p`'s fields
+
+For more about E0518, run `lughac explain E0518`.

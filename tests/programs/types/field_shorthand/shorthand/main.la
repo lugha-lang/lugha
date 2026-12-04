@@ -1,0 +1,31 @@
+import geo;
+
+struct Point { x: i64, y: i64 }
+struct Labelled<T> { label: string, value: T }
+
+const ORIGIN_X: i64 = 0;
+
+fun point(x: i64, y: i64): Point = Point { x, y };
+
+fun main(console: Console) {
+    let p = point(3, 4);
+    console.println("{p.x} {p.y}");
+    // Mixed with `field: value`, in any order, and with `..base`.
+    let y = 9;
+    let q = Point { x: 1, y };
+    let r = Point { y, ..p };
+    console.println("{q.x} {q.y} {r.x} {r.y}");
+    // A constant, and a generic struct whose arguments the values give.
+    let x = ORIGIN_X;
+    let o = Point { x, y: ORIGIN_X };
+    let label = "count";
+    let value = 3;
+    let l = Labelled { label, value };
+    console.println("{o.x} {l.label} {l.value}");
+    // Another module's struct; a set's braces still hold items.
+    let g = geo.Spot { x, y };
+    let a = 1;
+    let b = 2;
+    let s = Set { a, b };
+    console.println("{g.x} {g.y} {s.len}");
+}

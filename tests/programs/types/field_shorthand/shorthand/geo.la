@@ -1,0 +1,1 @@
+public struct Spot { public x: i64, public y: i64 }

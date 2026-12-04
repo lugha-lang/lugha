@@ -1,0 +1,62 @@
+struct Point { x: i64, y: i64 }
+struct Pair<A, B> { first: A, second: B }
+struct Bag { label: string, items: i64[] }
+enum Shape { Dot(Point), Line(Point, Point) }
+
+fun kind(s: Shape): string {
+    match s {
+        .Dot(Point { x: 0, y: 0 }) => "origin",
+        .Dot(Point { x: 0 | 1, .. }) => "near the y axis",
+        .Dot(Point { x, y }) if x == y => "on the diagonal",
+        .Dot(_) => "a dot",
+        .Line(Point { x: a, .. }, Point { x: b, .. }) if a == b => "vertical",
+        .Line(_, _) => "a line",
+    }
+}
+
+fun sum(pair: Pair<i64, Option<i64>>): i64 {
+    match pair {
+        Pair { first, second: .Some(n) } => first + n,
+        Pair { first, second: .None } => first,
+    }
+}
+
+fun main(console: Console) {
+    console.println(kind(Shape.Dot(Point { x: 0, y: 0 })));
+    console.println(kind(Shape.Dot(Point { x: 1, y: 9 })));
+    console.println(kind(Shape.Dot(Point { x: 5, y: 5 })));
+    console.println(kind(Shape.Dot(Point { x: 5, y: 6 })));
+    console.println(kind(Shape.Line(Point { x: 2, y: 0 }, Point { x: 2, y: 7 })));
+    console.println(kind(Shape.Line(Point { x: 2, y: 0 }, Point { x: 3, y: 7 })));
+    console.println(sum(Pair { first: 1, second: Some(2) }));
+    console.println(sum(Pair { first: 1, second: None }));
+
+    // `mut` gives the arm its own copy; the matched value is unchanged.
+    let bag = Bag { label: "fruit", items: [1, 2] };
+    let Bag { label, mut items } = bag;
+    items.push(3);
+    console.println("{label} {items.debug()} {bag.items.debug()}");
+
+    // In a tuple, `if let`, `while let` and `let … else`.
+    let t = (Point { x: 1, y: 2 }, "t");
+    let (Point { x, .. }, name) = t;
+    console.println("{name} {x}");
+    if let Point { x: 1, y } = t.0 {
+        console.println("x is 1, y is {y}");
+    }
+    let mut stack = [Point { x: 1, y: 1 }, Point { x: 2, y: 2 }];
+    while let .Some(Point { x, y }) = stack.pop() {
+        console.println("popped {x} {y}");
+    }
+    let Pair { first: Point { y, .. }, second: "ok" } = Pair { first: Point { x: 0, y: 7 }, second: "ok" } else {
+        return;
+    };
+    console.println(y);
+
+    // Field shorthand everywhere a literal goes, `..base` included.
+    let first = "a";
+    let second = 2;
+    let p = Pair { first, second };
+    let q = Pair { second: 3, ..p };
+    console.println("{p.first} {p.second} {q.first} {q.second}");
+}

@@ -30,6 +30,7 @@ mod recover;
 mod self_type;
 pub mod sexp;
 mod stmt;
+mod struct_pattern;
 mod tasks;
 #[cfg(test)]
 mod test_util;

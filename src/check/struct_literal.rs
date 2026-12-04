@@ -20,31 +20,7 @@ impl Checker {
         let (module, name, given) = (lit.module.as_ref(), &lit.name, &lit.fields);
         // `m.S { … }` names its module; the span covers the whole
         // literal, where a private-item error belongs.
-        let key = match module {
-            Some(_) => self.type_key(module, name, expr.span),
-            None if self.structs.contains_key(&self.key(&name.name)) => {
-                let key = self.key(&name.name);
-                self.item_visible(&key, expr.span);
-                Some(key)
-            }
-            // A prelude struct no module declares: `Pair { … }`, what a
-            // fake `Proc` returns, and the collections built with braces,
-            // `Map { … }` and `Set { … }`.
-            None if matches!(
-                name.name.as_str(),
-                "Map" | "Set" | "ProcessOutput" | "ProcessBytes" | "NetInterface"
-            ) =>
-            {
-                Some(format!("$prelude.{}", name.name))
-            }
-            None => match self.prelude_iter_type(&name.name) {
-                Some(key) => Some(key),
-                None => {
-                    self.report(errors::unknown_type(&name.name, name.span));
-                    None
-                }
-            },
-        };
+        let key = self.struct_key(module, name, expr.span);
         // `Map { "a": 1 }`: braces that build a collection.
         if let Some(k) = &key
             && self.structs.contains_key(k)
@@ -88,6 +64,7 @@ impl Checker {
             }
         });
         let mut inputs = Vec::new();
+        let reported = self.diagnostics.len();
         for (i, (field, value)) in given.iter().enumerate() {
             if let Some((first, _)) = given[..i].iter().find(|(f, _)| f.name == field.name) {
                 self.report(errors::field_given_twice(
@@ -116,6 +93,7 @@ impl Checker {
                 }
             }
         }
+        self.shorthand_help(lit, reported);
         let missing: Vec<&str> = declared
             .iter()
             .map(|(f, _)| f.as_str())
@@ -153,9 +131,65 @@ impl Checker {
             };
         }
         let written = self.written(expr, &lit_name(expr), &generics);
-        match self.infer(expr, &generics, written, Some((&ty, expect)), &inputs) {
+        let found = match self.infer(expr, &generics, written, Some((&ty, expect)), &inputs) {
             Some(targs) => subst(&ty, &generics, &targs),
             None => Type::Error,
+        };
+        // A generic struct's values were checked just now, by `infer`.
+        self.shorthand_help(lit, reported);
+        found
+    }
+
+    /// Help for E0301 at a shorthand field reported since `reported`: the
+    /// bare name reads a value of the field's name.
+    fn shorthand_help(&mut self, lit: &StructLiteral, reported: usize) {
+        for (i, (field, _)) in lit.fields.iter().enumerate() {
+            if !lit.is_shorthand(i) {
+                continue;
+            }
+            for d in &mut self.diagnostics[reported..] {
+                if d.code == "E0301" && d.span == field.span && d.help.is_none() {
+                    let name = &field.name;
+                    d.help = Some(format!(
+                        "`{name}` alone is short for `{name}: {name}`, which needs a value named `{name}` here; give the field its value: `{name}: …`"
+                    ));
+                }
+            }
+        }
+    }
+
+    /// The key of the struct `module.name` that a literal or pattern spanning
+    /// `span` names, reporting a type that isn't there or can't be seen.
+    pub(super) fn struct_key(
+        &mut self,
+        module: Option<&crate::ast::Ident>,
+        name: &crate::ast::Ident,
+        span: crate::span::Span,
+    ) -> Option<String> {
+        match module {
+            Some(_) => self.type_key(module, name, span),
+            None if self.structs.contains_key(&self.key(&name.name)) => {
+                let key = self.key(&name.name);
+                self.item_visible(&key, span);
+                Some(key)
+            }
+            // A prelude struct no module declares: `Pair { … }`, what a
+            // fake `Proc` returns, and the collections built with braces,
+            // `Map { … }` and `Set { … }`.
+            None if matches!(
+                name.name.as_str(),
+                "Map" | "Set" | "ProcessOutput" | "ProcessBytes" | "NetInterface"
+            ) =>
+            {
+                Some(format!("$prelude.{}", name.name))
+            }
+            None => match self.prelude_iter_type(&name.name) {
+                Some(key) => Some(key),
+                None => {
+                    self.report(errors::unknown_type(&name.name, name.span));
+                    None
+                }
+            },
         }
     }
 }

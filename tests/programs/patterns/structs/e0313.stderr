@@ -1,0 +1,17 @@
+error[E0313]: `hidden` is private to module `geo`
+  --> tests/programs/patterns/structs/e0313/main.la:4:29
+  |
+4 |     let geo.Secret { shown, hidden } = geo.secret(1);
+  |                             ^^^^^^
+  |
+  = help: only its own module can use it; remove `private` to share it
+
+error[E0413]: missing field `hidden` in this `Secret` pattern
+  --> tests/programs/patterns/structs/e0313/main.la:6:9
+  |
+6 |     let geo.Secret { shown: s } = geo.secret(2);
+  |         ^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: end the pattern with `..`: `hidden` is private to `Secret`'s module
+
+For more about E0313 and E0413, run `lughac explain <code>`.

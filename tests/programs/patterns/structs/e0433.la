@@ -1,0 +1,12 @@
+struct Event { name: string, id: i64 }
+
+fun main(console: Console) {
+    let ev = Event { name: "a", id: 1 };
+    let Event { name: "a", id } = ev;
+    for Event { name: "b", .. } of [ev] {}
+    let n = match ev {
+        Event { id: 1, .. } => 1,
+        Event { name: "a", .. } => 2,
+    };
+    console.println(id + n);
+}

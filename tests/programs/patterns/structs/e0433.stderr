@@ -1,0 +1,25 @@
+error[E0433]: this pattern doesn't match every value
+  --> tests/programs/patterns/structs/e0433.la:5:9
+  |
+5 |     let Event { name: "a", id } = ev;
+  |         ^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: use `let … else { … };`, or `match`, for a pattern that can fail
+
+error[E0433]: this pattern doesn't match every value
+  --> tests/programs/patterns/structs/e0433.la:6:9
+  |
+6 |     for Event { name: "b", .. } of [ev] {}
+  |         ^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: use `let … else { … };`, or `match`, for a pattern that can fail
+
+error[E0417]: non-exhaustive match: `_` not covered
+  --> tests/programs/patterns/structs/e0433.la:7:13
+  |
+7 |     let n = match ev {
+  |             ^^^^^^^^
+  |
+  = help: add the missing arms, or `_ => …`
+
+For more about E0433 and E0417, run `lughac explain <code>`.

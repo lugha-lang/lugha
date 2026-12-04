@@ -30,6 +30,9 @@ pub(super) enum Ctor {
     Str(String),
     /// A type pattern's type, as it prints: one of infinitely many.
     Type(String),
+    /// A struct, its only constructor: its name and every field's name, in
+    /// declaration order, its slots.
+    Struct(String, Vec<String>),
 }
 
 impl Checker {
@@ -69,6 +72,7 @@ impl Checker {
                 .collect(),
             PatternKind::Mut(inner) => self.mut_pattern(inner, ty, bindings, top),
             PatternKind::Tuple(given) => self.tuple_pattern(pattern, given, ty, bindings),
+            PatternKind::Struct(sp) => self.struct_pattern(pattern, sp, ty, bindings),
             PatternKind::Variant(name, slots) => {
                 self.variant_pattern(pattern, name, slots.as_deref(), ty, bindings)
             }

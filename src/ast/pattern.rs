@@ -65,6 +65,40 @@ pub enum PatternKind {
     /// `== NAME` or `== m.NAME`: equal to a constant. The expression is the
     /// name, checked as a read of it.
     Const(Box<Expr>),
+    /// `T { f: p, g, mut h, .. }`: a struct's fields.
+    Struct(Box<StructPattern>),
+}
+
+/// A struct pattern: the type as a literal writes it, and its fields.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StructPattern {
+    /// `m` in `m.T { … }`.
+    pub module: Option<Ident>,
+    /// The struct's name.
+    pub name: Ident,
+    /// `<A, …>` when written; the matched value gives them otherwise.
+    pub args: Option<super::TypeArgs>,
+    /// Each written field and its pattern, in source order. A bare `g` is
+    /// `g` with the binding `g`, and `mut h` the field `h` with `mut h`:
+    /// see [`StructPattern::is_shorthand`].
+    pub fields: Vec<(Ident, Pattern)>,
+    /// `..` at the end: the fields not written match anything.
+    pub rest: bool,
+}
+
+impl StructPattern {
+    /// True if field `i` was written as a bare name (`g`, `mut h`): its
+    /// pattern binds the field's own name, spelled once.
+    pub fn is_shorthand(&self, i: usize) -> bool {
+        let (field, pattern) = &self.fields[i];
+        match &pattern.kind {
+            PatternKind::Binding(name) => name.span == field.span,
+            PatternKind::Mut(inner) => {
+                matches!(&inner.kind, PatternKind::Binding(name) if name.span == field.span)
+            }
+            _ => false,
+        }
+    }
 }
 
 impl Pattern {

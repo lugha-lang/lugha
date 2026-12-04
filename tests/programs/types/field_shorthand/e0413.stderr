@@ -1,0 +1,15 @@
+error[E0413]: missing field `y` in `Point`
+  --> tests/programs/types/field_shorthand/e0413.la:5:13
+  |
+5 |     let p = Point { x };
+  |             ^^^^^^^^^^^
+
+error[E0414]: field `x` is given twice
+  --> tests/programs/types/field_shorthand/e0413.la:6:24
+  |
+6 |     let q = Point { x, x, y: 2 };
+  |                     -  ^
+  |                     |
+  |                     first given here
+
+For more about E0413 and E0414, run `lughac explain <code>`.
