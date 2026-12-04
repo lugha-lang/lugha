@@ -62,6 +62,7 @@ impl Checker {
             match sp.is_shorthand(i) {
                 true => {
                     self.shorthand_bindings.insert(field.span);
+                    self.hover.shorthand(&key, field);
                 }
                 false => self.hover.field_use(&key, field),
             }

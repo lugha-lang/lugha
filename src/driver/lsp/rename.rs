@@ -75,12 +75,13 @@ pub(super) fn rename(
         let mut last = 0;
         for p in ps {
             out.push_str(&text[last..p.start]);
-            let start = out.len();
-            out.push_str(new);
+            let (written, at) = spelled(p, &key, &old, new, cx);
+            let start = out.len() + at;
+            out.push_str(&written);
             let moved_place = Place {
                 file: path.clone(),
                 start,
-                end: out.len(),
+                end: start + new.len(),
             };
             if matches!(&key, Key::Decl { file, start: s, .. } if Path::new(file) == path && *s == p.start)
             {
@@ -108,7 +109,7 @@ pub(super) fn rename(
                     start: position(text, p.start),
                     end: position(text, p.end),
                 },
-                new_text: new.to_string(),
+                new_text: spelled(p, &key, &old, new, cx).0,
             })
             .collect();
         changes.push((uri(path).ok_or("a file without a URI")?, edits));
@@ -175,6 +176,18 @@ fn verify(
         ));
     }
     Ok(())
+}
+
+/// What replaces the place `p` of `old` when `key` is renamed to `new`,
+/// and where `new` starts in it. A shorthand field (`x` in `P { x }`) is
+/// spelled out: `x: new` when the value or binding is renamed, `new: x`
+/// when the field is.
+fn spelled(p: &Place, key: &Key, old: &str, new: &str, cx: &Context) -> (String, usize) {
+    match references::shorthand(cx.snapshots.values().map(|s| &**s), p) {
+        Some(field) if field == *key => (format!("{new}: {old}"), 0),
+        Some(_) => (format!("{old}: {new}"), old.len() + 2),
+        None => (new.to_string(), 0),
+    }
 }
 
 /// The name under `at` and its declaration, unless it may not be renamed.

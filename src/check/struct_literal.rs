@@ -45,8 +45,11 @@ impl Checker {
         if let Some(decl) = self.type_decl(&key) {
             self.hover.define(name.span, decl);
         }
-        for (field, _) in given {
-            self.hover.field_use(&key, field);
+        for (i, (field, _)) in given.iter().enumerate() {
+            match lit.is_shorthand(i) {
+                true => self.hover.shorthand(&key, field),
+                false => self.hover.field_use(&key, field),
+            }
         }
         let ty = Type::Struct(key.clone(), params(&generics));
         // `..base`: checked first — its type arguments then fix a

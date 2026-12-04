@@ -107,6 +107,7 @@ mod out_params;
 mod overloads;
 mod own_blocks;
 mod partial;
+mod partial_names;
 mod patterns;
 mod printing;
 mod purity;

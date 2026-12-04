@@ -81,6 +81,10 @@ pub struct Partial {
     pub variants: HashMap<Span, Vec<String>>,
     /// Every error and warning, as `check_modules` reports them.
     pub diagnostics: Vec<Diagnostic>,
+    /// Each shorthand field name (`x` in `P { x }`, a literal's or a
+    /// pattern's), by its span: the field's declaration. Its definition is
+    /// the value or binding the same word stands for.
+    pub shorthands: HashMap<Span, Span>,
 }
 
 /// Where the checker writes down names and expression spans as it goes.
@@ -96,6 +100,8 @@ pub(super) struct Recorder {
     pub(super) fields: HashMap<(String, String), Span>,
     /// Each variant's declaration by enum key and variant name.
     pub(super) variants: HashMap<(String, String), Span>,
+    /// See `Partial::shorthands`.
+    pub shorthands: HashMap<Span, Span>,
 }
 
 impl Recorder {
@@ -138,49 +144,6 @@ impl Recorder {
         self.names.insert(at, Name::Function { decl, call });
         self.define(at, decl);
     }
-
-    /// Constant `name` written at `at`, declared at `decl`.
-    pub(super) fn constant(&mut self, at: Span, decl: Span, name: &str, ty: &Type) {
-        let name = name.to_string();
-        let ty = ty.clone();
-        self.names.insert(at, Name::Const { name, ty, decl });
-        self.define(at, decl);
-    }
-
-    /// Field `name` of struct `key`, at its declaration.
-    pub(super) fn field(&mut self, key: &str, name: &Ident, ty: &Type) {
-        self.fields
-            .insert((key.to_string(), name.name.clone()), name.span);
-        self.define(name.span, name.span);
-        let field = Name::Field {
-            name: name.name.clone(),
-            ty: ty.clone(),
-        };
-        self.names.insert(name.span, field);
-    }
-}
-
-impl Recorder {
-    /// A written use of field `name` of struct `key`, at `at`.
-    pub(super) fn field_use(&mut self, key: &str, name: &Ident) {
-        if let Some(decl) = self.fields.get(&(key.to_string(), name.name.clone())) {
-            self.define(name.span, *decl);
-        }
-    }
-
-    /// Variant `name` of enum `key`, at its declaration.
-    pub(super) fn variant(&mut self, key: &str, name: &Ident) {
-        self.variants
-            .insert((key.to_string(), name.name.clone()), name.span);
-        self.define(name.span, name.span);
-    }
-
-    /// A written use of variant `name` of enum `key`, at `at`.
-    pub(super) fn variant_use(&mut self, key: &str, name: &Ident) {
-        if let Some(decl) = self.variants.get(&(key.to_string(), name.name.clone())) {
-            self.define(name.span, *decl);
-        }
-    }
 }
 
 /// Where a call writes its callee's name: `f` in `f(x)`, `area` in
@@ -216,6 +179,7 @@ pub fn check_partial(units: &[Unit]) -> Partial {
         signatures: checker.hover.signatures,
         missing_arms: checker.hover.missing_arms,
         variants: checker.hover.unused_variants,
+        shorthands: checker.hover.shorthands,
         diagnostics: checker.diagnostics,
         derives: checker.derives,
     }

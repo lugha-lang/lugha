@@ -98,6 +98,14 @@ pub(super) fn find<'s>(
                 found.insert(place);
             }
         }
+        // `x` in `P { x }` is a use of the field `x` too.
+        for (span, field) in &snapshot.partial.shorthands {
+            if key_matches(snapshot, &Target::Decl(*field), key)
+                && let Some(place) = place(snapshot, *span)
+            {
+                found.insert(place);
+            }
+        }
     }
     let decl = match key {
         Key::Decl { file, start, end } => Some(Place {
@@ -134,6 +142,20 @@ fn place(snapshot: &Snapshot, span: Span) -> Option<Place> {
         file: file_path(file, &snapshot.root)?,
         start: span.start - file.base,
         end: span.end - file.base,
+    })
+}
+
+/// The field declaration a shorthand at `place` names (`x` in `P { x }`),
+/// in any of `snapshots`; `None` where the name isn't shorthand.
+pub(super) fn shorthand<'s>(
+    snapshots: impl IntoIterator<Item = &'s Snapshot>,
+    place: &Place,
+) -> Option<Key> {
+    snapshots.into_iter().find_map(|snapshot| {
+        let (base, _) = snapshot.base(&place.file)?;
+        let span = Span::new(base + place.start, base + place.end);
+        let field = snapshot.partial.shorthands.get(&span)?;
+        key(snapshot, &Target::Decl(*field))
     })
 }
 

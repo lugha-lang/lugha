@@ -275,3 +275,52 @@ fn renaming_a_function_renames_it_inside_import_braces() {
     );
     assert_eq!(s.finish(), Some(0));
 }
+
+const SHORT: &str = "struct P { x: i64, y: i64 }
+fun main(console: Console) {
+    let x = 1;
+    let p = P { x, y: 2 };
+    let P { x, .. } = p;
+    console.println(x);
+}
+";
+
+#[test]
+fn a_local_used_as_shorthand_is_spelled_out() {
+    let t = Temp::with(&[("main.la", SHORT)]);
+    let (mut s, uri) = opened(&t, &[("main.la", SHORT)]);
+    let reply = rename(&mut s, &uri, pos(SHORT, "let x", "x"), "start");
+    let texts = applied(&t, &reply);
+    let text = &texts[0].1;
+    assert!(
+        text.contains("let start = 1;") && text.contains("P { x: start, y: 2 }"),
+        "{text}"
+    );
+    // A pattern's shorthand binding, from one of its uses.
+    let reply = rename(&mut s, &uri, pos(SHORT, "println(x", "x"), "left");
+    let texts = applied(&t, &reply);
+    assert_eq!(s.finish(), Some(0));
+    let text = &texts[0].1;
+    assert!(
+        text.contains("let P { x: left, .. } = p;") && text.contains("println(left)"),
+        "{text}"
+    );
+    checks_clean(&t, &texts);
+}
+
+#[test]
+fn a_field_used_in_shorthand_keeps_its_value() {
+    let t = Temp::with(&[("main.la", SHORT)]);
+    let (mut s, uri) = opened(&t, &[("main.la", SHORT)]);
+    let reply = rename(&mut s, &uri, pos(SHORT, "struct P { x", "x"), "across");
+    let texts = applied(&t, &reply);
+    assert_eq!(s.finish(), Some(0));
+    let text = &texts[0].1;
+    assert!(
+        text.contains("struct P { across: i64")
+            && text.contains("P { across: x, y: 2 }")
+            && text.contains("let P { across: x, .. } = p;"),
+        "{text}"
+    );
+    checks_clean(&t, &texts);
+}
