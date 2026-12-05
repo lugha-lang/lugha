@@ -33,6 +33,10 @@ receiver as it was.
 | `xs.filter(f)` | the items `f` is true for |
 | `xs.fold(init, f)` | `f(…f(f(init, xs[0]), xs[1])…)` |
 | `xs.any(f)`, `xs.all(f)` | whether some, or every, item passes `f` |
+| `xs.find(f)` | the first item `f` is true for, as `Some(x)`, else `None` |
+| `xs.contains(x)`, `xs.index_of(x)` | whether `x` is an item, through `==`; `Some(i)` of its first position (items need `Eq`) |
+| `xs.reverse()` | a new array of the items in the other order |
+| `xs.first()`, `xs.last()` | `Some` of the first or last item, `None` when empty |
 | `xs.sort()` | sorted ascending, for `Ord` items; stable |
 | `xs.sort_by(less)` | sorted so `less(a, b)` holds between neighbours; stable. Floats: `xs.sort_by(f64.total_order)` |
 | `xs.iter()` | an iterator over a copy, for the iterator helpers below |

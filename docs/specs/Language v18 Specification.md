@@ -111,6 +111,7 @@ The language's history before v18 (what each version from v1 to v17 added, and w
 - Raw strings (milestone 311; section 2): `r"…"` and `r#"…"#` (as many `#` as the text needs) hold text exactly as written, `\` and `{` included; `r"""` and `r#"""` are raw multiline strings, with the margin and tags of `"""` and no escapes, interpolation or `\` joining. A raw string is a string literal wherever one goes, `format`'s template included.
 - Field shorthand and struct patterns (milestone 312; sections 3 and 4): `Point { x, y }` is `Point { x: x, y: y }`; a pattern may take a struct apart, `let Point { x, y } = p;`, `Event { name: "message", data, .. } =>`, every field written or skipped with `..` (E0413), the matched value exactly that struct (E0518); a struct is one constructor for exhaustiveness, so such a `let` or `for` needs no `else`.
 - JSON options (milestone 313; sections 3, 4 and 9): `@json(…)` before a struct, an enum, a field or a variant shapes the JSON it derives: `rename = "key"` and `case = "camel"` (or `snake`, `kebab`, `pascal`) for keys and variant names, `omit_none` to leave a `None` out, `default` and `skip` for a field's empty value, `tag = "type"` for an enum written `{"type": "text", …}` from each variant's struct, and `other` for a variant any unknown name decodes to. E0519 for an option that can't apply; a type without `@json` reads and writes as before.
+- String and array helpers (milestone 314; section 4): `s.to_lower()`, `s.to_upper()`, `s.repeat(n)`, `s.split_whitespace()`, `s.replace(from, to)`, `s.index_of(sub)`, `s.trim_start()`, `s.trim_end()`, `s.strip_prefix(p)` and `s.strip_suffix(p)` on strings; `xs.find(f)`, `xs.contains(x)`, `xs.index_of(x)`, `xs.reverse()`, `xs.first()` and `xs.last()` on arrays, the search ones for a `T: Eq`.
 - Header folders per target (milestone 307; section 9): `LUGHA_INCLUDE_<TARGET>` names folders searched for the headers of `[link] c` files built for that target, the twin of `LUGHA_LIBS_<TARGET>` (E0341 for one that can't be); a foreign build's E0330 for a header not found names it.
 - Capabilities for exported functions (milestone 300; section 8): `extern fun save(fs: Fs, path: string): bool { … }` takes `Fs` as `main` would, made by the runtime when C calls; C's and Kotlin's signatures leave it out (`bool save(const char *path)`).
 
@@ -798,6 +799,13 @@ They follow the `mut self` rules: `xs` must be a place whose root is `let mut` (
 | `string` | `s.slice(from, to)` | `string`: the bytes `from..to`; panics (at the call) unless `0 <= from <= to <= s.len` |
 | `string` | `s.to_bytes()` (v14) | `u8[]`: a new array of the string's bytes |
 | `string` | `s.chars()`, `s.char_count()` (v14) | the characters (`Chars`, yielding `char`) and their count |
+| `string` | `s.to_lower()`, `s.to_upper()` (v18) | `string`: each character mapped as `char.to_lower`/`to_upper` maps it (ASCII and Latin-1), every other kept |
+| `string` | `s.repeat(n)` (v18) | `string`: `s` written `n` times, `""` for 0; a negative `n` panics with `repeat with a negative count` |
+| `string` | `s.split_whitespace()` (v18) | `string[]`: the runs between ASCII whitespace (as `trim`'s), no empty parts (`"  a  b "` gives `["a", "b"]`) |
+| `string` | `s.replace(from, to)` (v18) | `string`: every `from`, left to right and not overlapping, replaced by `to`; an empty `from` panics with `replace with an empty pattern` |
+| `string` | `s.index_of(sub)` (v18) | `Option<i64>`: the byte offset of the first `sub`; `Some(0)` for an empty `sub` |
+| `string` | `s.trim_start()`, `s.trim_end()` (v18) | `string`: `trim` at one end |
+| `string` | `s.strip_prefix(p)`, `s.strip_suffix(p)` (v18) | `Option<string>`: `s` without `p` when it starts (ends) with it, else `None` |
 | `string[]` | `xs.join(sep)` | `string`: the elements with `sep` between them; `""` for `[]` |
 | `Option<T>` | `o.unwrap_or(d)` | `T`: the value, or `d` |
 | `Option<T>` | `o.ok_or(e)` | `Result<T, E>`: `Ok` with the value, or `Err(e)` |
@@ -824,6 +832,10 @@ Strings are bytes: every position is a byte offset, and `slice` can cut a multi-
 | `xs.sort_by(less)` | `less: fun(T, T): bool` | `T[]`: sorted so that `less` holds between neighbours or neither way, stably (equal elements keep their order) |
 | `xs.sort()` (v15) | — | `T[]` for a `T: Ord`: ascending, stably, through `<` (E0422 or E0451 otherwise; floats sort with `xs.sort_by(f64.total_order)`) |
 | `xs.any(f)` / `xs.all(f)` | `f: fun(T): bool` | `bool`, stopping at the first element that decides |
+| `xs.find(f)` (v18) | `f: fun(T): bool` | `Option<T>`: the first element for which `f` is true |
+| `xs.contains(x)`, `xs.index_of(x)` (v18) | `x: T` | for a `T: Eq` (E0419 otherwise): whether `x` is an element, through `==`; its first position as `Option<i64>` |
+| `xs.reverse()` (v18) | — | `T[]`: the elements in the other order |
+| `xs.first()`, `xs.last()` (v18) | — | `Option<T>`: the first or last element, `None` for `[]` |
 
 `T` comes from the receiver, and the other type arguments (`U`, `A`) are inferred as for any generic call, so a closure argument needs no written types: `xs.map(fun(x) = "{x}")` is a `string[]`, its result type coming from the closure's body. Arity and argument types are checked at the call (E0405, E0403). `f` runs once per element it is given, in order; a panic inside it stops the program as usual. If `less` is inconsistent, `sort_by` still returns every element exactly once, in some order. The helpers chain: `people.filter(fun(p) = p.age >= 18).map(fun(p) = p.name)`. Functions named `map`, `filter` and so on in a program are unaffected: the helpers exist only as array methods.
 
@@ -4409,6 +4421,7 @@ The spec is implemented in five milestones, each ending in a program that runs. 
 | 311 | Raw strings (v18) | `r"…"`, `r#"…"#` and raw multiline strings (`r"""`, `r#"""`): no escapes, no interpolation, no `\` joining; the block's margin and tags; E0102 and E0114 for their mistakes; the formatter, the language server and the VS Code grammar (raw blocks coloured by tag, raw `format` templates) know them | `tests/programs/text/raw/`, `src/lexer/raw.rs`, `src/formatter/block_tests.rs`, `editors/vscode/test/grammar/raw.la` (done) |
 | 312 | Field shorthand and struct patterns (v18) | `Point { x, y }` in literals; `T { f: p, g, mut h, .. }` patterns in `match`, `let`, `if let`, `while let` and `for`, nested anywhere; a struct as one constructor for exhaustiveness; E0518, with E0301, E0313, E0410, E0413 and E0414 for their mistakes; the formatter and `--emit=ast` | `tests/programs/patterns/structs/`, `tests/programs/types/field_shorthand/`, `src/check/struct_patterns.rs`, `src/parser/struct_pattern.rs` (done) |
 | 313 | JSON options (v18) | `@json(…)` before a struct (`case`, `omit_none`), an enum (`tag`, `case`), a field (`rename`, `omit_none`, `default`, `skip`) or a variant (`rename`, `other`); `derive.options()` in std.json's blocks; E0519, E0210 for unknown options; the formatter, `--emit=ast` and hover | `tests/programs/std/json_options/`, `src/check/json_options.rs`, `src/std/json_options.la` (done) |
+| 314 | String and array helpers (v18) | `to_lower`, `to_upper`, `repeat`, `split_whitespace`, `replace`, `index_of`, `trim_start`, `trim_end`, `strip_prefix`, `strip_suffix` on strings; `find`, `contains`, `index_of`, `reverse`, `first`, `last` on arrays; Lugha in the prelude | `tests/programs/text/helpers/`, `tests/programs/collections/array_helpers/` (done) |
 
 In milestones 1 and 2, every value can be treated as `i64`, so codegen can start before the type checker exists. Until milestone 4 provides `lugha_rt_panic`, integer `+`, `-` and `*` wrap, and `/` and `%` stop the program with a trap on a zero divisor or `MIN / -1`. Milestone 3 then replaces that assumption with real types. The process exit code is the low 8 bits of `main`'s result, so milestone tests use results below 256.
 

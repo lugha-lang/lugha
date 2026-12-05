@@ -1,0 +1,16 @@
+fun show(console: Console, label: string, xs: string[]) {
+    let quoted = xs.map(fun(x) = "\"{x}\"");
+    console.println("{label}: [{quoted.join(", ")}]");
+}
+
+fun main(console: Console) {
+    console.println("{"ÉCOLE Ça ÿ ×".to_lower()} {"école ça ÿ ÷ ß".to_upper()} {"MiXeD 123".to_lower()}");
+    console.println("[{"".to_upper()}] [{"ab".repeat(0)}] [{"ab".repeat(3)}] [{"".repeat(5)}]");
+    show(console, "words", " \t a\nb\r\n  c ".split_whitespace());
+    show(console, "blank", "   ".split_whitespace());
+    show(console, "empty", "".split_whitespace());
+    console.println("{"aaa".replace("aa", "b")} {"abc".replace("x", "y")} {"a.b.c".replace(".", "")} {"ééé".replace("é", "e")}");
+    console.println("{"abc".index_of("").unwrap_or(-1)} {"abc".index_of("c").unwrap_or(-1)} {"abc".index_of("abcd").unwrap_or(-1)} {"naïve".index_of("v").unwrap_or(-1)}");
+    console.println("[{"v".strip_prefix("v").unwrap_or("?")}] [{"abc".strip_prefix("x").unwrap_or("none")}] [{"file.la".strip_suffix(".la").unwrap_or("?")}] [{"a".strip_suffix("ba").unwrap_or("none")}]");
+    console.println("[{"\t\n x \t".trim_start()}] [{"\t x \n\r".trim_end()}] [{"   ".trim_start()}] [{"".trim_end()}]");
+}

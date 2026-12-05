@@ -1,0 +1,4 @@
+fun main(console: Console) {
+    let fs = [fun(x: i64): i64 = x];
+    console.println(fs.contains(fs[0]));
+}

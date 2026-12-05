@@ -1,0 +1,4 @@
+fun main(console: Console) {
+    let n = -1;
+    console.println("ab".repeat(n));
+}

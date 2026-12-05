@@ -1,0 +1,13 @@
+struct P { x: i64 } with Eq
+
+fun main(console: Console) {
+    let ns = [3, 1, 4, 1, 5];
+    console.println("{ns.contains(4)} {ns.contains(9)} {ns.index_of(1).unwrap_or(-1)} {ns.index_of(9).unwrap_or(-1)}");
+    let ps = [P { x: 1 }, P { x: 2 }];
+    console.println("{ps.contains(P { x: 2 })} {ps.index_of(P { x: 3 }).is_none()}");
+    let none: i64[] = [];
+    console.println("{none.contains(0)} {none.first().is_none()} {none.last().is_none()} {none.reverse().len}");
+    console.println("{ns.find(fun(n) = n > 3).unwrap_or(-1)} {ns.find(fun(n) = n > 9).unwrap_or(-1)}");
+    console.println("{ns.reverse().debug()} {[7].reverse().debug()} {ns.debug()}");
+    console.println("{ns.first().unwrap_or(-1)} {ns.last().unwrap_or(-1)}");
+}

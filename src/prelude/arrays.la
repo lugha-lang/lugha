@@ -1,0 +1,57 @@
+// Array helpers past `core.la`'s: searching, reversing, the ends.
+
+impl<T> T[] {
+    /**
+     * The first element `f` accepts, if any: `xs.find(fun(x) = x > 3)`.
+     * @param f true for the element wanted
+     */
+    fun find(self, f: fun(T): bool): Option<T> {
+        let xs = self;
+        for x of xs {
+            if f(x) {
+                return Some(x);
+            }
+        }
+        None
+    }
+
+    /** A new array of the elements in the other order: `xs.reverse()`. */
+    fun reverse(self): T[] {
+        let xs = self;
+        let mut out: T[] = [];
+        let mut i = xs.len;
+        while i > 0 {
+            i -= 1;
+            out.push(xs[i]);
+        }
+        out
+    }
+
+    /** The first element, or `None` for `[]`: `xs.first()`. */
+    fun first(self): Option<T> {
+        let xs = self;
+        if xs.len > 0 { Some(xs[0]) } else { None }
+    }
+
+    /** The last element, or `None` for `[]`: `xs.last()`. */
+    fun last(self): Option<T> {
+        let xs = self;
+        if xs.len > 0 { Some(xs[xs.len - 1]) } else { None }
+    }
+}
+
+impl<T: Eq> T[] {
+    /** Whether `x` is an element, through `==`: `xs.contains(x)`. */
+    fun contains(self, x: T): bool = self.index_of(x).is_some();
+
+    /** The position of the first element equal to `x`, if any: `xs.index_of(x)`. */
+    fun index_of(self, x: T): Option<i64> {
+        let xs = self;
+        for i in 0..xs.len {
+            if xs[i] == x {
+                return Some(i);
+            }
+        }
+        None
+    }
+}

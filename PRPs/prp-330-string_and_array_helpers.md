@@ -93,3 +93,9 @@ green
 - [ ] The OBJECTIVE program prints the text shown; existing programs unchanged (`programs`, `spec` and `skill` suites on CI).
 - [ ] `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean; the new cases pass when run directly.
 - [ ] Every method has a `/** … */` comment; spec (the two tables, §11 row 314, the change list), the skill's pages and CHANGELOG updated.
+
+## BUILT
+- **Prelude order:** `strings.la` and `arrays.la` come last in `PRELUDE`, so the prelude line numbers in existing panic messages don't move.
+- **Without `Eq`**, `contains` and `index_of` are E0419 (the bound `impl<T: Eq> T[]` isn't met), not E0422; the case is `tests/programs/collections/array_helpers/e0419.la`.
+- **Case:** `to_lower`/`to_upper` work on the bytes: ASCII letters, and Latin-1 letters by the second byte after 0xC3, exactly the characters `char`'s methods change.
+- The string cases live in the existing `tests/programs/text/helpers/` folder (`helpers.la`, `case_and_search.la`, `repeat_negative.la`, `replace_empty.la`).

@@ -73,7 +73,9 @@ pub const PRELUDE: &str = concat!(
     include_str!("prelude/channels.la"),
     include_str!("prelude/functions.la"),
     include_str!("prelude/sendable.la"),
-    include_str!("prelude/held.la")
+    include_str!("prelude/held.la"),
+    include_str!("prelude/strings.la"),
+    include_str!("prelude/arrays.la")
 );
 
 /// The language specification, for the unit tests that check the compiler

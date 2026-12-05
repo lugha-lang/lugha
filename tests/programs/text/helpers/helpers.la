@@ -1,0 +1,17 @@
+fun main(console: Console) {
+    let line = "  GET /Users/ann   HTTP/1.1 ";
+    let words = line.split_whitespace();
+    console.println(words.join("|"));
+    console.println(words[1].to_lower());
+    console.println("-".repeat(10));
+    console.println("a-b-c".replace("-", "+"));
+    console.println("{"key=value".index_of("=").unwrap_or(-1)}");
+    console.println("v1.2".strip_prefix("v").unwrap_or("?"));
+    console.println("[{"  x ".trim_start()}][{"  x ".trim_end()}]");
+
+    let tags = ["red", "green", "blue"];
+    console.println("{tags.contains("green")} {tags.index_of("blue").unwrap_or(-1)}");
+    console.println(tags.reverse().join(","));
+    console.println("{tags.first().unwrap_or("none")} {tags.last().unwrap_or("none")}");
+    console.println(tags.find(fun(t) = t.len > 3).unwrap_or("none"));
+}

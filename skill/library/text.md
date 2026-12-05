@@ -28,6 +28,13 @@ character outside ASCII takes several positions.
 | `s.trim()` | `s` without leading and trailing spaces, tabs and line breaks |
 | `s.contains(sub)`, `s.starts_with(p)`, `s.ends_with(p)` | a `bool`; true for an empty argument |
 | `s.slice(from, to)` | the bytes `from` up to `to`; panics unless `0 <= from <= to <= s.len` |
+| `s.to_lower()`, `s.to_upper()` | the string in one case, letters mapped as `char`'s methods map them (ASCII and Latin-1) |
+| `s.split_whitespace()` | a `string[]` of the words between spaces, tabs and line breaks; no empty parts |
+| `s.trim_start()`, `s.trim_end()` | `trim` at one end |
+| `s.replace(from, to)` | every `from` replaced by `to`; an empty `from` panics |
+| `s.index_of(sub)` | `Some(offset)` of the first `sub`, in bytes (for `slice`), else `None` |
+| `s.strip_prefix(p)`, `s.strip_suffix(p)` | `Some(s)` without `p` when it starts (ends) with it, else `None` |
+| `s.repeat(n)` | `s` written `n` times; a negative `n` panics |
 | `a + b` | the two strings joined |
 | `==`, `<`, `>` … | comparison, byte by byte |
 | `names.join(sep)` | a `string[]`'s items with `sep` between them |
@@ -74,6 +81,8 @@ fun main(console: Console) {
     console.println("{parse_i64("-12").unwrap() * 2} {parse_f64("2.5e1").unwrap()}");
     console.println(string_from_utf8([104, 105]).unwrap());
     console.println(string_from_utf8([255]).is_err());
+    let words = "  GET /Users/ann  ".split_whitespace();
+    console.println("{words.len} {words[1].to_lower()} {"v1.2".strip_prefix("v").unwrap_or("?")} {"a-b".replace("-", "+")} {"=".repeat(3)}");
 }
 ```
 ```output
@@ -86,6 +95,7 @@ a/b/c
 -24 25.0
 hi
 true
+2 /users/ann 1.2 a+b ===
 ```
 
 ```lugha

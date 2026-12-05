@@ -1,0 +1,147 @@
+// String helpers past `core.la`'s: case, repetition, words, replacing,
+// searching and trimming. Positions are byte offsets, as `slice`'s are.
+
+impl string {
+    /**
+     * `s` with its upper-case letters made lower case, as `char.to_lower`
+     * maps them (ASCII and Latin-1): `s.to_lower()`.
+     */
+    fun to_lower(self): string = str_case(self, true);
+
+    /**
+     * `s` with its lower-case letters made upper case, as `char.to_upper`
+     * maps them (ASCII and Latin-1): `s.to_upper()`.
+     */
+    fun to_upper(self): string = str_case(self, false);
+
+    /**
+     * `s` written `n` times: `"-".repeat(10)`.
+     * @param n how many times; a negative count panics
+     */
+    fun repeat(self, n: i64): string {
+        let s = self;
+        if n < 0 {
+            panic("repeat with a negative count");
+        }
+        let mut parts: string[] = [];
+        for _ in 0..n {
+            parts.push(s);
+        }
+        parts.join("")
+    }
+
+    /** The words of `s`: the runs between spaces, tabs and line breaks, `s.split_whitespace()`. */
+    fun split_whitespace(self): string[] {
+        let s = self;
+        let mut out: string[] = [];
+        let mut i = 0;
+        while i < s.len {
+            while i < s.len && str_is_space(s[i]) {
+                i += 1;
+            }
+            let start = i;
+            while i < s.len && !str_is_space(s[i]) {
+                i += 1;
+            }
+            if i > start {
+                out.push(s.slice(start, i));
+            }
+        }
+        out
+    }
+
+    /**
+     * `s` with every `from`, left to right, replaced by `to`: `s.replace("-", "+")`.
+     * @param from what to replace; an empty one panics
+     */
+    fun replace(self, from: string, to: string): string {
+        let s = self;
+        if from.len == 0 {
+            panic("replace with an empty pattern");
+        }
+        let mut parts: string[] = [];
+        let mut start = 0;
+        let mut i = 0;
+        while i + from.len <= s.len {
+            if str_at(s, i, from) {
+                parts.push(s.slice(start, i));
+                i += from.len;
+                start = i;
+            } else {
+                i += 1;
+            }
+        }
+        parts.push(s.slice(start, s.len));
+        parts.join(to)
+    }
+
+    /** The byte offset of the first `sub` in `s`, if any: `s.index_of("=")`. */
+    fun index_of(self, sub: string): Option<i64> {
+        let s = self;
+        let mut i = 0;
+        while i + sub.len <= s.len {
+            if str_at(s, i, sub) {
+                return Some(i);
+            }
+            i += 1;
+        }
+        None
+    }
+
+    /** `s` without spaces, tabs and line breaks at its start: `s.trim_start()`. */
+    fun trim_start(self): string {
+        let s = self;
+        let mut from = 0;
+        while from < s.len && str_is_space(s[from]) {
+            from += 1;
+        }
+        s.slice(from, s.len)
+    }
+
+    /** `s` without spaces, tabs and line breaks at its end: `s.trim_end()`. */
+    fun trim_end(self): string {
+        let s = self;
+        let mut to = s.len;
+        while to > 0 && str_is_space(s[to - 1]) {
+            to -= 1;
+        }
+        s.slice(0, to)
+    }
+
+    /** `s` without `p` at its start, or `None` if it doesn't start with it: `s.strip_prefix("v")`. */
+    fun strip_prefix(self, p: string): Option<string> {
+        let s = self;
+        if str_at(s, 0, p) { Some(s.slice(p.len, s.len)) } else { None }
+    }
+
+    /** `s` without `p` at its end, or `None` if it doesn't end with it: `s.strip_suffix(".la")`. */
+    fun strip_suffix(self, p: string): Option<string> {
+        let s = self;
+        if p.len <= s.len && str_at(s, s.len - p.len, p) { Some(s.slice(0, s.len - p.len)) } else { None }
+    }
+}
+
+/** `s` in lower case (`lower`) or upper case, byte by byte: ASCII letters
+ * move by 32, and so do Latin-1's, whose second UTF-8 byte follows 0xC3
+ * (`À`–`Þ` and `à`–`þ`, without `×` and `÷`), as `char`'s case methods map them. */
+fun str_case(s: string, lower: bool): string {
+    let mut out = s.to_bytes();
+    let mut i = 0;
+    while i < out.len {
+        let b = out[i];
+        if lower && b >= 65 && b <= 90 || !lower && b >= 97 && b <= 122 {
+            out[i] = if lower { b + 32 } else { b - 32 };
+        } else if b == 195 && i + 1 < out.len {
+            let c = out[i + 1];
+            if lower && c >= 128 && c <= 158 && c != 151 {
+                out[i + 1] = c + 32;
+            } else if !lower && c >= 160 && c <= 190 && c != 183 {
+                out[i + 1] = c - 32;
+            }
+            i += 1;
+        }
+        i += 1;
+    }
+    // Only letters' bytes changed, each to another letter's: still UTF-8.
+    string_from_utf8(out).unwrap_or(s)
+}

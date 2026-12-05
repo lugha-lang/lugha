@@ -1,0 +1,9 @@
+error[E0419]: `fun(i64): i64` doesn't satisfy `Eq`
+  --> tests/programs/collections/array_helpers/e0419.la:3:21
+  |
+3 |     console.println(fs.contains(fs[0]));
+  |                     ^^^^^^^^^^^^^^^^^^
+  |
+  = help: a type parameter needs `Eq` before `==` works on it
+
+For more about E0419, run `lughac explain E0419`.
