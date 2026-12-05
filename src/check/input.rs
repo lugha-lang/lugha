@@ -127,7 +127,7 @@ impl Checker {
 #[cfg(test)]
 mod tests {
     use crate::check::Type;
-    use crate::check::test_util::{errors, let_type};
+    use crate::check::test_util::{errors, let_type, ok};
 
     #[test]
     fn interpolated_strings_are_strings() {
@@ -192,7 +192,7 @@ mod tests {
             errors("fun main() { let a = args(); }"),
             [("E0471", "args")]
         );
-        assert_eq!(errors("fun args() {}\nfun main() {}"), [("E0302", "args")]);
+        ok("fun args() {}\nfun main() {}");
     }
 
     #[test]
@@ -245,7 +245,7 @@ mod tests {
             errors("fun f() {}\nfun main(console: Console) { console.eprint(f()); }"),
             [("E0422", "f()")]
         );
-        assert_eq!(errors("fun exit() {}\nfun main() {}"), [("E0302", "exit")]);
+        ok("fun exit() {}\nfun main() {}");
     }
 
     #[test]

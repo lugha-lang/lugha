@@ -167,18 +167,12 @@ fun main(console: Console, clock: Clock) {
 }
 
 #[test]
-fn flush_is_a_built_in_name() {
+fn a_program_may_declare_its_own_flush() {
     let t = Temp::new();
-    let out = t
-        .command("fun flush() {}\n\nfun main() {}\n")
-        .arg("--diagnostics=json")
-        .output()
-        .unwrap();
-    assert!(
-        String::from_utf8_lossy(&out.stderr).contains("\"code\":\"E0302\""),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
+    let out = t.run(
+        "fun flush(): i64 = 7;\n\nfun main(console: Console) {\n    console.println(flush());\n    console.flush();\n}\n",
     );
+    assert_eq!(out, "7\n");
 }
 
 #[test]

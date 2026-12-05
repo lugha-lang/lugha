@@ -1,0 +1,9 @@
+error[E0471]: `println` needs a `Console`
+  --> tests/programs/capabilities/own_builtin_names/e0471.la:2:5
+  |
+2 |     println("hi");
+  |     ^^^^^^^
+  |
+  = help: take `console: Console` in `main` (and pass it on), then call `console.println(…)`
+
+For more about E0471, run `lughac explain E0471`.

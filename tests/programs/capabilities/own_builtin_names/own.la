@@ -1,0 +1,8 @@
+struct Tape { lines: string[] }
+
+fun read_line(t: Tape, i: i64): string = t.lines[i];
+
+fun main(console: Console) {
+    let t = Tape { lines: ["first", "second"] };
+    console.println(read_line(t, 1));
+}

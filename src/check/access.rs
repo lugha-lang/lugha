@@ -178,9 +178,7 @@ mod tests {
                 vec![Type::Array(Box::new(Type::U8)), Type::String]
             )
         );
-        assert_eq!(
-            errors("fun read_bytes(p: string): i64 = 1;\nfun main() {}"),
-            [("E0302", "read_bytes")]
-        );
+        // A program may declare its own.
+        ok("fun read_bytes(p: string): i64 = 1;\nfun main() {}");
     }
 }

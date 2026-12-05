@@ -1,0 +1,5 @@
+import tape.codes { exit };
+
+fun main(console: Console) {
+    console.println(exit(3));
+}

@@ -153,7 +153,7 @@ impl Checker {
             }
             if is_extern && renamed.is_none() && text.starts_with("lugha_") {
                 self.report(errors::reserved_extern(text, name.span));
-            } else if is_intrinsic(text) {
+            } else if is_intrinsic(text) && !self.own_ambient_name(text) {
                 self.report(errors::reserved(text, name.span));
             } else if super::enums::BUILTIN_NAMES.contains(&text.as_str()) {
                 self.report(errors::builtin_name(text, name.span));
@@ -355,9 +355,22 @@ mod tests {
             [("E0302", "f")]
         );
         assert_eq!(
-            errors("fun println() {}\nfun main() {}"),
-            [("E0302", "println")]
+            errors("fun panic() {}\nfun main() {}"),
+            [("E0302", "panic")]
         );
+    }
+
+    #[test]
+    fn a_program_may_name_a_function_like_an_old_built_in() {
+        ok("fun println() {}\nfun main() {}");
+        ok(
+            "fun read_line(i: i64): string = \"{i}\";\nfun main() { let s: string = read_line(1); }",
+        );
+        assert_eq!(
+            errors("fun read_line(i: i64): string = \"\";\nfun main() { read_line(\"x\"); }"),
+            [("E0403", "\"x\"")]
+        );
+        assert_eq!(errors("fun main() { println(\"hi\"); }")[0].0, "E0471");
     }
 
     #[test]
@@ -395,8 +408,8 @@ mod tests {
             [("E0409", "i64[]")]
         );
         assert_eq!(
-            errors("extern fun print(x: i32);\nfun main() {}"),
-            [("E0302", "print")]
+            errors("extern fun panic(x: i32);\nfun main() {}"),
+            [("E0302", "panic")]
         );
         assert_eq!(
             errors("extern fun f(x: i32);\nfun f() {}\nfun main() {}"),

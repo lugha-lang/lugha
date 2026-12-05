@@ -176,6 +176,13 @@ impl Checker {
 
     /// True while checking the prelude or std, which may call the ambient
     /// intrinsics to implement the capabilities.
+    /// True if `name`, declared here, is one of the intrinsics programs no
+    /// longer call (`println`, `read_line`, …): reserved only in the prelude
+    /// and std, where they are live; a program's module may use the name.
+    pub(super) fn own_ambient_name(&self, name: &str) -> bool {
+        AMBIENT.contains(&name) && !self.bundled_module()
+    }
+
     pub(super) fn bundled_module(&self) -> bool {
         self.module
             .first()
@@ -283,10 +290,7 @@ mod tests {
             let src = format!("fun main() {{ {body} }}");
             assert_eq!(errors(&src), [("E0471", name)], "{body}");
         }
-        // The names stay reserved: a program can't declare its own.
-        assert_eq!(
-            errors("fun println(x: i64) {}\nfun main() {}"),
-            [("E0302", "println")]
-        );
+        // A program may declare its own, and calls reach it.
+        ok("fun println(x: i64) {}\nfun main() { println(1); }");
     }
 }
