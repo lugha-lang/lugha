@@ -6,6 +6,8 @@
 //! diagnostics (human or JSON) and chooses the exit code: 0 success, 1 the
 //! program has errors, 2 bad usage or an internal error.
 
+mod api;
+mod api_diff;
 mod build;
 mod c_header;
 mod cli;
@@ -219,6 +221,20 @@ where
             out.print(&facts::render(&facts, &source, *json));
             0
         }),
+        Command::Api {
+            path,
+            write,
+            check,
+            offline,
+            ..
+        } => {
+            let action = match (write, check) {
+                (true, _) => api::Action::Write,
+                (_, true) => api::Action::Check,
+                _ => api::Action::Print,
+            };
+            api::api(path.as_deref(), action, offline_mode(*offline), &mut out)
+        }
         Command::Update { file, .. } => update::update(file).map(|(source, warnings, notes)| {
             out.diagnostics(&source, &warnings);
             for note in notes {

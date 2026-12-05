@@ -7,7 +7,8 @@ mod entries;
 mod lookup;
 
 pub use entries::{
-    check_facts, check_hostless, check_modules, check_shared, check_test_roots, check_tests,
+    check_api, check_facts, check_hostless, check_modules, check_shared, check_test_roots,
+    check_tests,
 };
 
 use std::collections::HashMap;

@@ -67,7 +67,7 @@ pub(super) fn loaded_with(
 
 /// [`loaded_with`] for several roots in one folder, loaded as one program,
 /// such as a package folder's test files.
-fn loaded_all(
+pub(super) fn loaded_all(
     paths: &[PathBuf],
     mode: Mode,
     read: &mut modules::Read<'_>,
@@ -103,7 +103,7 @@ pub(super) fn parsed(path: &Path, mode: Mode) -> Result<Front, Failure> {
     parse_loaded(loaded(path, mode)?)
 }
 
-fn parse_loaded((source, loaded): (Source, Loaded)) -> Result<Front, Failure> {
+pub(super) fn parse_loaded((source, loaded): (Source, Loaded)) -> Result<Front, Failure> {
     if loaded
         .diagnostics
         .iter()
@@ -293,7 +293,7 @@ pub(super) fn facts(path: &Path, mode: Mode) -> Result<(Source, Facts, Vec<Diagn
 
 /// Adds the prelude to `front` as its last module: its start, and its own
 /// errors, which are the compiler's.
-fn add_prelude(front: &mut Front) -> (usize, Vec<Diagnostic>) {
+pub(super) fn add_prelude(front: &mut Front) -> (usize, Vec<Diagnostic>) {
     // The prelude's array helpers are checked and compiled with every program.
     let mut prelude_errors = Vec::new();
     // Past every file loaded, manifests too: a link diagnostic points
@@ -313,7 +313,7 @@ fn add_prelude(front: &mut Front) -> (usize, Vec<Diagnostic>) {
 
 /// The failure for a check's `errors`: the program's, unless one lies in
 /// the prelude, starting at `start`, which is a compiler bug.
-fn check_failure(source: Source, errors: Vec<Diagnostic>, start: usize) -> Failure {
+pub(super) fn check_failure(source: Source, errors: Vec<Diagnostic>, start: usize) -> Failure {
     match errors.iter().find(|d| d.span.start >= start) {
         Some(_) => prelude_failure(&source, &errors),
         None => Failure::Program(source, errors),
@@ -321,7 +321,7 @@ fn check_failure(source: Source, errors: Vec<Diagnostic>, start: usize) -> Failu
 }
 
 /// An internal error for a diagnostic inside the prelude: a compiler bug.
-fn prelude_failure(source: &Source, errors: &[Diagnostic]) -> Failure {
+pub(super) fn prelude_failure(source: &Source, errors: &[Diagnostic]) -> Failure {
     let first = errors.first().map_or("an error", |d| d.message.as_str());
     internal(source, format!("the prelude doesn't check: {first}"))
 }

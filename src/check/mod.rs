@@ -9,6 +9,7 @@
 
 mod access;
 mod actors;
+pub mod api;
 mod applied;
 mod arguments;
 mod array;
@@ -57,6 +58,7 @@ mod float_ops;
 mod flow;
 mod for_mut;
 mod foreign_impls;
+mod fun_interfaces;
 mod fun_values;
 mod generics;
 mod globs;
@@ -96,8 +98,6 @@ mod method_calls;
 mod methods;
 mod modules;
 mod mut_params;
-use mut_params::muts_of;
-mod fun_interfaces;
 mod named_imports;
 mod new;
 mod numbers;
@@ -177,8 +177,8 @@ pub use iterators::{ITER, Iteration};
 pub use layouts::UNION_MARK;
 pub use members::{Detail, Member, MemberKind, TypeMembers, type_members, value_members};
 pub use modules::{
-    Origin, Unit, check_facts, check_hostless, check_modules, check_shared, check_test_roots,
-    check_tests, qualify, symbol,
+    Origin, Unit, check_api, check_facts, check_hostless, check_modules, check_shared,
+    check_test_roots, check_tests, qualify, symbol,
 };
 pub use ordering::ORDERING;
 pub use overloads::interface_of as operator_interface;

@@ -53,7 +53,7 @@ impl Checker {
             let method = Method {
                 receiver,
                 params,
-                muts: super::muts_of(&f.params),
+                muts: super::mut_params::muts_of(&f.params),
                 ret,
                 span: f.name.span,
                 generics: self.type_params.clone(),

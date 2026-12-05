@@ -43,7 +43,7 @@ $ echo $?
 
 - Read first: `docs/decisions/visibility.md` (which deferred `lughac api-diff`: "report when a release removes or narrows a `pub` item"), the spec's visibility rules (section 6, "Visibility": `private`, package, `public`; fields no more visible than their struct; variants share their enum's; E0318), packages and manifests (section 5: `[package] name`, `version`, `source`, the entry `lib.la`, a package's file as its module), re-exports (`public import`).
 - Builds on `lughac facts` (PRP-338): `src/check/modules/entries.rs` (`sound`, a check entry returning something besides `Checked`), `src/driver/pipeline.rs` (`add_prelude`, `check_failure`, `loaded_all`, which `lughac test` uses to load several files of one package as its modules).
-- Creates `src/check/api/` (collecting the API from the checker; tests beside it), `src/driver/api.rs` (finding the package, the file, `--write`, `--check`, the comparison and verdict), `tests/api.rs`; changes `src/check/modules/entries.rs` and `mod.rs` (the entry), `src/driver/cli.rs`, `src/driver/mod.rs`.
+- Creates `src/check/api/` (collecting the API from the checker; tests beside it), `src/driver/api.rs` (finding the package, the file, `--write`, `--check`), `src/driver/api_diff.rs` and `api_diff_tests.rs` (the comparison and verdict), `tests/api.rs`; changes `src/check/modules/entries.rs` and `mod.rs` (the entry), `src/driver/cli.rs`, `src/driver/mod.rs`.
 - Spec: section 9's command table and a description of `lugha.api` and the verdict rules; a §11 row; "Changes since v16". Not in the v18 Draft: a tooling command, as `lughac facts`, changing no language rule.
 - Decisions: none open applies. The plan is `docs/research/compiler-tooling/` (tool 1, "now"). The C ABI half (exports' layouts on every target) is the next PRP, on this file format.
 
@@ -62,8 +62,8 @@ $ echo $?
   - `const NAME: type`;
   - `method Type.name(self, types…): ret`, `mut self` as written, and associated functions as `fun Type.name(…)`;
   - `impl Interface for Type` for each block where both are `public`;
-  - `public import` re-exports, as `re-export X from a.b` and `re-export module a.b as v`.
-  Types print as the checker prints them, with the declaring module's path outside the item's own module (`mathx.vec.Vec2`), so an import's spelling never changes the file.
+  - `public import` re-exports, as `re-export X from a.b` (`re-export X as Y from a.b`, `re-export * from a.b`) and `re-export module a.b as v`.
+  Types print as the checker prints them, always with the declaring module's path (`mathx.vec.Vec2`, `geo.Point` inside `geo` too), so an import's spelling never changes the file. A `with Eq` on a `public` type is its `impl Eq for T` line.
 - `lughac api` prints the snapshot; `--write` writes it to `lugha.api` beside the manifest (through a temporary file and a rename) and says so; `--check` compares it with `lugha.api`: equal is exit 0 and silent; different, or no `lugha.api` yet, is exit 1 with the changes, the verdict and the command to accept them.
 - The file: a first line `lugha-api 1`, then `package NAME VERSION` (the manifest's version, `0.0.0` when it declares none), then each module (`module geo.util`) in path order, its lines sorted by kind then name, one item per line, two spaces of indent, ending in a newline. Nothing in it depends on the machine, the order files were read in or the time.
 - The verdict, item by item against the file's lines:
@@ -83,7 +83,7 @@ $ echo $?
 
 ## DESIGN
 
-- **Where it lives.** `src/check/api/mod.rs` builds `Api` (modules, each with sorted `ApiItem { kind, name, line }`) from the checker after a clean check of the package's modules, through a new entry `check_api(units, roots)` beside `check_facts`, reusing `sound`. The line text is made there, from the checker's types (signatures, struct and enum tables, interfaces, methods, visibility as registered). `src/driver/api.rs` finds the package, loads its files as `lughac test` loads a folder's, renders, writes, reads the old file back, compares line by line by item key (kind and qualified name), classifies each change and computes the verdict.
+- **Where it lives.** `src/check/api/mod.rs` builds `Api` (modules, each with sorted `ApiItem { kind, name, line }`) from the checker after a clean check of the package's modules, through a new entry `check_api(units, package)` beside `check_facts`, reusing `sound`; the package's modules are the units whose path starts with its name. The line text is made there, from the checker's types (signatures, struct and enum tables, interfaces, methods, visibility as registered). `src/driver/api.rs` finds the package, loads its files as `lughac test` loads a folder's, renders, writes and reads the old file back; `src/driver/api_diff.rs` (tests in `api_diff_tests.rs`) parses a `lugha.api`, compares line by line by item key (kind and qualified name, or the whole line for an `impl` or re-export), classifies each change and computes the version it needs.
 - **Reading the old file** is input: a first line other than `lugha-api 1` is exit 2 ("`lugha.api` was written by a newer lughac, or isn't one"); unknown or malformed lines are compared as text, so a hand edit shows as a change, never a crash.
 - **Writing:** `lugha.api.new` beside it, then a rename, as `lughac skill --install` does; never through a link (an existing `lugha.api` that is a link is exit 2).
 - **Security.** Reads the package's files and writes one file in its folder; packages load as `check` loads them (`--offline` runs no `git`); starts nothing. No `unsafe`, no new dependency.
@@ -101,11 +101,11 @@ $ echo $?
 
 ## TESTS
 
-- [ ] `src/check/api/tests.rs`: each kind of item prints as specified (a generic function with a bound, a struct with and without `..`, an enum with payloads, an interface with a default item, a constant, methods with `self` and `mut self`, an associated function, `impl I for T`, re-exports); `private` and package items left out; a `public` struct's non-`public` fields left out and `..` added; types from another module printed with its path.
-- [ ] `tests/api.rs`: the OBJECTIVE package's `lughac api` output exactly; `--write` creates `lugha.api` and `--check` is then exit 0 and silent; each breaking change of the list and each minor one gives its line and verdict; the needed version for 1.x and 0.x; no `lugha.api` is exit 1; a folder without `[package] name` is exit 2; a package with an error is exit 1 and writes nothing; a `lugha.api` from a newer format is exit 2; a `lugha.api` that is a link is exit 2.
+- [x] `src/check/api/tests.rs`: each kind of item prints as specified (a generic function with a bound, a struct with and without `..`, an enum with payloads, an interface with a default item, a constant, methods with `self` and `mut self`, an associated function, `impl I for T`, re-exports); `private` and package items left out; a `public` struct's non-`public` fields left out and `..` added; types from another module printed with its path.
+- [x] `tests/api.rs`: the OBJECTIVE package's `lughac api` output exactly; `--write` creates `lugha.api` and `--check` is then exit 0 and silent; each breaking change of the list and each minor one gives its line and verdict; the needed version for 1.x and 0.x; no `lugha.api` is exit 1; a folder without `[package] name` is exit 2; a package with an error is exit 1 and writes nothing; a `lugha.api` from a newer format is exit 2; a `lugha.api` that is a link is exit 2.
 
 ## ACCEPTANCE
 
-- [ ] The OBJECTIVE's commands print what it shows.
+- [x] The OBJECTIVE's commands print what it shows.
 - [ ] `cargo test --lib check::api`, `cargo test --test api` pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean; the branch's CI is green.
-- [ ] Every `pub` item documented; spec section 9 (command table, `lugha.api`, the verdict rules), §11 row, "Changes since v16"; CHANGELOG under Unreleased; the skill's `tools/lughac.md` and `milestone`; CLAUDE.md's COMMANDS.
+- [x] Every `pub` item documented; spec section 9 (command table, `lugha.api`, the verdict rules), §11 row, "Changes since v16"; CHANGELOG under Unreleased; the skill's `tools/lughac.md` and `milestone`; CLAUDE.md's COMMANDS.

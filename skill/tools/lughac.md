@@ -30,6 +30,7 @@ lughac fmt
 | --- | --- |
 | `lughac check main.la` | lexes, parses and type-checks, reporting every error; builds nothing |
 | `lughac facts main.la` | for each function: the capabilities it takes, what it does outside the program (`uses Dir`, `calls C`, …) and what it reaches through its calls; `--json` for tools |
+| `lughac api [folder] [--write \| --check]` | a package's public API, one line per `public` item; `--write` saves it as `lugha.api` beside `lugha.toml`, `--check` (for CI) fails with each change, whether it is breaking or minor, and the version it needs |
 | `lughac run main.la` | builds into a temporary file and runs it; the exit code is the program's |
 | `lughac build main.la [-o out]` | builds an executable, named like the file without `.la` unless `-o` says |
 | `lughac test [paths…]` | builds and runs every `@test` function, each in its own process |

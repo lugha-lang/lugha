@@ -225,7 +225,7 @@ impl Checker {
                     name: name.clone(),
                     receiver: it.receiver.map(|r| r.mutable),
                     params,
-                    muts: super::muts_of(&it.params),
+                    muts: super::mut_params::muts_of(&it.params),
                     ret,
                     span: it.name.span,
                     default: it.default.as_ref().map(|_| key.clone()),

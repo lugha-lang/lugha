@@ -2,6 +2,7 @@
 //! library's exports.
 
 use super::{Unit, check_with, run_with};
+use crate::check::api::Api;
 use crate::check::facts::Facts;
 use crate::check::{Checked, Checker, Instance, Type};
 use crate::diagnostic::{Diagnostic, Severity};
@@ -49,6 +50,18 @@ pub fn check_facts(units: &[Unit]) -> Result<(Facts, Vec<Diagnostic>), Vec<Diagn
     let (checker, ..) = sound(units, true, (false, false))?;
     let facts = crate::check::facts::collect(units, &checker);
     Ok((facts, checker.diagnostics))
+}
+
+/// Type-checks a package's modules as `lughac test` checks them, and gives
+/// the public API of those of package `package`.
+///
+/// # Errors
+///
+/// As [`check_modules`].
+pub fn check_api(units: &[Unit], package: &str) -> Result<(Api, Vec<Diagnostic>), Vec<Diagnostic>> {
+    let (checker, ..) = sound(units, true, (false, false))?;
+    let api = crate::check::api::collect(units, &checker, package);
+    Ok((api, checker.diagnostics))
 }
 
 /// Type-checks a whole program of modules, the main file first.

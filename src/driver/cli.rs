@@ -80,6 +80,23 @@ pub(super) enum Command {
         #[arg(long)]
         offline: bool,
     },
+    /// A package's public API: printed, written to `lugha.api`, or checked against it
+    Api {
+        /// The package's folder or its `lugha.toml` (default: the current folder)
+        path: Option<PathBuf>,
+        /// Write it to `lugha.api` beside `lugha.toml`
+        #[arg(long, conflicts_with = "check")]
+        write: bool,
+        /// Compare it with `lugha.api`: exit 1 with the changes and the verdict when they differ
+        #[arg(long)]
+        check: bool,
+        /// Diagnostic format
+        #[arg(long, value_enum, default_value = "human")]
+        diagnostics: Format,
+        /// Run no `git`: every git package must be locked and cached
+        #[arg(long)]
+        offline: bool,
+    },
     /// Fetch every git package's newest matching tag and rewrite `lugha.lock`
     Update {
         /// Source file
@@ -192,6 +209,7 @@ impl Command {
             Command::Build { options, .. } | Command::Run { options, .. } => options.diagnostics,
             Command::Check { diagnostics, .. }
             | Command::Facts { diagnostics, .. }
+            | Command::Api { diagnostics, .. }
             | Command::Update { diagnostics, .. }
             | Command::Fmt { diagnostics, .. }
             | Command::Test { diagnostics, .. } => *diagnostics,
@@ -213,6 +231,7 @@ impl Command {
             | Command::Init { .. }
             | Command::Lsp
             | Command::Fmt { .. }
+            | Command::Api { .. }
             | Command::Test { .. }
             | Command::Explain { .. } => None,
         }

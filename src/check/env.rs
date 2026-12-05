@@ -186,7 +186,7 @@ impl Checker {
                 // An extern's modes are its `c_params`.
                 let muts = match is_extern {
                     true => Vec::new(),
-                    false => super::muts_of(declared),
+                    false => super::mut_params::muts_of(declared),
                 };
                 let signature = Signature {
                     generics,
