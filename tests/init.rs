@@ -1,6 +1,7 @@
 //! `lughac init` end to end: the program and library
 //! layouts are created, then checked, run and tested, including the
-//! `test/` folder; each refusal; kept files.
+//! `test/` folder; a second program beside the first; each refusal; kept
+//! files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -70,11 +71,12 @@ fn a_program_is_created_checked_and_run() {
     assert_eq!(
         text(&out.stdout),
         "created oyster/lugha.toml\n\
-         created oyster/src/main.la\n\
+         created oyster/src/lib.la\n\
          created oyster/src/greeting.la\n\
-         created oyster/test/greeting_test.la\n\
+         created oyster/cmd/main.la\n\
+         created oyster/test/oyster_test.la\n\
          created oyster/.gitignore\n\
-         run it with: lughac run oyster/src/main.la\n\
+         run it with: lughac run oyster/cmd/main.la\n\
          test it with: lughac test oyster\n\
          tip: lughac skill --install teaches Claude Code Lugha\n"
     );
@@ -82,10 +84,11 @@ fn a_program_is_created_checked_and_run() {
         files(&t.0.join("oyster")),
         [
             ".gitignore",
+            "cmd/main.la",
             "lugha.toml",
             "src/greeting.la",
-            "src/main.la",
-            "test/greeting_test.la"
+            "src/lib.la",
+            "test/oyster_test.la"
         ]
     );
     let manifest = std::fs::read_to_string(t.0.join("oyster/lugha.toml")).unwrap();
@@ -93,10 +96,12 @@ fn a_program_is_created_checked_and_run() {
         manifest.contains("[package]\nname = \"oyster\"\nversion = \"0.1.0\"\nsource = \"src\"\n"),
         "{manifest}"
     );
-    let check = lughac(&t.0, &t.0, &["check", "oyster/src/main.la"]);
+    let check = lughac(&t.0, &t.0, &["check", "oyster/cmd/main.la"]);
     assert_eq!(check.status.code(), Some(0), "{}", text(&check.stderr));
     assert_eq!(text(&check.stderr), "");
-    let run = lughac(&t.0, &t.0, &["run", "oyster/src/main.la"]);
+    let program = std::fs::read_to_string(t.0.join("oyster/cmd/main.la")).unwrap();
+    assert!(program.contains("import oyster;\n"), "{program}");
+    let run = lughac(&t.0, &t.0, &["run", "oyster/cmd/main.la"]);
     assert_eq!(
         text(&run.stdout),
         "Hello, world, from oyster!\n",
@@ -105,6 +110,40 @@ fn a_program_is_created_checked_and_run() {
     );
     assert_eq!(run.status.code(), Some(0));
     passes_its_test_and_is_formatted(&t, "oyster");
+}
+
+#[test]
+fn a_second_program_is_one_more_file_in_cmd() {
+    let t = Temp::new();
+    let out = lughac(&t.0, &t.0, &["init", "notes"]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let dir = t.0.join("notes");
+    std::fs::write(
+        dir.join("cmd/admin.la"),
+        "import notes;\n\nfun main(console: Console) {\n    console.println(notes.hello(\"admin\"));\n}\n",
+    )
+    .unwrap();
+    let run = lughac(&dir, &t.0, &["run", "cmd/admin.la"]);
+    assert_eq!(
+        text(&run.stdout),
+        "Hello, admin, from notes!\n",
+        "{}",
+        text(&run.stderr)
+    );
+    // Each program builds to its file's name; the first is the one
+    // `.gitignore` names.
+    for (file, exe) in [("cmd/main.la", "main"), ("cmd/admin.la", "admin")] {
+        let built = lughac(&dir, &t.0, &["build", file]);
+        assert_eq!(built.status.code(), Some(0), "{}", text(&built.stderr));
+        let named = if cfg!(windows) {
+            format!("{exe}.exe")
+        } else {
+            exe.to_string()
+        };
+        assert!(dir.join(&named).is_file(), "{named}");
+    }
+    let ignored = std::fs::read_to_string(dir.join(".gitignore")).unwrap();
+    assert!(ignored.lines().any(|l| l == "/main"), "{ignored}");
 }
 
 /// `lughac test` on the new package runs its one test, and `lughac fmt`
@@ -186,11 +225,12 @@ fn the_current_folder_gives_the_name() {
     assert_eq!(
         text(&out.stdout),
         "created lugha.toml\n\
-         created src/main.la\n\
+         created src/lib.la\n\
          created src/greeting.la\n\
-         created test/greeting_test.la\n\
+         created cmd/main.la\n\
+         created test/glowworm_test.la\n\
          created .gitignore\n\
-         run it with: lughac run src/main.la\n\
+         run it with: lughac run cmd/main.la\n\
          test it with: lughac test\n\
          tip: lughac skill --install teaches Claude Code Lugha\n"
     );
@@ -215,7 +255,9 @@ fn name_overrides_the_folder() {
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     let manifest = std::fs::read_to_string(t.0.join("my-shell/lugha.toml")).unwrap();
     assert!(manifest.contains("name = \"my_shell\""), "{manifest}");
-    let run = lughac(&t.0, &t.0, &["run", "my-shell/src/main.la"]);
+    let run = lughac(&t.0, &t.0, &["run", "my-shell/cmd/main.la"]);
+    // The program's test is named after the package, not the folder.
+    assert!(t.0.join("my-shell/test/my_shell_test.la").is_file());
     assert_eq!(
         text(&run.stdout),
         "Hello, world, from my_shell!\n",
@@ -292,37 +334,38 @@ fn keywords_and_std_are_refused() {
 fn existing_files_are_kept_byte_for_byte() {
     let t = Temp::new();
     let dir = t.0.join("tool");
-    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::create_dir_all(dir.join("cmd")).unwrap();
     std::fs::write(dir.join(".gitignore"), "mine\n").unwrap();
     std::fs::write(
-        dir.join("src/main.la"),
+        dir.join("cmd/main.la"),
         "fun main(console: Console) { console.println(\"mine\"); }\n",
     )
     .unwrap();
     std::fs::create_dir(dir.join("test")).unwrap();
-    std::fs::write(dir.join("test/greeting_test.la"), "// mine\n").unwrap();
+    std::fs::write(dir.join("test/tool_test.la"), "// mine\n").unwrap();
     let out = lughac(&t.0, &t.0, &["init", "tool"]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     assert_eq!(
         text(&out.stdout),
         "created tool/lugha.toml\n\
-         kept    tool/src/main.la (already exists)\n\
+         created tool/src/lib.la\n\
          created tool/src/greeting.la\n\
-         kept    tool/test/greeting_test.la (already exists)\n\
+         kept    tool/cmd/main.la (already exists)\n\
+         kept    tool/test/tool_test.la (already exists)\n\
          kept    tool/.gitignore (already exists)\n\
-         run it with: lughac run tool/src/main.la\n\
+         run it with: lughac run tool/cmd/main.la\n\
          test it with: lughac test tool\n\
          tip: lughac skill --install teaches Claude Code Lugha\n"
     );
     assert_eq!(
-        std::fs::read_to_string(dir.join("test/greeting_test.la")).unwrap(),
+        std::fs::read_to_string(dir.join("test/tool_test.la")).unwrap(),
         "// mine\n"
     );
     assert_eq!(
         std::fs::read_to_string(dir.join(".gitignore")).unwrap(),
         "mine\n"
     );
-    let run = lughac(&t.0, &t.0, &["run", "tool/src/main.la"]);
+    let run = lughac(&t.0, &t.0, &["run", "tool/cmd/main.la"]);
     assert_eq!(text(&run.stdout), "mine\n");
 }
 

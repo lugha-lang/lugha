@@ -71,25 +71,24 @@ fn create(request: &Request, stdout: &mut dyn Write) -> Result<(), InitError> {
             None => "this folder".to_string(),
         }));
     }
-    // A library's entry: `import {name};` reaches it.
-    let main = if request.lib {
-        "src/lib.la".to_string()
-    } else {
-        "src/main.la".to_string()
-    };
+    // Both layouts are a package whose entry, `src/lib.la`, is what
+    // `import {name};` reaches, with one passing test in `test/`. A
+    // program's code lives there too, shared by its programs in `cmd/`:
+    // a test can't import the file holding `main` (E0304), and a second
+    // program is one more file beside the first.
     let mut files = vec![("lugha.toml".to_string(), manifest(&name))];
-    // Each layout ships one passing test in `test/`. A program's
-    // greeting lives in its own module, since a test can't import the file
-    // holding `main` (E0304).
     if request.lib {
-        files.push((main, library(&name)));
+        files.push(("src/lib.la".to_string(), library(&name)));
         files.push(("examples/hello.la".to_string(), example(&name)));
         files.push((format!("test/{name}_test.la"), library_test(&name)));
         files.push((".gitignore".to_string(), gitignore("hello")));
     } else {
-        files.push((main, program(&name)));
+        files.push(("src/lib.la".to_string(), shared(&name)));
         files.push(("src/greeting.la".to_string(), greeting(&name)));
-        files.push(("test/greeting_test.la".to_string(), program_test(&name)));
+        // `main`, not `{name}`: a file named after the package beside it
+        // would be a module of that name too (E0320).
+        files.push(("cmd/main.la".to_string(), program(&name)));
+        files.push((format!("test/{name}_test.la"), program_test(&name)));
         files.push((".gitignore".to_string(), gitignore("main")));
     }
     // Joined a part at a time, so Windows spells the whole path with `\`.
@@ -133,7 +132,7 @@ fn create(request: &Request, stdout: &mut dyn Write) -> Result<(), InitError> {
     let (what, file) = if request.lib {
         ("run the example with", under("examples/hello.la"))
     } else {
-        ("run it with", under("src/main.la"))
+        ("run it with", under("cmd/main.la"))
     };
     // `driver::run`'s writer keeps a failed write here too.
     let _ = writeln!(stdout, "{what}: lughac run {}", file.display());
@@ -216,28 +215,39 @@ fn manifest(name: &str) -> String {
 
 fn program(name: &str) -> String {
     format!(
-        "// {name}: a Lugha program. Run it with `lughac run src/main.la`.\n\
-         import greeting;\n\
+        "// {name}: a Lugha program. Run it with `lughac run cmd/main.la`.\n\
+         import {name};\n\
          \n\
-         fun main(console: Console) {{\n    console.println(greeting.hello(\"world\"));\n}}\n"
+         fun main(console: Console) {{\n    console.println({name}.hello(\"world\"));\n}}\n"
+    )
+}
+
+/// A program's `src/lib.la`: the code its programs in `cmd/` share.
+fn shared(name: &str) -> String {
+    format!(
+        "/**\n\
+         \x20* {name}: the code its programs share, `import {name};`. Its other\n\
+         \x20* modules live beside it in `src/`; each program is a file in `cmd/`.\n\
+         \x20*/\n\
+         public import greeting {{ hello }};\n"
     )
 }
 
 fn greeting(name: &str) -> String {
     format!(
-        "// Returns the greeting `main` prints; test/greeting_test.la checks it.\n\
-         fun hello(who: string): string = \"Hello, {{who}}, from {name}!\";\n"
+        "// Returns the greeting `cmd/main.la` prints; the test checks it.\n\
+         public fun hello(who: string): string = \"Hello, {{who}}, from {name}!\";\n"
     )
 }
 
 fn program_test(name: &str) -> String {
     format!(
         "// Tests for {name}. Run them with `lughac test`.\n\
-         import {name}.greeting;\n\
+         import {name};\n\
          \n\
          @test\n\
          fun greets() {{\n    \
-         assert_eq(greeting.hello(\"world\"), \"Hello, world, from {name}!\");\n}}\n"
+         assert_eq({name}.hello(\"world\"), \"Hello, world, from {name}!\");\n}}\n"
     )
 }
 

@@ -85,7 +85,11 @@ fun main(console: Console) {
 - **`allow = ["ffi"]`** lets a package run C code. Without it, a package
   declaring `extern` functions doesn't build.
 - **Starting a project:** `lughac init` makes a program, and
-  `lughac init --lib` a library with `src/` and `examples/`.
+  `lughac init --lib` a library with `src/` and `examples/`. A program's
+  code is a package in `src/` (`import name;`), and each program is one
+  file in `cmd/` importing it: `cmd/main.la` first, then `cmd/admin.la`
+  and so on, each built to its file's name. Don't name one after the
+  package: beside it, that name is a module (E0320).
 - **Tests:** a function marked `@test` is a test; `lughac test` runs each
   in its own process. `assert(cond)`, `assert_eq(a, b)` and `assert_ne(a, b)`
   check, and a panic fails the test.

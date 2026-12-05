@@ -81,14 +81,14 @@ A second program is one more file, `cmd/admin.la`, with `import notes;` and its 
 
 ## TESTS
 
-- [ ] `tests/init.rs` `a_program_is_created_checked_and_run`: the new file list, the printed lines, `lughac run cmd/main.la` printing `Hello, world, from notes!`, and `lughac test` passing and `fmt --check` clean (its existing helper).
-- [ ] `tests/init.rs`, new: a second program added beside it, `cmd/admin.la` importing the package, runs; and `lughac build cmd/main.la` writes `main`, which `.gitignore` names.
-- [ ] `tests/init.rs`: the current-folder, `--name` and kept-files tests follow the new file names.
-- [ ] The unit tests in `src/driver/init.rs` still pass (names, hints, folder names).
+- [x] `tests/init.rs` `a_program_is_created_checked_and_run`: the new file list, the printed lines, `lughac run cmd/main.la` printing `Hello, world, from notes!`, and `lughac test` passing and `fmt --check` clean (its existing helper).
+- [x] `tests/init.rs`, new: a second program added beside it, `cmd/admin.la` importing the package, runs; and `lughac build cmd/main.la` writes `main`, which `.gitignore` names.
+- [x] `tests/init.rs`: the current-folder, `--name` and kept-files tests follow the new file names.
+- [x] The unit tests in `src/driver/init.rs` still pass (names, hints, folder names).
 
 ## ACCEPTANCE
 
-- [ ] `lughac init notes && cd notes && lughac run cmd/main.la` prints `Hello, world, from notes!`; `lughac test` passes; `lughac fmt --check` is clean.
-- [ ] `--lib` writes exactly what it did before.
-- [ ] `cargo test --lib driver::init` and `cargo test --test init` pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean.
-- [ ] Spec (section 9's `lughac init` table and text, §11 row 327, "Changes since v17"), CHANGELOG (Breaking), the skill's modules page and `skill/SKILL.md`'s `milestone:` updated.
+- [x] `lughac init notes && cd notes && lughac run cmd/main.la` prints `Hello, world, from notes!`; `lughac test` passes; `lughac fmt --check` is clean.
+- [x] `--lib` writes exactly what it did before.
+- [x] `cargo test --lib driver::init` and `cargo test --test init` pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean.
+- [x] Spec (section 9's `lughac init` table and text, §11 row 327, "Changes since v17"), CHANGELOG (Breaking), the skill's modules page and `skill/SKILL.md`'s `milestone:` updated.
