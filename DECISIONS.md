@@ -2459,6 +2459,16 @@ Printing sites and `==` reach a type's own plain `show`/`eq` too (`show_instance
 
 **Not now:** other arrays; views or shared memory across an export; a size cap beyond Java's own.
 
+### 241. `lib.la` is a package's only door — milestone 328 (PRP-344)
+
+**Decision:** the user's choice (2026-12-05), breaking allowed "for the sake of correctness": another package reaches package `N` only through `N`'s `lib.la` (`import N;`) and the modules `lib.la` re-exports whole (`public import m;`), which it may also import by their own path (`import N.m;`). Every other module of `N` is internal: `import N.other;` from another package is E0342, with help naming `N`'s doors and the line `N`'s `lib.la` would need. A package without `lib.la` has no door. `N`'s own modules and the programs under its manifest (`test/`, `examples/`, `cmd/`) see every module, as now. `std` is unchanged. Items keep their levels: a door shows only `public` items.
+
+**Why:** today every `public` item of every module is API, so a library can't split a module, move a helper or rename a file without breaking someone who imported it directly, and `lughac api` can't tell its real surface from its plumbing (lugha-sqlite's `raw` holds 44 public C items its users were never meant to call). One file listing the doors is Go's `internal/` and Node's `exports` in the place Lugha already has: `lib.la`. The alternative weighed, a package without `lib.la` staying fully open, would make visibility depend on whether a file exists, which a reader of an import can't see.
+
+**Cost, measured 2026-12-05:** the user's honeywell (14 packages) and rapidkoi (`core`, `tools`) have no `lib.la`; their imports reach 95 and 62 modules across packages, so each such package gains a `lib.la` listing those modules (no import changes). firefly needs `public import array;` and `public import linalg;` in glowworm. kivuli's users need `ui` and `testing` opened.
+
+**Not now:** a workspace or one lock for several packages; a `folder` key for git packages in a subfolder; doors named in `lugha.toml`; a door for some packages only (Rust's `pub(crate)`-style friends).
+
 ## OPEN — Requires human input before implementation
 
 None.

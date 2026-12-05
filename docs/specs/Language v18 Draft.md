@@ -1074,6 +1074,7 @@ Derived from Parts 1–5; adds no rules. Section numbers are v17's. New error co
 - Panics unwind and fail their scope (4.3).
 - Green threads become workers across cores, with helper threads and three modes (4.6).
 - Tests receive capabilities; `lughac test` runs deterministic by default (2.1, 4.6).
+- A package's `lib.la` is its only door: other packages import `N` and the modules `lib.la` re-exports whole; its other modules are internal (E0342; decision 241).
 
 **§7 Memory model.** Reference counting replaces Boehm; copy-on-write writes in place at count 1; `Weak`, `Pinned`, the cycle collector, memory limits (3.1). Task stacks are pooled lazy reservations without guard pages (4.7).
 
