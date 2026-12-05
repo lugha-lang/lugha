@@ -61,6 +61,7 @@ fn release(repo: &Path, n: i64, tag: &str) -> String {
         format!("public fun area(): i64 = {n};\n"),
     )
     .unwrap();
+    std::fs::write(repo.join("lib.la"), "public import shapes;\n").unwrap();
     git(repo, &["add", "-A"]);
     git(repo, &["commit", "-q", "-m", tag]);
     git(repo, &["tag", "-f", tag]);

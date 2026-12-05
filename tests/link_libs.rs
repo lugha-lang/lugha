@@ -146,6 +146,7 @@ fn a_packages_table_reaches_the_programs_link() {
             "fix/lugha.toml",
             "[package]\nname = \"fix\"\n[link]\nlibs = [\"fixture\"]\npaths = [\"lib\"]\n",
         ),
+        ("fix/lib.la", "public import math;\n"),
         (
             "fix/math.la",
             "extern fun fixture_add(a: i64, b: i64): i64;\npublic fun add(a: i64, b: i64): i64 = fixture_add(a, b);\n",

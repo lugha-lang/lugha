@@ -3020,12 +3020,17 @@ fun main(console: Console) {
 }
 ```
 
-**Packages** (milestone 30). Prints `12.0`, exits with 0. The files sit as their first lines say, and `lughac run main.la` builds them all.
+**Packages** (milestone 30). Prints `12.0`, exits with 0. The files sit as their first lines say, and `lughac run main.la` builds them all. geo's `lib.la` opens `shapes` to other packages (milestone 328).
 
 ```
 # lugha.toml
 [packages]
 geo = "libs/geo"
+```
+
+```
+// libs/geo/lib.la
+public import shapes;
 ```
 
 ```
@@ -3229,6 +3234,11 @@ version = "1.4.0"
 ```
 
 ```
+// libs/geo/lib.la
+public import shapes;
+```
+
+```
 // libs/geo/shapes.la
 public fun area(w: i64, h: i64): i64 = w * h;
 ```
@@ -3254,6 +3264,16 @@ geo = "libs/geo"
 # libs/geo/lugha.toml
 [packages]
 mathx = "../mathx"
+```
+
+```
+// libs/mathx/lib.la
+public import vec;
+```
+
+```
+// libs/geo/lib.la
+public import shapes;
 ```
 
 ```
