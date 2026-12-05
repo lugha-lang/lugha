@@ -220,6 +220,7 @@ Never deleted. Older entries are never modified.
 
 ### Changed
 - A Windows build writes only its `.exe` (milestone 276, PRP-301): no 2.4 MB `.pdb` beside it, which described only zig's C libraries, since lughac emits no debug information for Lugha code. The `.exe` is about a third smaller; panics unwind as before.
+- `lughac`'s version is `0.18.41`: `lughac facts`, `lughac api` with the C ABI, layout asserts in shared libraries' headers, a deadlock report naming every wait, `lughac init`'s program in `cmd/`, `lib.la` as a package's only door (breaking: E0342), and `lugha.lock`'s `[ffi]` table no longer shrinking (milestones 322–328, PRP-338–344).
 - `lughac`'s version is `0.18.40`: JSON options (`@json(…)`), string and array helpers, locals hiding modules, trailing commas keeping lists broken in `lughac fmt`, `in` and `of` as names, the old built-in names freed, `LUGHA_COPY_REPORT`, the skill caught up and naming what it covers, and `lughac skill --install` (milestones 313–321, PRP-329–337).
 - `lughac`'s version is `0.18.39`: field shorthand, `Point { x, y }`, and struct patterns in `let`, `for` and `match`, `Event { name: "message", data, .. }`, with a new E0518 (milestone 312, PRP-328).
 - `lughac`'s version is `0.18.38`: raw strings, `r"…"`, `r#"…"#` and raw multiline strings `r"""`, text taken exactly as written with no escapes or interpolation (milestone 311, PRP-327).

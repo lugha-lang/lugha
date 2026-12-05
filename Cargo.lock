@@ -269,7 +269,7 @@ dependencies = [
 
 [[package]]
 name = "lugha"
-version = "0.18.40"
+version = "0.18.41"
 dependencies = [
  "clap",
  "codespan-reporting",
