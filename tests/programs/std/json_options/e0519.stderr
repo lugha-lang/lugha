@@ -1,0 +1,89 @@
+error[E0519]: `omit_none` needs an `Option`, and `count` is `i64`
+  --> tests/programs/std/json_options/e0519.la:6:11
+  |
+6 |     @json(omit_none) count: i64,
+  |           ^^^^^^^^^
+  |
+  = help: declare the field `count: Option<i64>`, or take `omit_none` away
+
+error[E0519]: `default` needs a type with an empty value, and `inner` is `Inner`
+  --> tests/programs/std/json_options/e0519.la:7:11
+  |
+7 |     @json(default) inner: Inner,
+  |           ^^^^^^^
+  |
+  = help: numbers, `bool`, `string`, arrays, maps, sets, `Option` and `json.Value` have one (0, false, "", empty, `None`, null); make the field an `Option` instead
+
+error[E0519]: `skip` needs a type with an empty value, and `c` is `char`
+  --> tests/programs/std/json_options/e0519.la:8:11
+  |
+8 |     @json(skip) c: char,
+  |           ^^^^
+  |
+  = help: numbers, `bool`, `string`, arrays, maps, sets, `Option` and `json.Value` have one (0, false, "", empty, `None`, null); make the field an `Option` instead
+
+error[E0519]: two fields are "b" in JSON: `a` and `b`
+   --> tests/programs/std/json_options/e0519.la:10:5
+   |
+10 |     b: i64,
+   |     ^
+   |
+   = help: give one of them another key: `@json(rename = "…") b`
+
+error[E0519]: a JSON key can't be empty
+   --> tests/programs/std/json_options/e0519.la:11:11
+   |
+11 |     @json(rename = "") empty: i64,
+   |           ^^^^^^
+   |
+   = help: write the key: `rename = "name"`
+
+error[E0519]: with `tag`, `Two` needs no payload or one struct
+   --> tests/programs/std/json_options/e0519.la:16:5
+   |
+16 |     Two(i64, i64),
+   |     ^^^
+   |
+   = help: a tagged variant's members come from a struct: declare one and write `Two(Two)`
+
+error[E0519]: `First` and `Second` are both `other`
+   --> tests/programs/std/json_options/e0519.la:19:11
+   |
+19 |     @json(other) Second,
+   |           ^^^^^
+   |
+   = help: an unknown name goes to one variant: keep `other` on one of them
+
+error[E0519]: `other` needs a variant without a payload, and `Payload` has one
+   --> tests/programs/std/json_options/e0519.la:20:11
+   |
+20 |     @json(other) Payload(i64),
+   |           ^^^^^
+   |
+   = help: add a variant for unknown names: `@json(other) Unknown`
+
+error[E0519]: with `tag`, `Payload` needs no payload or one struct
+   --> tests/programs/std/json_options/e0519.la:20:18
+   |
+20 |     @json(other) Payload(i64),
+   |                  ^^^^^^^
+   |
+   = help: a tagged variant's members come from a struct: declare one and write `Payload(Payload)`
+
+error[E0519]: `@json` options are for derived JSON, and `NotDerived` doesn't derive `json.Json`
+   --> tests/programs/std/json_options/e0519.la:23:1
+   |
+23 | @json(case = "camel")
+   | ^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: add `with json.Json` after `NotDerived`'s closing brace; a type writing `impl json.Json` by hand shapes its own JSON
+
+error[E0519]: `Holds`'s `Inner` has a key "kind", which is the tag
+   --> tests/programs/std/json_options/e0519.la:17:5
+   |
+17 |     Holds(Inner),
+   |     ^^^^^
+   |
+   = help: rename that field with `@json(rename = "…")`, or choose another tag
+
+For more about E0519, run `lughac explain E0519`.

@@ -112,6 +112,9 @@ pub struct Checked {
     /// never decides from the syntax, since a program may have its own
     /// `derive`.
     pub derive_calls: HashMap<ExprId, String>,
+    /// Each struct's and enum's `@json` options by key, as
+    /// `derive.options()` gives them: `(field or variant, option, value)`.
+    pub json_options: HashMap<String, super::json_options::Rows>,
     /// Every `debug(x)` call, which an optimized build rejects (E0465).
     pub debug_calls: Vec<crate::span::Span>,
     /// The keys of the functions and methods marked `@caller_location`:

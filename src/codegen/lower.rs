@@ -148,6 +148,8 @@ pub(super) struct Lowerer<'ctx> {
     pub(super) derived: HashMap<ExprId, String>,
     /// Field intrinsic calls (`Checked::derive_calls`).
     pub(super) derive_calls: HashMap<ExprId, String>,
+    /// Each type's `@json` options (`Checked::json_options`).
+    pub(super) json_options: HashMap<String, Vec<(String, String, String)>>,
     /// Iterator loops (`Checked::iterations`).
     pub(super) iterations: HashMap<ExprId, Iteration>,
     /// Dispatch tables and conversions between interfaces.
@@ -267,6 +269,7 @@ pub(super) fn lower<'ctx>(
         derives: checked.derives.clone(),
         derived: checked.derived.clone(),
         derive_calls: checked.derive_calls.clone(),
+        json_options: checked.json_options.clone(),
         iterations: checked.iterations.clone(),
         tests: checked.tests.as_ref().map(|tests| {
             tests

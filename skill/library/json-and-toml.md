@@ -36,6 +36,10 @@ memory.
 | `ErrorKind` | `Syntax`, `Duplicate`, `Overflow`, `BadValue`, `Limit`, `NotFinite` |
 | `DecodeError` | `path`, `detail`, and `e.message()` |
 | `Limits`, `json.limits()` | `bytes` (1 MiB), `depth` (100), `values` (1 000 000) |
+| `@json(case = "camel", omit_none)` before a struct | every field's key in that case (`snake`, `kebab`, `pascal` too); every `None` field left out |
+| `@json(rename = "k")`, `@json(omit_none)`, `@json(default)`, `@json(skip)` before a field | its key; left out when `None`; its empty value (0, `""`, `[]`, `None`…) when missing; never written or read |
+| `@json(tag = "type", case = "snake")` before an enum | each variant as `{"type": "tool_use", …}` with its one struct's members; variant names in that case |
+| `@json(rename = "n")`, `@json(other)` before a variant | its name; the variant any unknown name decodes to |
 
 ### std.toml
 
@@ -92,6 +96,49 @@ Ann 31 true 2
 }
 expected a key (line 1, column 9)
 name: expected a string, found an integer
+```
+
+JSON options shape the JSON a type derives, for APIs whose keys and unions
+don't look like Lugha's. Without `@json` a type's JSON is unchanged; an
+option that can't apply (`omit_none` on an `i64`, a tagged variant holding
+an `i64`) is E0519.
+
+```lugha
+import std.json;
+
+@json(case = "camel")
+struct Request {
+    model: string,
+    max_tokens: i64,
+    @json(omit_none) temperature: Option<f64>,
+    @json(default) stop: string[],
+} with json.Json
+
+struct Text { text: string } with json.Json
+
+@json(tag = "type", case = "snake")
+enum Block {
+    Text(Text),
+    @json(other) Unknown,
+} with json.Json
+
+fun main(console: Console) {
+    let r = Request { model: "m", max_tokens: 64, temperature: None, stop: [] };
+    console.println(json.stringify(json.encode(r)).unwrap());
+    console.println(json.stringify(json.encode(Block.Text(Text { text: "Hi" }))).unwrap());
+    let back: Request = json.decode(json.parse(r#"{"model": "m", "maxTokens": 8}"#).unwrap()).unwrap();
+    console.println("{back.max_tokens} {back.stop.len}");
+    match json.decode<Block>(json.parse(r#"{"type": "thinking"}"#).unwrap()).unwrap() {
+        .Unknown => console.println("a kind this program doesn't know"),
+        _ => {}
+    }
+}
+```
+```output
+{"model":"m","maxTokens":64,"stop":[]}
+{"type":"text","text":"Hi"}
+8 0
+a kind this program doesn't know
 ```
 
 ```lugha

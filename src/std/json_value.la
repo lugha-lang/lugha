@@ -7,9 +7,9 @@
 import std.$json_from {
     $dec_bool, $dec_char, $dec_f32, $dec_f64, $dec_i16, $dec_i32, $dec_i64, $dec_i8, $dec_int,
     $dec_items, $dec_object, $dec_text, $dec_u16, $dec_u32, $dec_u64, $dec_u8, $dec_unit, $fail,
-    $field_path, $index_path, $payload_error, $unknown_variant, $variant_bare, $variant_name,
-    $variant_payload,
+    $field_path, $index_path, $unknown_variant,
 };
+import std.$json_options { $fields_in, $fields_out, $variant_in, $variant_out };
 
 /** A JSON value. */
 public enum Value {
@@ -325,46 +325,32 @@ derive Json for tuple {
 
 /** An object of every field, private ones too, in declaration order. */
 derive Json for struct {
-    fun to_json(self): Value = $members(derive.fields(self, (), $enc_member));
+    fun to_json(self): Value = $members($fields_out(derive.fields(self, (), $enc_member), derive.options()));
 
     fun from_json(v: Value, path: string): Result<Self, DecodeError> {
-        let m = $dec_object(v, path)?;
-        derive.build(Members { m: m, path: path }, $dec_member)
+        let (m, keys) = $fields_in($dec_object(v, path)?, derive.options());
+        derive.build(Members { m: m, keys: keys, path: path }, $dec_member)
     }
 
     fun missing(path: string, field: string): Result<Self, DecodeError> = $no_field(path, field);
 }
 
-/** A variant's name, or a one-key object holding its payload (several as an array). */
+/**
+ * A variant's name, or a one-key object holding its payload (several as an
+ * array); with `@json(tag = …)`, an object of its struct's members and the tag.
+ */
 derive Json for enum {
     fun to_json(self): Value {
         let (name, parts) = derive.variant(self, (), $enc_part);
-        if parts.len == 0 {
-            Value.Text(name)
-        } else if parts.len == 1 {
-            $members([(name, parts[0])])
-        } else {
-            $members([(name, Value.Array(parts))])
-        }
+        $variant_out(name, parts, derive.options())
     }
 
     fun from_json(v: Value, path: string): Result<Self, DecodeError> {
-        let name = $variant_name(v, path)?;
-        let bare = $variant_bare(v);
-        for (known, count) of derive.variants() {
-            if known == name {
-                // A bare name is right exactly when the variant has no payload.
-                if (count == 0) != bare {
-                    return Err($payload_error(path, name, bare));
-                }
-                let payload = Read { v: $variant_payload(v), path: $field_path(path, name) };
-                return match derive.build_variant(name, payload, $dec_payload) {
-                    .Some(built) => built,
-                    .None => Err($unknown_variant(path, name)),
-                };
-            }
+        let (name, payload, at) = $variant_in(v, path, derive.options(), derive.variants())?;
+        match derive.build_variant(name, Read { v: payload, path: at }, $dec_payload) {
+            .Some(built) => built,
+            .None => Err($unknown_variant(path, name)),
         }
-        Err($unknown_variant(path, name))
     }
 
     fun missing(path: string, field: string): Result<Self, DecodeError> = $no_field(path, field);
@@ -373,8 +359,8 @@ derive Json for enum {
 /** A value and where it is, for the field functions below. */
 struct Read { v: Value, path: string }
 
-/** An object's members and where it is. */
-struct Members { m: Map<string, Value>, path: string }
+/** An object's members by field name, each field's key in JSON if renamed, and where it is. */
+struct Members { m: Map<string, Value>, keys: Map<string, string>, path: string }
 
 fun $enc_part<F: Json>(c: (), name: string, x: F): Value = x.to_json();
 
@@ -397,8 +383,8 @@ fun $dec_element<F: Json>(c: Read, name: string, i: i64, n: i64): Result<F, Deco
 
 /** A struct's field `name`. */
 fun $dec_member<F: Json>(c: Members, name: string, i: i64, n: i64): Result<F, DecodeError> = match c.m.get(name) {
-    .Some(x) => F.from_json(x, $field_path(c.path, name)),
-    .None => F.missing(c.path, name),
+    .Some(x) => F.from_json(x, $field_path(c.path, c.keys.get(name).unwrap_or(name))),
+    .None => F.missing(c.path, c.keys.get(name).unwrap_or(name)),
 };
 
 /** A variant's payload `i` of `of`: the value itself, or element `i` of an array of `of`. */

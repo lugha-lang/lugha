@@ -1,0 +1,42 @@
+import std.json;
+
+@json(case = "camel")
+struct Request {
+    model: string,
+    max_tokens: i64,
+    @json(omit_none) temperature: Option<f64>,
+    @json(default) stop: string[],
+    messages: Message[],
+} with json.Json
+
+struct Message { role: string, content: Block[] } with json.Json
+
+struct Text { text: string } with json.Json
+struct ToolUse { id: string, name: string, input: json.Value } with json.Json
+
+@json(tag = "type", case = "snake")
+enum Block {
+    Text(Text),
+    ToolUse(ToolUse),
+    @json(other) Unknown,
+} with json.Json
+
+fun main(console: Console) {
+    let req = Request {
+        model: "a-model", max_tokens: 64, temperature: None, stop: [],
+        messages: [Message { role: "user", content: [Block.Text(Text { text: "Hi" })] }],
+    };
+    console.println(json.stringify(json.encode(req)).unwrap());
+
+    let v = json.parse(r#"{"type": "tool_use", "id": "t1", "name": "now", "input": {}}"#).unwrap();
+    let b: Block = json.decode(v).unwrap();
+    match b {
+        .ToolUse(ToolUse { name, .. }) => console.println("call {name}"),
+        _ => console.println("other"),
+    }
+    let later: Block = json.decode(json.parse(r#"{"type": "thinking"}"#).unwrap()).unwrap();
+    match later { .Unknown => console.println("skipped a new kind"), _ => {} }
+
+    let short: Request = json.decode(json.parse(r#"{"model": "m", "maxTokens": 8, "messages": []}"#).unwrap()).unwrap();
+    console.println("{short.stop.len} stops");
+}

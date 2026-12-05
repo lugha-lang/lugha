@@ -1,0 +1,49 @@
+error[E0210]: `@json` has no option `tag` before a struct
+  --> tests/programs/std/json_options/e0210.la:3:18
+  |
+3 | @json(omit_none, tag = "type")
+  |                  ^^^
+  |
+  = help: before a struct it takes `case`, `omit_none`
+
+error[E0210]: `@json` has no option `rnme` before a field
+  --> tests/programs/std/json_options/e0210.la:5:11
+  |
+5 |     @json(rnme = "x") a: i64,
+  |           ^^^^
+  |
+  = help: before a field it takes `rename`, `omit_none`, `default`, `skip`
+
+error[E0210]: `rename` needs a value
+  --> tests/programs/std/json_options/e0210.la:6:11
+  |
+6 |     @json(rename) b: i64,
+  |           ^^^^^^
+  |
+  = help: write `rename = "…"`
+
+error[E0210]: `omit_none` takes no value
+  --> tests/programs/std/json_options/e0210.la:7:11
+  |
+7 |     @json(omit_none = "yes") c: Option<i64>,
+  |           ^^^^^^^^^
+  |
+  = help: write `omit_none` alone
+
+error[E0210]: `@json` has no case "upper"
+   --> tests/programs/std/json_options/e0210.la:10:7
+   |
+10 | @json(case = "upper")
+   |       ^^^^
+   |
+   = help: `case` is "camel", "snake", "kebab" or "pascal"
+
+error[E0210]: `@json` has no option `skip` before a variant
+   --> tests/programs/std/json_options/e0210.la:11:16
+   |
+11 | enum E { @json(skip) A } with json.Json
+   |                ^^^^
+   |
+   = help: before a variant it takes `rename`, `other`
+
+For more about E0210, run `lughac explain E0210`.

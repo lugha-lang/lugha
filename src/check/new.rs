@@ -90,6 +90,7 @@ impl Checker {
             debug_calls: Vec::new(),
             located: HashSet::new(),
             derive_calls: HashMap::new(),
+            json: Default::default(),
             hover: partial::Recorder::new(count),
             test_mode: false,
             pattern_tests: false,

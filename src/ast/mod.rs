@@ -16,8 +16,8 @@ pub use expr::{
     spawned_call,
 };
 pub use header::{
-    Bound, Field, Import, ImportItem, InterfaceDecl, InterfaceItem, TypeParam, Visibility,
-    VisibilityKind,
+    Attribute, AttributeArg, Bound, EnumDecl, Field, Import, ImportItem, InterfaceDecl,
+    InterfaceItem, TypeParam, Variant, Visibility, VisibilityKind,
 };
 pub use pattern::{Arm, Pattern, PatternKind, StructPattern};
 pub use types::{AppliedType, Type, TypeKind};
@@ -225,6 +225,8 @@ pub struct StructDecl {
     pub mailbox: Option<Box<Expr>>,
     /// `with I, J` after the closing brace: the interfaces it derives.
     pub derives: Vec<Bound>,
+    /// `@json(…)` before it: options for the JSON it derives.
+    pub attributes: Vec<Attribute>,
 }
 
 /// A method's `self` or `mut self` parameter.
@@ -233,34 +235,6 @@ pub struct Receiver {
     /// `mut self`.
     pub mutable: bool,
     /// From `mut` (if any) to `self`.
-    pub span: Span,
-}
-
-/// An enum declaration.
-#[derive(Debug, Clone, PartialEq)]
-pub struct EnumDecl {
-    /// `private` or `public`, if written.
-    pub visibility: Option<Visibility>,
-    /// Enum name.
-    pub name: Ident,
-    /// `<T, …>` after the name.
-    pub type_params: Vec<TypeParam>,
-    /// Variants in declaration order.
-    pub variants: Vec<Variant>,
-    /// From `enum` to the closing brace.
-    pub span: Span,
-    /// `with I, J` after the closing brace: the interfaces it derives.
-    pub derives: Vec<Bound>,
-}
-
-/// One enum variant and its positional payload types.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Variant {
-    /// Variant name.
-    pub name: Ident,
-    /// Payload types in order; empty for `Empty` and for `Empty()`.
-    pub payloads: Vec<Type>,
-    /// From the name to the closing parenthesis, if any.
     pub span: Span,
 }
 

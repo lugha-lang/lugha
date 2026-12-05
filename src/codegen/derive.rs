@@ -52,6 +52,9 @@ impl<'ctx> Lowerer<'ctx> {
         if op == "variants" {
             return Ok(self.variant_table(&me, &out));
         }
+        if op == "options" {
+            return Ok(self.options_table(&me, &out));
+        }
         // Two values compared field by field.
         if op == "all" {
             let a = self.address_of(&args[0], &me)?;
@@ -419,6 +422,32 @@ impl<'ctx> Lowerer<'ctx> {
             rows.push(self.aggregate(pair, &fields, vec![name, count.into()]));
         }
         self.array_of(&rows, pair).into()
+    }
+}
+
+impl<'ctx> Lowerer<'ctx> {
+    /// `derive.options()`: the rows of `ty`'s `@json` options, empty for a
+    /// type without them.
+    fn options_table(&mut self, ty: &Type, out: &Type) -> BasicValueEnum<'ctx> {
+        let Type::Array(row) = out else {
+            unreachable!("checked: `(string, string, string)[]`")
+        };
+        let fields = [
+            (String::from("0"), Type::String),
+            ("1".into(), Type::String),
+            ("2".into(), Type::String),
+        ];
+        let key = match ty {
+            Type::Struct(k, _) | Type::Enum(k, _) => k.clone(),
+            _ => String::new(),
+        };
+        let rows = self.json_options.get(&key).cloned().unwrap_or_default();
+        let mut values = Vec::with_capacity(rows.len());
+        for (name, option, value) in rows {
+            let parts = [&name, &option, &value].map(|t| self.string_literal(t).into());
+            values.push(self.aggregate(row, &fields, parts.to_vec()));
+        }
+        self.array_of(&values, row).into()
     }
 }
 

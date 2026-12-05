@@ -57,6 +57,7 @@ impl Parser<'_> {
             actor: Some(keyword),
             mailbox,
             derives: Vec::new(),
+            attributes: Vec::new(),
         };
         let methods = ImplDecl {
             module: None,
@@ -120,6 +121,7 @@ impl Parser<'_> {
                         visibility,
                         name,
                         ty,
+                        attributes: Vec::new(),
                     });
                     if !self.at(&TokenKind::RBrace) {
                         self.expect(&TokenKind::Comma)?;

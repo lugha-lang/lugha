@@ -4,6 +4,6 @@ error[E0210]: unknown attribute `@inline`
 1 | @inline
   | ^^^^^^^
   |
-  = help: the attributes are `@test` before a function and `@caller_location` before a function or a method
+  = help: the attributes are `@test` before a function, `@caller_location` before a function or a method, and `@json(…)` before a struct, an enum, a field or a variant
 
 For more about E0210, run `lughac explain E0210`.

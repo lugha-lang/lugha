@@ -390,3 +390,21 @@ fn a_derive_blocks_items_show_their_signatures() {
     );
     assert_eq!(s.finish(), Some(0));
 }
+
+#[test]
+fn a_field_shows_its_json_options() {
+    let src = "import std.json;\nstruct R {\n    @json(rename = \"maxTokens\") max_tokens: i64,\n    plain: i64,\n} with json.Json\nfun main() {}\n";
+    let t = Temp::with(&[("main.la", src)]);
+    let uri = t.uri("main.la");
+    let mut s = Server::start(&t, json!({}));
+    s.open(&uri, src);
+    s.expect(&uri, &[]);
+    assert_eq!(
+        hover_at(&mut s, &uri, pos(src, "max_tokens:", "max_tokens")),
+        code("@json(rename = \"maxTokens\") max_tokens: i64", &[])
+    );
+    assert_eq!(
+        hover_at(&mut s, &uri, pos(src, "plain:", "plain")),
+        code("plain: i64", &[])
+    );
+}

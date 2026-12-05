@@ -130,6 +130,7 @@ fn check_with(
             derives: checker.derives,
             derived: checker.derived,
             derive_calls: checker.derive_calls,
+            json_options: checker.json.rows,
             debug_calls: checker.debug_calls,
             located: checker.located,
             interfaces,
@@ -271,7 +272,9 @@ impl Checker {
             self.enter(unit);
             self.check_with(unit.program);
             self.eq_ord_agree(unit.program);
+            self.json_options(unit.program);
         }
+        self.json_tags();
         self.settle_keys();
         // Every derive block is known: the sendable checks waiting on them.
         self.run_pending_sends();

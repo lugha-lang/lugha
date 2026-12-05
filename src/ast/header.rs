@@ -1,4 +1,5 @@
-//! Declaration headers: imports, visibility, fields and type parameters.
+//! Declaration headers: imports, visibility, fields, variants, attributes
+//! and type parameters.
 
 use super::{Ident, Param, Receiver, Type};
 use crate::span::Span;
@@ -158,4 +159,59 @@ pub struct Field {
     pub name: Ident,
     /// Its declared type.
     pub ty: Type,
+    /// `@json(…)` before it.
+    pub attributes: Vec<Attribute>,
+}
+
+/// An enum declaration.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EnumDecl {
+    /// `private` or `public`, if written.
+    pub visibility: Option<Visibility>,
+    /// Enum name.
+    pub name: Ident,
+    /// `<T, …>` after the name.
+    pub type_params: Vec<TypeParam>,
+    /// Variants in declaration order.
+    pub variants: Vec<Variant>,
+    /// From `enum` to the closing brace.
+    pub span: Span,
+    /// `with I, J` after the closing brace: the interfaces it derives.
+    pub derives: Vec<Bound>,
+    /// `@json(…)` before it: options for the JSON it derives.
+    pub attributes: Vec<Attribute>,
+}
+
+/// One enum variant and its positional payload types.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Variant {
+    /// Variant name.
+    pub name: Ident,
+    /// Payload types in order; empty for `Empty` and for `Empty()`.
+    pub payloads: Vec<Type>,
+    /// From the name to the closing parenthesis, if any.
+    pub span: Span,
+    /// `@json(…)` before it.
+    pub attributes: Vec<Attribute>,
+}
+
+/// An option attribute, `@json(rename = "k", omit_none)`, before a type, a
+/// field or a variant.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Attribute {
+    /// The name after `@`.
+    pub name: Ident,
+    /// The arguments in order.
+    pub args: Vec<AttributeArg>,
+    /// From `@` to the closing parenthesis, if any.
+    pub span: Span,
+}
+
+/// One argument of an attribute: `omit_none`, or `rename = "key"`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AttributeArg {
+    /// The option's name.
+    pub name: Ident,
+    /// The text after `=`, unescaped, and its span, if written.
+    pub value: Option<(String, Span)>,
 }

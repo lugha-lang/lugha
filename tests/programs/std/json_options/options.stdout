@@ -1,0 +1,4 @@
+{"model":"a-model","maxTokens":64,"stop":[],"messages":[{"role":"user","content":[{"type":"text","text":"Hi"}]}]}
+call now
+skipped a new kind
+0 stops

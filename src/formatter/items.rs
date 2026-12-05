@@ -5,8 +5,8 @@ use super::Printer;
 use super::doc::{Doc, concat, spaced, text};
 use super::leaves::visibility;
 use crate::ast::{
-    Bound, DeriveDecl, DeriveTarget, EnumDecl, Field, FunDecl, ImplDecl, Import, InterfaceDecl,
-    InterfaceItem, Item, Program, StructDecl, Variant,
+    Attribute, Bound, DeriveDecl, DeriveTarget, EnumDecl, Field, FunDecl, ImplDecl, Import,
+    InterfaceDecl, InterfaceItem, Item, Program, StructDecl, Variant,
 };
 use crate::span::Span;
 
@@ -58,11 +58,17 @@ impl Printer<'_> {
             Top::Item(Item::Const(c)) => (c.visibility.map(|v| v.span.start), c.span),
             // `with I, J` follows the struct's braces.
             Top::Item(Item::Struct(s)) => (
-                s.visibility.map(|v| v.span.start),
+                s.attributes
+                    .first()
+                    .map(|a| a.span.start)
+                    .or(s.visibility.map(|v| v.span.start)),
                 with_end(s.span, &s.derives),
             ),
             Top::Item(Item::Enum(e)) => (
-                e.visibility.map(|v| v.span.start),
+                e.attributes
+                    .first()
+                    .map(|a| a.span.start)
+                    .or(e.visibility.map(|v| v.span.start)),
                 with_end(e.span, &e.derives),
             ),
             Top::Item(Item::Impl(i)) => (None, i.span),
@@ -128,7 +134,8 @@ impl Printer<'_> {
                     |_| ",",
                     |p, f| {
                         text(format!(
-                            "{}{}: {}",
+                            "{}{}{}: {}",
+                            p.attributes(&f.attributes, " "),
                             visibility(f.visibility),
                             p.ident(&f.name),
                             p.ty(&f.ty)
@@ -136,6 +143,7 @@ impl Printer<'_> {
                     },
                 );
                 concat(vec![
+                    self.attributes_above(&s.attributes),
                     text(head),
                     self.braced(body),
                     self.with_list(&s.derives),
@@ -349,11 +357,12 @@ impl Printer<'_> {
         let body = self.sequence(
             inner,
             &e.variants,
-            |_, v| v.span,
+            |_, v| variant_span(v),
             |_| ",",
             |p, v| p.variant(v),
         );
         concat(vec![
+            self.attributes_above(&e.attributes),
             text(head),
             self.braced(body),
             self.with_list(&e.derives),
@@ -361,11 +370,50 @@ impl Printer<'_> {
     }
 
     fn variant(&self, v: &Variant) -> Doc {
+        let before = self.attributes(&v.attributes, " ");
         if v.payloads.is_empty() {
-            return text(self.ident(&v.name));
+            return text(format!("{before}{}", self.ident(&v.name)));
         }
         let types: Vec<String> = v.payloads.iter().map(|t| self.ty(t)).collect();
-        text(format!("{}({})", self.ident(&v.name), types.join(", ")))
+        text(format!(
+            "{before}{}({})",
+            self.ident(&v.name),
+            types.join(", ")
+        ))
+    }
+
+    /// `@json(rename = "k", omit_none)` for each attribute, each followed
+    /// by `after`; values copied as written.
+    fn attributes(&self, list: &[Attribute], after: &str) -> String {
+        list.iter()
+            .map(|a| {
+                let args: Vec<String> = a
+                    .args
+                    .iter()
+                    .map(|arg| match &arg.value {
+                        Some((_, span)) => {
+                            format!("{} = {}", arg.name.name, &self.src[span.start..span.end])
+                        }
+                        None => arg.name.name.clone(),
+                    })
+                    .collect();
+                if args.is_empty() {
+                    format!("@{}{after}", a.name.name)
+                } else {
+                    format!("@{}({}){after}", a.name.name, args.join(", "))
+                }
+            })
+            .collect()
+    }
+
+    /// A type's attributes, each on its own line above it.
+    fn attributes_above(&self, list: &[Attribute]) -> Doc {
+        let mut parts = Vec::new();
+        for a in list {
+            parts.push(text(self.attributes(std::slice::from_ref(a), "")));
+            parts.push(Doc::Hard);
+        }
+        concat(parts)
     }
 
     /// An interface's parameters with their defaults: `<R = Self>`.
@@ -424,7 +472,13 @@ impl Printer<'_> {
 
 fn field_span(f: &Field) -> Span {
     let start = f.visibility.map_or(f.name.span.start, |v| v.span.start);
+    let start = f.attributes.first().map_or(start, |a| a.span.start);
     Span::new(start, f.ty.span.end)
+}
+
+fn variant_span(v: &Variant) -> Span {
+    let start = v.attributes.first().map_or(v.span.start, |a| a.span.start);
+    Span::new(start, v.span.end)
 }
 
 fn fun_span(f: &FunDecl) -> Span {

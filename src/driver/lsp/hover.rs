@@ -105,7 +105,13 @@ pub(super) fn answer(snapshot: &Snapshot, file: &Path, at: Position) -> Option<H
         }
     }
     let (span, found) = best?;
-    let (line, notes) = render(snapshot, &found)?;
+    let (mut line, notes) = render(snapshot, &found)?;
+    // A field's `@json(…)`, as written, before it.
+    if let Found::Name(Name::Field { .. }) = &found
+        && let Some(written) = field_attributes(snapshot, span)
+    {
+        line = format!("{written} {line}");
+    }
     // Prelude types as programs write them: `Map<K, V>`.
     let mut value = format!("```lugha\n{}\n```", crate::check::shown(&line));
     for note in notes {
@@ -146,6 +152,31 @@ pub(super) fn answer(snapshot: &Snapshot, file: &Path, at: Position) -> Option<H
         }),
         range: Some(range),
     })
+}
+
+/// The attributes before the field declared at `decl`, as written.
+fn field_attributes(snapshot: &Snapshot, decl: Span) -> Option<String> {
+    for program in snapshot.modules.iter().filter_map(|m| m.program.as_ref()) {
+        for item in &program.items {
+            let Item::Struct(s) = item else { continue };
+            let Some(f) = s.fields.iter().find(|f| f.name.span == decl) else {
+                continue;
+            };
+            let parts: Option<Vec<String>> = f
+                .attributes
+                .iter()
+                .map(|a| {
+                    let file = snapshot.source.file_at(a.span.start);
+                    let text = file
+                        .text
+                        .get(a.span.start - file.base..a.span.end - file.base)?;
+                    Some(text.split_whitespace().collect::<Vec<_>>().join(" "))
+                })
+                .collect();
+            return parts.filter(|p| !p.is_empty()).map(|p| p.join(" "));
+        }
+    }
+    None
 }
 
 /// Keeps `found` if its span is smaller than the best so far. Names are

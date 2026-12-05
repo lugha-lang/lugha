@@ -1,0 +1,13 @@
+import std.json;
+
+@json(omit_none, tag = "type")
+struct S {
+    @json(rnme = "x") a: i64,
+    @json(rename) b: i64,
+    @json(omit_none = "yes") c: Option<i64>,
+} with json.Json
+
+@json(case = "upper")
+enum E { @json(skip) A } with json.Json
+
+fun main() {}

@@ -47,6 +47,7 @@ pub const STD: &[(&str, &str)] = &[
     ("$json_parse", include_str!("std/json_parse.la")),
     ("$json_write", include_str!("std/json_write.la")),
     ("$json_from", include_str!("std/json_from.la")),
+    ("$json_options", include_str!("std/json_options.la")),
 ];
 
 /// The prelude, written in Lugha and loaded with every program: one module

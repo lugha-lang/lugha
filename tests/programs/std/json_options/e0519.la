@@ -1,0 +1,26 @@
+import std.json;
+
+struct Inner { kind: string } with json.Json
+
+struct Fields {
+    @json(omit_none) count: i64,
+    @json(default) inner: Inner,
+    @json(skip) c: char,
+    @json(rename = "b") a: i64,
+    b: i64,
+    @json(rename = "") empty: i64,
+} with json.Json
+
+@json(tag = "kind")
+enum Tagged {
+    Two(i64, i64),
+    Holds(Inner),
+    @json(other) First,
+    @json(other) Second,
+    @json(other) Payload(i64),
+} with json.Json
+
+@json(case = "camel")
+struct NotDerived { a: i64 }
+
+fun main() {}

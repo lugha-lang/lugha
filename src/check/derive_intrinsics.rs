@@ -20,6 +20,9 @@
 //! - `derive.address(x)`: in a `for handle` block, the handle's address, a `u64`;
 //! - `derive.name(x)`: a struct's name as written, without its module or
 //!   type arguments (`Point`);
+//! - `derive.options()`: in bundled sources' struct and enum blocks, the
+//!   type's `@json` options as `(string, string, string)[]` rows
+//!   (`check::json_options`);
 //! - `derive.all(a, b, f)`: `bool`, true if `f(name, x, y)`
 //!   holds for every pair of corresponding fields (an enum's: false for
 //!   different variants, else every payload pair), stopping at the first false.
@@ -33,7 +36,7 @@ use super::{Checker, SELF, Type, errors};
 use crate::ast::{Expr, ExprKind};
 
 /// The intrinsics' names, after `derive.`.
-pub const DERIVE_OPS: [&str; 11] = [
+pub const DERIVE_OPS: [&str; 12] = [
     "fields",
     "build",
     "variant",
@@ -45,6 +48,7 @@ pub const DERIVE_OPS: [&str; 11] = [
     "name",
     "all",
     "order",
+    "options",
 ];
 
 /// The intrinsic `callee` would name: `fields` for `derive.fields`.
@@ -115,6 +119,7 @@ impl Checker {
             (_, "fold" | "all" | "order") => {
                 matches!(block.covers, Covers::Struct | Covers::Tuple | Covers::Enum)
             }
+            (Covers::Struct | Covers::Enum, "options") => true,
             (Covers::Enum, o) => matches!(o, "variant" | "variants" | "build_variant" | "index"),
             (Covers::Struct | Covers::Tuple, o) => matches!(o, "fields" | "build" | "name"),
             (Covers::Handle, o) => o == "address",
@@ -126,8 +131,12 @@ impl Checker {
                 kind_name(&block.covers)
             ));
         }
+        // A type's options are std.json's to read, not a promise to others.
+        if op == "options" && !self.bundled_module() {
+            return Err("is for bundled sources only".into());
+        }
         let count = match op {
-            "variants" => 0,
+            "variants" | "options" => 0,
             "index" | "address" | "name" => 1,
             "build" => 2,
             _ => 3,
@@ -138,6 +147,10 @@ impl Checker {
         if op == "variants" {
             let pair = self.tuple_type(vec![Type::String, Type::I64]);
             return Ok(Type::Array(Box::new(pair)));
+        }
+        if op == "options" {
+            let row = self.tuple_type(vec![Type::String, Type::String, Type::String]);
+            return Ok(Type::Array(Box::new(row)));
         }
         // Two values compared field by field.
         if op == "all" || op == "order" {
@@ -382,5 +395,15 @@ mod tests {
         );
         let named = "derive Count for struct { fun count(self): i64 { let derive = 1; derive } }";
         assert_eq!(codes(named), ["E0453"]);
+    }
+
+    #[test]
+    fn options_are_std_jsons_only() {
+        // Bundled sources read them (std.json's blocks, run by the JSON
+        // programs); a program's block, or a tuple block, is E0453.
+        let tuple = "derive Count for tuple { fun count(self): i64 = derive.options().len; }";
+        assert_eq!(codes(tuple), ["E0453"]);
+        let mine = "derive Count for struct { fun count(self): i64 = derive.options().len; }";
+        assert_eq!(codes(mine), ["E0453"]);
     }
 }

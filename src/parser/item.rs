@@ -212,12 +212,14 @@ impl Parser<'_> {
         let params: Vec<Ident> = type_params.iter().map(|p| p.name.clone()).collect();
         let fields = self.in_impl(&name, &params, |this| {
             this.comma_list(open, TokenKind::RBrace, |p| {
+                let attributes = p.member_attributes()?;
                 let visibility = p.visibility();
                 let Param { name, ty, .. } = p.param("field name")?;
                 Ok(Field {
                     visibility,
                     name,
                     ty,
+                    attributes,
                 })
             })
         })?;
@@ -234,6 +236,7 @@ impl Parser<'_> {
             actor: None,
             mailbox: None,
             derives,
+            attributes: Vec::new(),
         })
     }
 

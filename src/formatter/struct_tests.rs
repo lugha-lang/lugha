@@ -28,3 +28,17 @@ fn struct_patterns_are_spaced_like_literals() {
     let src = "fun f(ps: P[]) {\n    for P { x, .. } of ps {\n        let P { y: (a, _), .. } = x;\n    }\n}\n";
     check(src, src);
 }
+
+#[test]
+fn json_options_stay_on_their_lines() {
+    let src = "@json(case = \"camel\", omit_none)\nstruct R {\n    @json(rename = \"k\") a: i64,\n    b: Option<i64>,\n}\n\n@json(tag = \"type\")\nenum B {\n    @json(other) U,\n    @json(rename = \"t\") T(i64),\n}\n";
+    check(src, src);
+    check(
+        "@json( tag=\"type\" ) enum B { @json(other)U }\n",
+        "@json(tag = \"type\")\nenum B {\n    @json(other) U,\n}\n",
+    );
+    check(
+        "struct R { @json(rename=r#\"a\"b\"#) a: i64 }\n",
+        "struct R {\n    @json(rename = r#\"a\"b\"#) a: i64,\n}\n",
+    );
+}

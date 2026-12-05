@@ -80,6 +80,7 @@ mod interfaces;
 mod iter_helpers;
 mod iterators;
 mod json;
+mod json_options;
 mod layouts;
 mod levels;
 mod literal;
@@ -434,6 +435,8 @@ pub(super) struct Checker {
     located: HashSet<String>,
     /// See `Checked::derive_calls`.
     derive_calls: HashMap<ExprId, String>,
+    /// Every type's `@json` options (`json_options`).
+    json: json_options::JsonOptions,
     /// Each generic body's types that mention its parameters, by its key.
     body_types: HashMap<String, Vec<Type>>,
     /// Names and expression spans for the language server's hover.

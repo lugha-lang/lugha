@@ -12,7 +12,7 @@ BUGS.md holds the bugs understood but not fixed, with the fixes weighed. The one
 
 - [ ] **Deterministic simulation testing** (parked 2026-12-02): simulated machines, network, disk and clock under one seed, with replay; the research, the plan and the open questions are in `docs/research/simulation-testing/`. Needs a decision first (not in the Draft).
 - [ ] **Tools built on the compiler** (researched 2026-12-04): a public facts table from the checker, then `lughac api` snapshots with ABI verdicts per target, C-surface acceptance on `lughac update`, a lockdown preview, deadlock dumps, a capability lock, `lughac fix`, `check --since`, a semantic diff; the plan, the order and the open questions are in `docs/research/compiler-tooling/`. Each needs a PRP; the `ffi` and lockdown parts need the user's security review.
-- [ ] **JSON, later:** per-field options (renaming, skipping, defaults), an `@json` attribute, base64 bytes.
+- [ ] **JSON, later:** base64 bytes; adjacent (`{"type": …, "content": …}`) and untagged enums, if asked.
 - [ ] **Boxes and bytes** (v16 §12): editing a box in place (`r.with`); a bounds-checked byte buffer.
 - [ ] **`Proc`:** streaming pipes to a running child and timeouts (found with oyster). Needs the user's security review.
 - [ ] **Parsing values back from text.** Also module paths in printed type names, so two modules' `Point`s print differently.

@@ -1,0 +1,58 @@
+import std.json;
+
+struct Delta { index: i64, text: string } with json.Json
+
+@json(tag = "kind")
+enum Event {
+    Ping,
+    @json(rename = "delta") TextDelta(Delta),
+    @json(other) Unknown,
+} with json.Json
+
+@json(case = "kebab")
+enum Mode {
+    FastPath,
+    @json(rename = "slow") SlowPath(i64),
+    Pair(i64, i64),
+} with json.Json, Eq
+
+enum Plain { A, B(i64) } with json.Json
+
+fun show(console: Console, v: json.Value) {
+    console.println(json.stringify(v).unwrap());
+}
+
+fun main(console: Console) {
+    show(console, json.encode(Event.Ping));
+    show(console, json.encode(Event.TextDelta(Delta { index: 0, text: "Hi" })));
+    show(console, json.encode(Event.Unknown));
+    for text of [r#"{"kind": "Ping"}"#, r#"{"kind": "delta", "index": 2, "text": "yo"}"#, r#"{"kind": "new", "x": 1}"#, r#"{"index": 2}"#, r#"[1]"#] {
+        match json.decode<Event>(json.parse(text).unwrap()) {
+            .Ok(.Ping) => console.println("ping"),
+            .Ok(.TextDelta(d)) => console.println("delta {d.index} {d.text}"),
+            .Ok(.Unknown) => console.println("unknown"),
+            .Err(e) => console.println(e.message()),
+        }
+    }
+
+    for m of [Mode.FastPath, Mode.SlowPath(3), Mode.Pair(1, 2)] {
+        let v = json.encode(m);
+        show(console, v);
+        let back: Mode = json.decode(v).unwrap();
+        console.println("{back == m}");
+    }
+    match json.decode<Mode>(json.parse(r#""SlowPath""#).unwrap()) {
+        .Ok(_) => console.println("decoded"),
+        .Err(e) => console.println(e.message()),
+    }
+    match json.decode<Mode>(json.parse(r#""slow""#).unwrap()) {
+        .Ok(_) => console.println("decoded"),
+        .Err(e) => console.println(e.message()),
+    }
+
+    show(console, json.encode(Plain.B(1)));
+    match json.decode<Plain>(json.parse(r#""C""#).unwrap()) {
+        .Ok(_) => console.println("decoded"),
+        .Err(e) => console.println(e.message()),
+    }
+}

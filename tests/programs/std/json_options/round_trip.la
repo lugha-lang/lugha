@@ -1,0 +1,47 @@
+import std.json;
+
+@json(omit_none)
+struct Opts {
+    @json(rename = "Content-Type") content_type: string,
+    note: Option<string>,
+    @json(skip) cache: i64[],
+    @json(default) count: i64,
+    @json(default) ratio: f64,
+    @json(default) on: bool,
+    @json(default) tags: Set<string>,
+    @json(default) extra: Map<string, i64>,
+    @json(default) raw: json.Value,
+    @json(default) label: string,
+} with json.Json, Eq
+
+struct Plain { a: Option<i64>, b: string } with json.Json
+
+fun show(console: Console, v: json.Value) {
+    console.println(json.stringify(v).unwrap());
+}
+
+fun main(console: Console) {
+    let o = Opts {
+        content_type: "text/plain", note: None, cache: [1, 2], count: 3, ratio: 0.5,
+        on: true, tags: Set { "x" }, extra: Map { "k": 1 }, raw: json.Value.Bool(true), label: "l",
+    };
+    let v = json.encode(o);
+    show(console, v);
+    let back: Opts = json.decode(v).unwrap();
+    console.println("cache {back.cache.len}, same otherwise: {back == Opts { cache: [], ..o }}");
+
+    let empty: Opts = json.decode(json.parse(r#"{"Content-Type": "a"}"#).unwrap()).unwrap();
+    console.println("{empty.count} {empty.ratio} {empty.on} {empty.tags.len} {empty.extra.len} {json.is_null(empty.raw)} \"{empty.label}\"");
+
+    match json.decode<Opts>(json.parse(r#"{"content_type": "a"}"#).unwrap()) {
+        .Ok(_) => console.println("decoded"),
+        .Err(e) => console.println(e.message()),
+    }
+    match json.decode<Opts>(json.parse(r#"{"Content-Type": 1}"#).unwrap()) {
+        .Ok(_) => console.println("decoded"),
+        .Err(e) => console.println(e.message()),
+    }
+
+    // A type without options writes and reads as it always has.
+    show(console, json.encode(Plain { a: None, b: "x" }));
+}

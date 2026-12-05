@@ -20,6 +20,7 @@ impl Parser<'_> {
         let params: Vec<Ident> = type_params.iter().map(|p| p.name.clone()).collect();
         let variants = self.in_impl(&name, &params, |this| {
             this.comma_list(open, TokenKind::RBrace, |p| {
+                let attributes = p.member_attributes()?;
                 let name = p.ident("variant name")?;
                 let payloads = if p.at(&TokenKind::LParen) {
                     let open = p.bump();
@@ -32,6 +33,7 @@ impl Parser<'_> {
                     name,
                     payloads,
                     span,
+                    attributes,
                 })
             })
         })?;
@@ -44,6 +46,7 @@ impl Parser<'_> {
             variants,
             span,
             derives,
+            attributes: Vec::new(),
         })
     }
 

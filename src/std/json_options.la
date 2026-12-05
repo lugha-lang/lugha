@@ -1,0 +1,179 @@
+/**
+ * std.$json_options: what `@json(…)` changes in a struct's or an enum's
+ * JSON, for `std.$json_value`'s derive blocks. The checker resolves a
+ * type's options into rows, `(field or variant, option, value)`:
+ * `key` (its name in JSON, one row per field or variant), `omit_none`,
+ * `default` and `skip` (their value the kind of empty value: `integer`,
+ * `float`, `bool`, `string`, `array`, `object` or `null`), `other`, and
+ * `("", "tag", key)`. A type without `@json` has no rows, and its JSON is
+ * built as it always was. Bundled sources only; see `std.json`.
+ */
+import std.$json_value { DecodeError, Value };
+import std.$json_from {
+    $dec_object, $fail, $field_path, $payload_error, $unknown_variant, $variant_bare,
+    $variant_name, $variant_payload,
+};
+
+/** The value of option `option` for `name`, if it has it. */
+fun $option(opts: (string, string, string)[], name: string, option: string): Option<string> {
+    for (n, o, v) of opts {
+        if n == name && o == option {
+            return Some(v);
+        }
+    }
+    None
+}
+
+/** `name`'s key in JSON. */
+fun $key_of(opts: (string, string, string)[], name: string): string = $option(opts, name, "key").unwrap_or(name);
+
+/** The field or variant whose key in JSON is `key`, if any. */
+fun $name_of(opts: (string, string, string)[], key: string): Option<string> {
+    for (n, o, v) of opts {
+        if o == "key" && v == key {
+            return Some(n);
+        }
+    }
+    None
+}
+
+/** The empty value of a kind the checker named. */
+fun $empty(kind: string): Value = match kind {
+    "integer" => Value.Integer(0),
+    "float" => Value.Float(0.0),
+    "bool" => Value.Bool(false),
+    "string" => Value.Text(""),
+    "array" => Value.Array([]),
+    "object" => Value.Object(Map {}),
+    _ => Value.Null,
+};
+
+/** A struct's members as written: renamed, skipped ones and omitted `None`s left out. */
+fun $fields_out(parts: (string, Value)[], opts: (string, string, string)[]): (string, Value)[] {
+    if opts.len == 0 {
+        return parts;
+    }
+    let mut out: (string, Value)[] = [];
+    for (name, v) of parts {
+        if $option(opts, name, "skip").is_some() {
+            continue;
+        }
+        if $option(opts, name, "omit_none").is_some() && v == Value.Null {
+            continue;
+        }
+        out.push(($key_of(opts, name), v));
+    }
+    out
+}
+
+/**
+ * An object's members under the fields' names, with each field's key in
+ * JSON beside it: a skipped field, and a missing `default` one, get their
+ * empty value.
+ */
+fun $fields_in(m: Map<string, Value>, opts: (string, string, string)[]): (Map<string, Value>, Map<string, string>) {
+    let mut keys: Map<string, string> = Map {};
+    if opts.len == 0 {
+        return (m, keys);
+    }
+    let mut out: Map<string, Value> = Map {};
+    for (name, o, key) of opts {
+        if o != "key" {
+            continue;
+        }
+        keys.insert(name, key);
+        if let .Some(kind) = $option(opts, name, "skip") {
+            out.insert(name, $empty(kind));
+        } else if let .Some(v) = m.get(key) {
+            out.insert(name, v);
+        } else if let .Some(kind) = $option(opts, name, "default") {
+            out.insert(name, $empty(kind));
+        }
+    }
+    (out, keys)
+}
+
+/** A variant as written: its name, its payloads (`parts`), and the enum's options. */
+fun $variant_out(name: string, parts: Value[], opts: (string, string, string)[]): Value {
+    let key = $key_of(opts, name);
+    if let .Some(tag) = $option(opts, "", "tag") {
+        let mut m: Map<string, Value> = Map {};
+        m.insert(tag, Value.Text(key));
+        // The checker let only a struct, an object, be the payload.
+        if parts.len == 1 {
+            if let .Object(fields) = parts[0] {
+                for (k, x) of fields {
+                    m.insert(k, x);
+                }
+            }
+        }
+        return Value.Object(m);
+    }
+    let mut m: Map<string, Value> = Map {};
+    if parts.len == 0 {
+        return Value.Text(key);
+    } else if parts.len == 1 {
+        m.insert(key, parts[0]);
+    } else {
+        m.insert(key, Value.Array(parts));
+    }
+    Value.Object(m)
+}
+
+/**
+ * Which variant `v` is, by the enum's options: its name, its payload
+ * and where that is. An unknown name is the `other` variant, if there is
+ * one.
+ */
+fun $variant_in(v: Value, path: string, opts: (string, string, string)[], variants: (string, i64)[]): Result<(string, Value, string), DecodeError> {
+    if let .Some(tag) = $option(opts, "", "tag") {
+        let m = $dec_object(v, path)?;
+        let key = match m.get(tag) {
+            .Some(.Text(k)) => k,
+            _ => {
+                return $fail(path, "expected a string under \"{tag}\"");
+            }
+        };
+        return match $known(key, opts, variants) {
+            .Some(name) => Ok((name, v, path)),
+            .None => Err($unknown_variant(path, key)),
+        };
+    }
+    let key = $variant_name(v, path)?;
+    let bare = $variant_bare(v);
+    let name = match $known(key, opts, variants) {
+        .Some(name) => name,
+        .None => {
+            return Err($unknown_variant(path, key));
+        }
+    };
+    // `other` takes whatever came; any other variant needs its payload.
+    let lenient = opts.len > 0 && $name_of(opts, key).is_none();
+    for (known, count) of variants {
+        if known == name && (count == 0) != bare && !lenient {
+            return Err($payload_error(path, key, bare));
+        }
+    }
+    Ok((name, $variant_payload(v), $field_path(path, key)))
+}
+
+/** The variant written `key`: by the options' keys, else by name; else the `other` variant. */
+fun $known(key: string, opts: (string, string, string)[], variants: (string, i64)[]): Option<string> {
+    if opts.len == 0 {
+        for (known, _) of variants {
+            if known == key {
+                return Some(key);
+            }
+        }
+        return None;
+    }
+    if let .Some(name) = $name_of(opts, key) {
+        return Some(name);
+    }
+    for (n, o, _) of opts {
+        if o == "other" {
+            return Some(n);
+        }
+    }
+    None
+}

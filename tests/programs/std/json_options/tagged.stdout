@@ -1,0 +1,18 @@
+{"kind":"Ping"}
+{"kind":"delta","index":0,"text":"Hi"}
+{"kind":"Unknown"}
+ping
+delta 2 yo
+unknown
+expected a string under "kind"
+expected an object, found an array
+"fast-path"
+true
+{"slow":3}
+true
+{"pair":[1,2]}
+true
+unknown variant SlowPath
+slow: needs a payload
+{"B":1}
+unknown variant C

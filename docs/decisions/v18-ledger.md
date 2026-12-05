@@ -333,7 +333,7 @@ The draft must cite every `approved` line exactly once as a rule, and contain no
 - DEF-10 deferred — An optional `io_uring` backend behind the helper-pool interface.
 - DEF-11 deferred — DNS without threads; process waiting through `pidfd`.
 - DEF-12 deferred — Rebuilding a map with a fresh seed after a long probe sequence.
-- DEF-13 deferred — Per-field derive options (`@json(skip)`; already on TODO.md).
+- DEF-13 taken up — Per-field derive options: `@json(…)` for JSON only, milestone 313 (PRP-329).
 - DEF-14 deferred — The spec's wording of the memory model for helper threads and C.
 - DEF-15 deferred — `mut` closure parameters (today E0209).
 - DEF-16 deferred — Recording and replaying runs that use several workers.

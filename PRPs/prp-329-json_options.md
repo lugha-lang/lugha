@@ -136,3 +136,11 @@ Today the request is written `{"max_tokens": …, "temperature": null, …}` (ke
 - [ ] The OBJECTIVE program prints the text shown; every program without `@json` writes and reads JSON as before.
 - [ ] `cargo test --lib parser::attributes check::json_options formatter` and the touched integration tests pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean.
 - [ ] Every `pub` item documented; E0519's page and entry; spec (sections 3, 4, 9, the error table, §11 row 313, the change list), E0210's page, the skill's JSON page, CHANGELOG, the ledger's DEF-13 and TODO.md updated.
+
+## BUILT
+- **Empty values without a new item.** `Json` gains no `empty`: the checker names the kind of a field's empty value in its `default` or `skip` row (`integer`, `float`, `bool`, `string`, `array`, `object`, `null`), and `std.$json_options` decodes that JSON value at the field's type. Same behaviour, and the 22 one-type blocks and `json_value.la` (near 500 lines) stay as they were.
+- **The options' JSON code is `std.$json_options`**, a new bundled module the struct and enum blocks call; `Members` carries each field's key, so a decode error's path names the key (`Content-Type: expected a string`).
+- **An option in the wrong place is E0210** (`@json` has no option `tag` before a struct), as an unknown option is; E0519 is kept for options that exist there but can't apply.
+- **`omit_none` leaves out a field that would be written `null`**, so `Some(None)` and `Some(Value.Null)` are left out too.
+- **`src/ast/mod.rs` split** (approved): `EnumDecl` and `Variant` moved to `ast/header.rs` beside `Field`, with `Attribute` and `AttributeArg`.
+- **Hover** shows a field's `@json` line at its declaration.

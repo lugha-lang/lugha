@@ -130,7 +130,8 @@ fn item(item: &Item) -> String {
                 .iter()
                 .map(|f| {
                     format!(
-                        " ({}{} {})",
+                        " ({}{}{} {})",
+                        attributes(&f.attributes),
                         visibility(f.visibility),
                         f.name.name,
                         ty(&f.ty)
@@ -151,22 +152,27 @@ fn item(item: &Item) -> String {
                 Some(n) => format!(" (mailbox {})", super::expr(n)),
                 None => String::new(),
             };
-            format!("({p}{kind} {}{tp}{mailbox}{fields})", s.name.name)
+            let a = attributes(&s.attributes);
+            format!("({a}{p}{kind} {}{tp}{mailbox}{fields})", s.name.name)
         }
         Item::Enum(e) => {
             let variants: String = e
                 .variants
                 .iter()
-                .map(|v| match v.payloads.as_slice() {
-                    [] => format!(" {}", v.name.name),
-                    payloads => {
-                        let types: Vec<String> = payloads.iter().map(ty).collect();
-                        format!(" ({} {})", v.name.name, types.join(" "))
-                    }
-                })
+                .map(
+                    |v| match (v.payloads.as_slice(), attributes(&v.attributes)) {
+                        ([], a) if a.is_empty() => format!(" {}", v.name.name),
+                        ([], a) => format!(" ({a}{})", v.name.name),
+                        (payloads, a) => {
+                            let types: Vec<String> = payloads.iter().map(ty).collect();
+                            format!(" ({a}{} {})", v.name.name, types.join(" "))
+                        }
+                    },
+                )
                 .collect();
             let (p, tp) = (visibility(e.visibility), type_params(&e.type_params));
-            format!("({p}enum {}{tp}{variants})", e.name.name)
+            let a = attributes(&e.attributes);
+            format!("({a}{p}enum {}{tp}{variants})", e.name.name)
         }
         Item::Impl(i) => {
             let methods: String = i.methods.iter().map(|m| format!(" {}", fun(m))).collect();
@@ -300,4 +306,21 @@ pub(super) fn ty(ty: &Type) -> String {
             )
         }
     }
+}
+
+/// `@json(rename "k" omit_none) `, each attribute followed by a space.
+fn attributes(list: &[crate::ast::Attribute]) -> String {
+    list.iter()
+        .map(|a| {
+            let args: Vec<String> = a
+                .args
+                .iter()
+                .map(|arg| match &arg.value {
+                    Some((text, _)) => format!("{} {text:?}", arg.name.name),
+                    None => arg.name.name.clone(),
+                })
+                .collect();
+            format!("@{}({}) ", a.name.name, args.join(" "))
+        })
+        .collect()
 }
