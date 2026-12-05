@@ -19,14 +19,14 @@ impl Checker {
     ) -> Option<Type> {
         let key = match module {
             None => self.key(&name.name),
-            Some(m) => self.member_through(&m.name, name)?,
+            Some(m) => self.typed_member(&m.name, name)?,
         };
         let key = self.or_prelude_interface(key, module, &name.name);
         let info = self.interfaces.get(&key)?;
         let decl = info.span;
         self.hover.define(name.span, decl);
         if let Some(m) = module {
-            self.module_named(m.span, &m.name);
+            self.typed_module_named(m.span, &m.name);
         }
         // An ancestor's items are the value's too: an associated function or
         // `Self` there rules it out as here.

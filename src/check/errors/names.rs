@@ -97,13 +97,8 @@ pub(in crate::check) fn duplicate_variant(
     .with_label(first, "first declared here")
 }
 
-pub(in crate::check) fn local_named_like_type(name: &str, span: Span, module: bool) -> Diagnostic {
-    let what = if module {
-        "an imported module"
-    } else {
-        "a type"
-    };
-    Diagnostic::error("E0311", format!("`{name}` is the name of {what}"), span)
+pub(in crate::check) fn local_named_like_type(name: &str, span: Span) -> Diagnostic {
+    Diagnostic::error("E0311", format!("`{name}` is the name of a type"), span)
         .with_help("rename the variable")
 }
 

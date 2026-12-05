@@ -1,0 +1,7 @@
+import shop.books;
+
+fun main(console: Console) {
+    let books = 3;
+    let ledger = books.open();
+    console.println(books + ledger.total());
+}

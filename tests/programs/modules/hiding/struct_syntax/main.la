@@ -1,0 +1,7 @@
+import shop.books;
+
+fun main(console: Console) {
+    let books = books.Ledger { entries: [1, 2, 3] };
+    let books.Ledger { entries } = books;
+    console.println("{entries.len} {books.total()}");
+}

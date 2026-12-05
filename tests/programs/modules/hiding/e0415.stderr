@@ -1,0 +1,9 @@
+error[E0415]: no method `open` on `i64`
+  --> tests/programs/modules/hiding/e0415/main.la:5:24
+  |
+5 |     let ledger = books.open();
+  |                        ^^^^
+  |
+  = help: `books` here is a local, which hides the module `books`; to reach the module, import it under another name: `import shop.books as …;`
+
+For more about E0415, run `lughac explain E0415`.

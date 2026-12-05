@@ -310,23 +310,28 @@ impl Checker {
             .or_else(|| self.handles.get(name).copied())
     }
 
-    /// True if `name` names a type here, or an imported module, so no local
-    /// may use it (E0311).
+    /// True if `name` names a type here, or an imported module: what a
+    /// type parameter or a bound's bare name can't be.
     pub(super) fn is_type_name(&self, name: &str) -> bool {
+        self.names_a_type(name) || self.imports.contains_key(name)
+    }
+
+    /// True if `name` names a type here, so no local may use it (E0311).
+    fn names_a_type(&self, name: &str) -> bool {
         let key = self.key(name);
         matches!(name, "Option" | "Result")
             || self.structs.contains_key(&key)
             || self.enums.contains_key(&key)
             || self.interfaces.contains_key(&key)
             || self.handles.contains_key(&key)
-            || self.imports.contains_key(name)
     }
 
-    /// Reports E0311 for a local named like a type or a module.
+    /// Reports E0311 for a local named like a type. A local named like an
+    /// imported module is allowed: in expressions it hides the module
+    /// until its scope ends, while types still name the module.
     pub(super) fn check_local_name(&mut self, name: &Ident) {
-        if self.is_type_name(&name.name) {
-            let module = self.imports.contains_key(&name.name);
-            self.report(errors::local_named_like_type(&name.name, name.span, module));
+        if self.names_a_type(&name.name) {
+            self.report(errors::local_named_like_type(&name.name, name.span));
         }
     }
 

@@ -1,0 +1,17 @@
+import shop.books;
+
+fun tally(books: books.Ledger): i64 = books.total();
+
+fun main(console: Console) {
+    let books = books.open();
+    console.println(tally(books));
+    let all: books.Ledger[] = [books, books];
+    for books of all {
+        console.println(books.entries.len);
+    }
+    let count = fun(books: books.Ledger): i64 = books.entries.len;
+    match Some(books) {
+        .Some(books) => console.println(count(books)),
+        .None => {}
+    }
+}

@@ -249,8 +249,11 @@ impl Checker {
         };
         let Some(m) = found else {
             let help = self
-                .method(receiver, &name.name)
-                .map(|_| format!("call it on the type: `{receiver}.{}(…)`", name.name))
+                .hidden_module_help(base, &name.name)
+                .or_else(|| {
+                    self.method(receiver, &name.name)
+                        .map(|_| format!("call it on the type: `{receiver}.{}(…)`", name.name))
+                })
                 .or_else(|| self.default_help(&name.name))
                 .or_else(|| super::channels::wrong_end(receiver, &name.name));
             self.report(errors::no_method(&name.name, receiver, name.span, help));

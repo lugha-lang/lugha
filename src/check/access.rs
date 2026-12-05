@@ -33,7 +33,12 @@ impl Checker {
                 self.field_type(&s, &args, name).expect("just found")
             }
             (ty, name) => {
-                self.report(errors::no_field_on(name, ty, field.span));
+                let d = errors::no_field_on(name, ty, field.span);
+                let d = match self.hidden_module_help(base, name) {
+                    Some(help) => d.with_help(help),
+                    None => d,
+                };
+                self.report(d);
                 Type::Error
             }
         }

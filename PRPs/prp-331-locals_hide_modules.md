@@ -68,3 +68,8 @@ prints `7`. Today both `books` locals are E0311 ("`books` is the name of an impo
 - [ ] The OBJECTIVE program prints `7`; existing programs unchanged (CI's suites).
 - [ ] `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean; the touched unit tests and the new cases pass.
 - [ ] Spec (sections 4 and 5, the E0311 row, §11 row 315, the change list), E0311's page, the skill's modules page and CHANGELOG updated.
+
+## BUILT
+- **Types look past locals:** `typed_module_path` and `typed_member` (beside `module_path` and `member_through`) resolve a module in a type, an interface type, a struct literal and a struct pattern without consulting locals; expressions keep `module_path`, which a local hides.
+- **Help on E0415 and E0410 only:** a variant through a hidden module, `books.Kind.A`, reaches the local's field `Kind` first, so it is E0410 with the same help; no E0412 case arises.
+- **Hover** on the local's uses shows its value's type, as for any local; on the module where it isn't hidden, the module.

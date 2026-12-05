@@ -408,3 +408,28 @@ fn a_field_shows_its_json_options() {
         code("plain: i64", &[])
     );
 }
+
+#[test]
+fn a_local_named_like_a_module_is_the_local() {
+    let books =
+        "public struct Ledger { public n: i64 }\npublic fun open(): Ledger = Ledger { n: 1 };\n";
+    let src = "import books;\nfun main(console: Console) {\n    let books = books.open();\n    console.println(books.n);\n}\n";
+    let t = Temp::with(&[("main.la", src), ("books.la", books)]);
+    let uri = t.uri("main.la");
+    let mut s = Server::start(&t, json!({}));
+    s.open(&uri, src);
+    s.expect(&uri, &[]);
+    assert_eq!(
+        hover_at(&mut s, &uri, pos(src, "let books", "books")),
+        code("let books: books.Ledger", &[])
+    );
+    // A use shows the local's value, not the module.
+    assert_eq!(
+        hover_at(&mut s, &uri, pos(src, "println(books", "books")),
+        code("books.Ledger", &[])
+    );
+    assert_eq!(
+        hover_at(&mut s, &uri, pos(src, "= books.open", "books")),
+        code("module books", &[])
+    );
+}

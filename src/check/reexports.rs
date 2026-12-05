@@ -8,17 +8,24 @@ use super::{Checker, errors, qualify};
 use crate::ast::{Expr, ExprKind, Ident};
 
 impl Checker {
-    /// The module `name` (`m`, or `m.v`) refers to here, and whether a
-    /// re-export was followed; `None` if a local shadows `m` or there is no
-    /// such module.
+    /// The module `name` (`m`, or `m.v`) refers to in an expression, and
+    /// whether a re-export was followed; `None` if a local hides `m` or
+    /// there is no such module.
     pub(super) fn module_path(&self, name: &str) -> Option<(Vec<String>, bool)> {
+        let first = name.split_once('.').map_or(name, |(m, _)| m);
+        if self.local(first).is_some() {
+            return None;
+        }
+        self.typed_module_path(name)
+    }
+
+    /// `module_path` in a type, where no local can stand, so a local of
+    /// the module's name hides nothing.
+    pub(super) fn typed_module_path(&self, name: &str) -> Option<(Vec<String>, bool)> {
         let (first, member) = match name.split_once('.') {
             Some((m, v)) => (m, Some(v)),
             None => (name, None),
         };
-        if self.local(first).is_some() {
-            return None;
-        }
         let path = self.imports.get(first)?;
         match member {
             None => Some((path.clone(), false)),
@@ -27,6 +34,27 @@ impl Checker {
                 .get(&qualify(path, v))
                 .map(|p| (p.clone(), true)),
         }
+    }
+
+    /// Help for a missing method or field `member` of `base` when `base` is
+    /// a local hiding a module that has an item of that name.
+    pub(super) fn hidden_module_help(&self, base: &Expr, member: &str) -> Option<String> {
+        let ExprKind::Name(name) = &base.kind else {
+            return None;
+        };
+        self.local(name)?;
+        let path = self.imports.get(name)?;
+        let key = qualify(path, member);
+        let has = self.functions.contains_key(&key)
+            || self.structs.contains_key(&key)
+            || self.enums.contains_key(&key)
+            || self.consts.contains_key(&key);
+        has.then(|| {
+            format!(
+                "`{name}` here is a local, which hides the module `{name}`; to reach the module, import it under another name: `import {} as …;`",
+                path.join(".")
+            )
+        })
     }
 
     /// The module name an expression spells, `m` or `m.v`, if it has that
@@ -46,7 +74,22 @@ impl Checker {
     /// when `module` isn't one. Through a re-export, an item the ordinary
     /// rules let this module see but that isn't `public` is E0313.
     pub(super) fn member_through(&mut self, module: &str, name: &Ident) -> Option<String> {
-        let (path, reexported) = self.module_path(module)?;
+        let found = self.module_path(module)?;
+        self.member_found(module, name, found)
+    }
+
+    /// `member_through` in a type: a local of the module's name hides nothing.
+    pub(super) fn typed_member(&mut self, module: &str, name: &Ident) -> Option<String> {
+        let found = self.typed_module_path(module)?;
+        self.member_found(module, name, found)
+    }
+
+    fn member_found(
+        &mut self,
+        module: &str,
+        name: &Ident,
+        (path, reexported): (Vec<String>, bool),
+    ) -> Option<String> {
         let key = self.member(&path, name);
         if reexported
             && let Some(owner) = self.privacy.items.get(&key).cloned()
@@ -130,5 +173,24 @@ mod tests {
             codes("import shapes.circle as c;\nfun main() { let a = circle.area(1); }\n")[0].0,
             "E0301"
         );
+    }
+
+    #[test]
+    fn a_local_hides_a_module_in_expressions_only() {
+        let vec = |main: &'static str| vec![("main.la", main), ("vec.la", VEC)];
+        ok(&vec("import vec;\n\
+             fun len(vec: vec.Vec2): i64 = vec.x + vec.y;\n\
+             fun main() {\n\
+                 let vec: vec.Vec2 = vec.add(vec.Vec2.zero(), vec.Vec2 { x: 1, y: 2 });\n\
+                 let vec.Vec2 { x, .. } = vec;\n\
+                 for vec of [vec] { let n = len(vec) + x; }\n\
+             }\n"));
+        let found = errors(&vec(
+            "import vec;\nfun main() { let vec = 1; let v = vec.add; }\n",
+        ));
+        assert_eq!(found, [("E0410", "add".to_string())]);
+        // A type's name is still never a local's.
+        let found = errors(&vec("import vec { Vec2 };\nfun main() { let Vec2 = 1; }\n"));
+        assert_eq!(found, [("E0311", "Vec2".to_string())]);
     }
 }

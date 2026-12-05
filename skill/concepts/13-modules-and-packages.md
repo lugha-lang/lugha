@@ -50,6 +50,10 @@ fun main(console: Console) {
   is loaded once, and modules may import each other.
 - **Named imports:** `import a.b { X, f };` also binds `X` and `f` directly.
   `import a.b as c;` binds the module as `c`; `{ X as Y }` renames an item.
+- **A local may share a module's name:** `fun tally(books: books.Ledger): i64
+  = books.total();` In expressions the local hides the module until its
+  scope ends; types (`books.Ledger`) still name the module. Import it as
+  another name to call the module there too.
 - **Visibility,** on functions, types, interfaces, methods and fields:
   - `private`: its own module only;
   - nothing written: every module of its own package;

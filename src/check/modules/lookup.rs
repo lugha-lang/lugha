@@ -50,7 +50,7 @@ impl Checker {
     ) -> Option<String> {
         let key = match module {
             None => self.key(&name.name),
-            Some(m) => match self.member_through(&m.name, name) {
+            Some(m) => match self.typed_member(&m.name, name) {
                 Some(key) => key,
                 None => {
                     self.report(errors::unknown_type(
@@ -84,7 +84,7 @@ impl Checker {
             self.hover.define(name.span, decl);
         }
         if let Some(m) = module {
-            self.module_named(m.span, &m.name);
+            self.typed_module_named(m.span, &m.name);
         }
         Some(key)
     }
@@ -100,6 +100,13 @@ impl Checker {
     /// Records `name` written at `at` as the module it is imported as.
     pub(in crate::check) fn module_named(&mut self, at: Span, name: &str) {
         if let Some((path, _)) = self.module_path(name) {
+            self.hover.module(at, &path);
+        }
+    }
+
+    /// `module_named` for a module written in a type.
+    pub(in crate::check) fn typed_module_named(&mut self, at: Span, name: &str) {
+        if let Some((path, _)) = self.typed_module_path(name) {
             self.hover.module(at, &path);
         }
     }
@@ -248,9 +255,10 @@ mod tests {
             run("import geometry;\nfun f(v: geometry.Nope) {}\nfun main() {}\n"),
             [("E0305", "geometry.Nope".to_string())]
         );
+        // A local may share a module's name; it hides the module.
         assert_eq!(
             run("import geometry;\nfun main() { let geometry = 1; }\n"),
-            [("E0311", "geometry".to_string())]
+            []
         );
         assert_eq!(
             errors(&[

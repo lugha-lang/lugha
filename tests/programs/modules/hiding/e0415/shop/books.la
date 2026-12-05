@@ -1,0 +1,7 @@
+public struct Ledger { public entries: i64[] }
+
+public fun open(): Ledger = Ledger { entries: [3, 4] };
+
+impl Ledger {
+    public fun total(self): i64 = self.entries.fold(0, fun(a, x) = a + x);
+}
