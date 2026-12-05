@@ -7,7 +7,6 @@ What's next. Shipped work is in CHANGELOG.md (and the spec's §11 milestone tabl
 ## Known bugs and limits
 
 BUGS.md holds the bugs understood but not fixed, with the fixes weighed. The ones found writing the Lugha skill (milestones 230–237) are fixed; CLAUDE.md's "Known issues" lists the specified behaviour that looks like a bug.
-- [ ] **`http_stream`'s `failures_close_the_stream` flaky on macOS** (`tests/http_stream.rs`): on the "lughac on macOS" CI job of 2026-12-05 one read gave `Err("timed out")` where `done` was expected; green on the rerun. A timing margin in the test's slow server, likely too tight for that runner.
 
 ## Language and library
 

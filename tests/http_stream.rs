@@ -281,8 +281,12 @@ fun main(console: Console, net: Net) {
 
 #[test]
 fn failures_close_the_stream() {
+    // Pings about 150 ms apart for over 2 s: longer in all than the 1.5 s
+    // read timeout below, so only a timeout per read lets the stream live,
+    // and each gap a tenth of it, so a slow runner's late sleeps never
+    // reach it.
     let mut pings = vec![bytes(CHUNKED)];
-    for _ in 0..6 {
+    for _ in 0..14 {
         pings.push(chunk(b": ping\n"));
         pings.push(Piece::Wait(130));
     }
@@ -301,7 +305,7 @@ fn failures_close_the_stream() {
         vec![bytes(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")],
         vec![bytes(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")],
         // Last: the server serves one connection at a time, and waits here.
-        vec![bytes(CHUNKED), Piece::Wait(2000)],
+        vec![bytes(CHUNKED), Piece::Wait(4000)],
     ]);
     let out = run(
         r#"import std.http;
@@ -337,7 +341,7 @@ fun main(console: Console, net: Net) {
     let mut d = http.open(net, "GET", url, Map {}, []).unwrap();
     console.println(d.event().debug());
     let mut quick = http.limits();
-    quick.timeout_ms = 400;
+    quick.timeout_ms = 1500;
     let mut f = http.open_with(net, "GET", url, Map {}, [], quick, tls.options()).unwrap();
     match f.event() {
         .Ok(.Some(ev)) => console.println(ev.data),
