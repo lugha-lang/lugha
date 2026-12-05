@@ -101,6 +101,17 @@ fun main(console: Console) {
   ```
   Its own `path` entries (`glow = "../core"`) come from the same
   repository at the same commit; one leading outside it is E0343.
+- **A workspace** gives several packages of one repository one lock, so
+  they all build against the same version of each git package. Its
+  `lugha.toml` at the top holds only the list of member folders:
+  ```toml
+  [workspace]
+  members = ["packages/core", "packages/shell"]
+  ```
+  Each member keeps its own `lugha.toml`; builds in any member read and
+  write the one `lugha.lock` beside the workspace's. A member's own old
+  lock is warning W0111: delete it. A new git package gets the newest tag
+  every member's requirement accepts (E0325 if none does).
 - **`allow = ["ffi"]`** lets a package run C code. Without it, a package
   declaring `extern` functions doesn't build.
 - **Starting a project:** `lughac init` makes a program, and

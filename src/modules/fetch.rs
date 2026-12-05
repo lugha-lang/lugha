@@ -1,7 +1,8 @@
 //! Resolving git entries: a locked entry uses
 //! its commit, from the cache or a fresh clone that must still have it
 //! (E0326); an unlocked one takes the highest `vX.Y.Z` tag meeting its
-//! requirement. Every failure to fetch is E0325; `--offline` runs no `git`.
+//! requirement, and every other workspace member's. Every failure to
+//! fetch is E0325; `--offline` runs no `git`.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -36,6 +37,22 @@ pub struct Fetcher {
     /// What this build used, and whether any entry failed.
     used: Vec<Locked>,
     failed: bool,
+    /// The lock is a workspace's: entries this build didn't use stay.
+    pub(super) workspace: bool,
+    /// The other workspace members' requirements on git packages.
+    pub(super) wanted: Vec<Wanted>,
+}
+
+/// A workspace member's requirement on a git package: a fresh resolve
+/// of the same name, URL and folder takes a tag it accepts too.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Wanted {
+    pub name: String,
+    pub url: String,
+    pub folder: Option<String>,
+    pub requirement: Requirement,
+    /// The member's folder, as `members` lists it.
+    pub member: String,
 }
 
 /// Why an entry has no folder.
@@ -66,6 +83,8 @@ impl Fetcher {
             moved: false,
             used: Vec::new(),
             failed: false,
+            workspace: false,
+            wanted: Vec::new(),
         }
     }
 
@@ -93,19 +112,33 @@ impl Fetcher {
         let mut before = self.locked_ffi();
         before.sort();
         let mut ffi = ffi.to_vec();
-        if !self.mode.update {
-            let kept = before
-                .iter()
-                .filter(|(name, _)| ffi.iter().all(|(n, _)| n != name));
+        // An update writes the records afresh, but in a workspace only
+        // for the packages this build reached: the rest are other members'.
+        let reached = |name: &str| self.used.iter().any(|u| u.name == name);
+        if !self.mode.update || self.workspace {
+            let kept = before.iter().filter(|(name, _)| {
+                ffi.iter().all(|(n, _)| n != name) && !(self.mode.update && reached(name))
+            });
             ffi.extend(kept.cloned().collect::<Vec<_>>());
             ffi.sort();
         }
+        let mut entries = self.used.clone();
+        if self.workspace {
+            // Other members' packages stay pinned.
+            let unused = |l: &&Locked| {
+                !self
+                    .used
+                    .iter()
+                    .any(|u| u.name == l.name && u.url == l.url && u.folder == l.folder)
+            };
+            entries.extend(self.lock.iter().filter(unused).cloned());
+        }
         let same = !self.moved
             && self.lock_text.is_some()
-            && self.used.len() == self.lock.len()
-            && self.used.iter().all(|u| self.lock.contains(u))
+            && entries.len() == self.lock.len()
+            && entries.iter().all(|u| self.lock.contains(u))
             && before == ffi;
-        (!same).then(|| lock::write(&self.used, &ffi))
+        (!same).then(|| lock::write(&entries, &ffi))
     }
 
     /// The lock's `[ffi]` records as it was read: who could run C before.
@@ -223,13 +256,28 @@ impl Fetcher {
             None => {
                 self.offline(&format!("{name} isn't in `lugha.lock`"))?;
                 let tags = self.git.ls_remote(url).map_err(Failure::Fetch)?;
+                let others: Vec<&Wanted> = self
+                    .wanted
+                    .iter()
+                    .filter(|w| w.name == name && w.url == url && w.folder.as_deref() == folder)
+                    .collect();
                 let best = git::tags(&tags, folder)
                     .into_iter()
-                    .filter(|v| req.matches(v))
+                    .filter(|v| req.matches(v) && others.iter().all(|w| w.requirement.matches(v)))
                     .max();
                 let version = best.ok_or_else(|| {
                     let form = folder.map(|f| format!("{f}/")).unwrap_or_default();
-                    Failure::Fetch(format!("no tag `{form}vX.Y.Z` of {url} is {}", req.range()))
+                    let also: String = others
+                        .iter()
+                        .map(|w| {
+                            format!(" and {} for member `{}`", w.requirement.range(), w.member)
+                        })
+                        .collect();
+                    let here = if also.is_empty() { "" } else { " here" };
+                    Failure::Fetch(format!(
+                        "no tag `{form}vX.Y.Z` of {url} is {}{here}{also}",
+                        req.range()
+                    ))
                 })?;
                 let (scratch, commit) = self.clone_at(&root, url, folder, &version)?;
                 cache::install(&scratch, &cache::folder(&root, url, &commit))?;

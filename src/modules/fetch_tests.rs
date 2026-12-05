@@ -379,3 +379,6 @@ fn a_fetched_packages_path_may_not_leave_its_repository() {
         );
     }
 }
+
+#[path = "workspace_fetch_tests.rs"]
+mod workspace;

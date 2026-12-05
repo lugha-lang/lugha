@@ -39,6 +39,7 @@ mod tests;
 pub mod version;
 #[cfg(test)]
 mod version_tests;
+mod workspace;
 
 use std::collections::VecDeque;
 use std::io;
@@ -103,8 +104,9 @@ pub struct Loaded {
     pub manifests: Vec<ManifestFile>,
     /// New text for `lugha.lock`, when the build changed it.
     pub lock: Option<String>,
-    /// Where `lugha.lock` belongs: beside the manifest governing the
-    /// build, or the main file's folder when there is none.
+    /// Where `lugha.lock` belongs: beside the workspace's manifest for a
+    /// member's build, else beside the manifest governing the build, or
+    /// the main file's folder when there is none.
     pub lock_folder: PathBuf,
     /// The packages that may run C code, each with the grant that lets it
     /// (`ffi`), sorted; and the lock's record of them before this build.
@@ -197,7 +199,10 @@ pub fn load_all(roots: &[PathBuf], read: &mut Read<'_>, env: LoadEnv) -> Result<
         lock_folder: manifest_folder.clone(),
     };
     let (mut base, mut next_id) = (0usize, 0u32);
+    let workspace = workspace::find(&manifest_folder, read, &env);
     let mut packages = packages::Packages::new(root.clone(), manifest_folder, env.fetcher);
+    packages.workspace = workspace;
+    packages.cwd = env.cwd.clone();
     // Every file ever queued, with its module path, so each is read once
     // whoever imports it, and only under one name (E0328).
     // Several roots are named before any import can reach one of them.
@@ -351,6 +356,9 @@ pub fn load_all(roots: &[PathBuf], read: &mut Read<'_>, env: LoadEnv) -> Result<
         }
     }
     loaded.lock = packages.fetcher.lock_text(&loaded.ffi);
+    if let Some(folder) = packages.lock_folder.take() {
+        loaded.lock_folder = folder;
+    }
     Ok(loaded)
 }
 

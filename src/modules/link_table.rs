@@ -91,7 +91,7 @@ impl LinkTable {
         if self.line_of(key).is_some() {
             return Err(format!("`{}` is given twice", key.name()));
         }
-        let values = strings(value.trim(), key)?;
+        let values = strings(value.trim(), key.name())?;
         for value in &values {
             check(key, value)?;
         }
@@ -117,8 +117,7 @@ impl LinkTable {
 
 /// The strings of a one-line array `["a", "b"]` (a trailing comma allowed),
 /// or what exactly is wrong: the reader just mistyped one character.
-fn strings(text: &str, key: LinkKey) -> Result<Vec<String>, String> {
-    let key = key.name();
+pub(super) fn strings(text: &str, key: &str) -> Result<Vec<String>, String> {
     let inner = match text.strip_prefix('[') {
         Some(rest) => rest
             .strip_suffix(']')

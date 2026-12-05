@@ -30,9 +30,9 @@ pub(super) struct Target {
 /// Every package of a build, and the names each manifest lists.
 pub(super) struct Packages {
     /// The main file's folder: the root package.
-    root: PathBuf,
+    pub(super) root: PathBuf,
     /// Where the root's `lugha.toml` is: `root`, or a parent.
-    manifest_folder: PathBuf,
+    pub(super) manifest_folder: PathBuf,
     /// The folder of every package named in any manifest, with the entry.
     folders: HashMap<String, PathBuf>,
     /// Each package's module root, its folder joined with `source`,
@@ -61,6 +61,14 @@ pub(super) struct Packages {
     /// The clone each package fetched from git, or reached by `path` from
     /// one, belongs to: its `path` entries must stay inside it (E0343).
     repos: HashMap<String, PathBuf>,
+    /// The workspace manifest above the root's, until it is read; the
+    /// folder relative paths start from; the root's line in its
+    /// `members`, once the root is found to be one; and where the lock
+    /// belongs, once read.
+    pub(super) workspace: Option<super::workspace::Found>,
+    pub(super) cwd: PathBuf,
+    pub(super) member_at: Option<Span>,
+    pub(super) lock_folder: Option<PathBuf>,
 }
 
 impl Packages {
@@ -80,6 +88,10 @@ impl Packages {
             own: None,
             doors: HashMap::new(),
             repos: HashMap::new(),
+            workspace: None,
+            cwd: PathBuf::from("/"),
+            member_at: None,
+            lock_folder: None,
         }
     }
 
@@ -136,6 +148,10 @@ impl Packages {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(source) => return Err(LoadError::Io { path: file, source }),
         };
+        // A program beside a workspace's manifest has none: that one is no program's.
+        if package.is_none() && super::workspace::is_workspace(&text) {
+            return Ok(());
+        }
         let (mut manifest, errors) = manifest::parse(&text, *base);
         loaded.diagnostics.extend(errors);
         let at = Span::new(*base, *base);
@@ -162,15 +178,9 @@ impl Packages {
                 table: manifest.link,
             });
         }
-        // The root's lock, before any git entry needs it: beside the
-        // manifest, or once from beside the main file, an older build's.
-        if package.is_none()
-            && !self
-                .fetcher
-                .read_lock(&self.manifest_folder, read, base, loaded)?
-            && normalized(&self.root) != normalized(&self.manifest_folder)
-        {
-            self.fetcher.moved = self.fetcher.read_lock(&self.root, read, base, loaded)?;
+        // The root's lock, before any git entry needs it.
+        if package.is_none() {
+            self.lock_folder = Some(self.read_lock(read, base, loaded)?);
         }
         // The program's own manifest is the one at the top of the build,
         // read as the root and again as its own package: only it grants.

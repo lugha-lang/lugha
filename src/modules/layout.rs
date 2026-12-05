@@ -84,11 +84,17 @@ pub fn module_path(
 /// folder) if it has one, else the nearest parent that has one. The walk
 /// stops without one at a folder holding `.git`, at `home`, or at the top,
 /// so a manifest in a shared folder above a repository or a home folder is
-/// never read. `root` itself when nothing is found.
+/// never read, and at a workspace's manifest, which is no program's.
+/// `root` itself when nothing is found.
 pub(super) fn manifest_folder(root: &Path, read: &mut Read<'_>, env: &LoadEnv) -> PathBuf {
     let mut dir = root.to_path_buf();
     loop {
-        if exists(read, &dir.join(MANIFEST)) {
+        let file = dir.join(MANIFEST);
+        // A workspace's manifest governs no program: the lookup ends there.
+        if exists(read, &file) && super::workspace::is_workspace_file(read, &file) {
+            return root.to_path_buf();
+        }
+        if exists(read, &file) {
             return dir;
         }
         let absolute = normalized(&env.cwd.join(&dir));

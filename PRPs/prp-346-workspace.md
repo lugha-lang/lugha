@@ -67,13 +67,13 @@ Today rapidkoi has six locks, and two pairs already disagree (kivuli 0.69.1 agai
 
 ## TESTS
 
-- [ ] `workspace_tests.rs` (in-memory files): a member's build finds the workspace and its lock folder; a non-member below it finds none; the walk stops at `.git` and `$HOME`; a workspace with another table, a bad member path, a member listed twice or a member that is a workspace is E0321; a missing member folder or manifest is E0322.
-- [ ] Loader tests over the fake git (`fetch_tests.rs`): a member's build writes the workspace's lock and keeps another member's entry; a fresh resolve takes the highest tag both members accept (`0.2` and `0.2.0`-only gives `0.2.0`, not `0.2.1`); disjoint ranges are E0325 naming both; a member's own lock gets W0111 and isn't read.
-- [ ] `tests/workspace.rs` (real `git`, `file://`): two members using one git package. The first member's build writes the root lock, the second builds `--offline` from it, and `lughac update` from one member keeps the other's entry.
-- [ ] `tests/explain.rs` covers W0111's page.
+- [x] `workspace_tests.rs` (in-memory files): a member's build finds the workspace and its lock folder; a non-member below it finds none; the walk stops at `.git` and `$HOME`; a workspace with another table, a bad member path, a member listed twice or a member that is a workspace is E0321; a missing member folder or manifest is E0322.
+- [x] Loader tests over the fake git (`fetch_tests.rs`): a member's build writes the workspace's lock and keeps another member's entry; a fresh resolve takes the highest tag both members accept (`0.2` and `0.2.0`-only gives `0.2.0`, not `0.2.1`); disjoint ranges are E0325 naming both; a member's own lock gets W0111 and isn't read.
+- [x] `tests/workspace.rs` (real `git`, `file://`): two members using one git package. The first member's build writes the root lock, the second builds `--offline` from it, and `lughac update` from one member keeps the other's entry.
+- [x] `tests/explain.rs` covers W0111's page.
 
 ## ACCEPTANCE
 
-- [ ] rapidkoi's layout with the OBJECTIVE's manifest builds each member against one lock, with no member lock written.
-- [ ] `cargo test --lib modules::` and `--test workspace` pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean; the branch's CI is green.
-- [ ] Spec (section 6, section 11: workspaces off the out-of-scope list and row 330, the warning table, "Changes since v17"), the skill's modules page and `milestone:`, CHANGELOG (Added) updated.
+- [x] rapidkoi's layout with the OBJECTIVE's manifest builds each member against one lock, with no member lock written.
+- [x] `cargo test --lib modules::` and `--test workspace` pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean; the branch's CI is green.
+- [x] Spec (section 6, section 11: workspaces off the out-of-scope list and row 330, the warning table, "Changes since v17"), the skill's modules page and `milestone:`, CHANGELOG (Added) updated.

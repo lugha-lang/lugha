@@ -81,6 +81,12 @@ pub fn parse(text: &str, base: usize) -> (Manifest, Vec<Diagnostic>) {
             "[link]" => Some(Table::Link),
             _ => None,
         };
+        if code == "[workspace]" {
+            let why = "`[workspace]` makes this a workspace's manifest, which holds nothing else \
+                       and is no package's: list a member's folder instead";
+            errors.push(malformed(why.to_string(), span));
+            continue;
+        }
         if let Some(next) = header {
             if seen.contains(&next) {
                 errors.push(malformed(format!("`{code}` appears twice"), span));
@@ -139,7 +145,7 @@ pub fn parse(text: &str, base: usize) -> (Manifest, Vec<Diagnostic>) {
 }
 
 /// `line` without its comment.
-fn strip_comment(line: &str) -> &str {
+pub(super) fn strip_comment(line: &str) -> &str {
     let after_quotes = line.rfind('"').map_or(0, |i| i + 1);
     match line[after_quotes..].find('#') {
         Some(i) => &line[..after_quotes + i],
