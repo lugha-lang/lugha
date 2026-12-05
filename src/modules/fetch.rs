@@ -82,19 +82,30 @@ impl Fetcher {
     /// packages were used, none failed, and the entries differ from the
     /// lock's (its comments and order don't count).
     /// With `ffi`, the packages that may run C code and their grants: a
-    /// change there rewrites the lock too.
+    /// change there rewrites the lock too. A build only adds to them: one
+    /// lock serves every program of a package, and a program that doesn't
+    /// reach a package's C code keeps its record; `lughac update` writes
+    /// them afresh.
     pub fn lock_text(&self, ffi: &[(String, String)]) -> Option<String> {
         if self.failed || (self.used.is_empty() && self.lock_text.is_none()) {
             return None;
         }
         let mut before = self.locked_ffi();
         before.sort();
+        let mut ffi = ffi.to_vec();
+        if !self.mode.update {
+            let kept = before
+                .iter()
+                .filter(|(name, _)| ffi.iter().all(|(n, _)| n != name));
+            ffi.extend(kept.cloned().collect::<Vec<_>>());
+            ffi.sort();
+        }
         let same = !self.moved
             && self.lock_text.is_some()
             && self.used.len() == self.lock.len()
             && self.used.iter().all(|u| self.lock.contains(u))
             && before == ffi;
-        (!same).then(|| lock::write(&self.used, ffi))
+        (!same).then(|| lock::write(&self.used, &ffi))
     }
 
     /// The lock's `[ffi]` records as it was read: who could run C before.

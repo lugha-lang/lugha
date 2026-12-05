@@ -371,3 +371,47 @@ fn the_lock_records_who_runs_c_and_update_says_when_that_grows() {
     );
     assert_eq!(text(&t.lughac(&["run"]).stdout), "2\n");
 }
+
+#[test]
+fn a_program_not_reaching_a_c_package_keeps_its_lock_record() {
+    let t = Temp::new();
+    let repo = t.0.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q"]);
+    std::fs::write(
+        repo.join("lib.la"),
+        "extern fun labs(n: i64): i64;\n\npublic fun size(): i64 = labs(-2);\n",
+    )
+    .unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "v1.0.0"]);
+    git(&repo, &["tag", "v1.0.0"]);
+    // Windows' `C:\x` is the URL `file:///C:/x`.
+    let path = repo.display().to_string().replace('\\', "/");
+    let url = format!(
+        "file://{}{path}",
+        if path.starts_with('/') { "" } else { "/" }
+    );
+    t.app(
+        &format!("geo = {{ git = \"{url}\", version = \"1\", allow = [\"ffi\"] }}\n"),
+        "import geo;",
+        "geo.size()",
+    );
+    let first = t.lughac(&["run"]);
+    assert_eq!(text(&first.stdout), "2\n", "{}", text(&first.stderr));
+    let lock = std::fs::read_to_string(t.0.join("app/lugha.lock")).unwrap();
+    assert!(lock.contains("[ffi]\ngeo = "), "{lock}");
+    // A second program of the package, which never reaches geo's C code,
+    // shares the lock: checking it leaves geo's record in place.
+    t.write("app/other.la", "fun main() {}\n");
+    let other = Command::new(env!("CARGO_BIN_EXE_lughac"))
+        .args(["check", "other.la"])
+        .current_dir(t.0.join("app"))
+        .env("HOME", &t.0)
+        .env("LUGHA_CACHE", t.0.join("cache"))
+        .output()
+        .expect("lughac runs");
+    assert_eq!(other.status.code(), Some(0), "{}", text(&other.stderr));
+    let after = std::fs::read_to_string(t.0.join("app/lugha.lock")).unwrap();
+    assert_eq!(after, lock);
+}
