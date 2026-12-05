@@ -98,8 +98,14 @@ true
     the spawner and crosses, so its fields must be `Sendable`.
 - **Values only:** what goes through a channel or to an actor must be
   `Sendable`, and arrives as the receiver's own copy.
-- **A deadlock** (every task waiting on another) ends the program with an
-  error naming the waiting tasks.
+- **A deadlock** (every task waiting on another) ends the program with
+  exit 101 and a line per waiting task: who, where it waits, and what on,
+  with task numbers to follow who waits for whom:
+  ```
+  panic: deadlock: every green thread is waiting
+    `main` waits at main.la:14:13 for `pass` (task 2) to finish
+    `pass` (task 2, spawned at main.la:12:17) waits at main.la:3:11 to receive on the channel made at main.la:10:24
+  ```
 
 ```lugha
 import std.task;

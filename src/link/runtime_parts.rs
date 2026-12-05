@@ -5,7 +5,7 @@
 
 /// The runtime's source files, in the order they are joined: the core first,
 /// since it holds every `#include`, then the fragments that rely on it.
-pub const RUNTIME_PARTS: [(&str, &str); 83] = [
+pub const RUNTIME_PARTS: [(&str, &str); 84] = [
     (
         "core/lugha_rt.c",
         include_str!("../../runtime/core/lugha_rt.c"),
@@ -220,6 +220,10 @@ pub const RUNTIME_PARTS: [(&str, &str); 83] = [
         include_str!("../../runtime/channels/actors.c"),
     ),
     (
+        "tasks/deadlock.c",
+        include_str!("../../runtime/tasks/deadlock.c"),
+    ),
+    (
         "tasks/unwind.c",
         include_str!("../../runtime/tasks/unwind.c"),
     ),
@@ -321,6 +325,7 @@ pub const RUNTIME_SOURCE: &str = concat!(
     include_str!("../../runtime/channels/rings.c"),
     include_str!("../../runtime/channels/select.c"),
     include_str!("../../runtime/channels/actors.c"),
+    include_str!("../../runtime/tasks/deadlock.c"),
     include_str!("../../runtime/tasks/unwind.c"),
     include_str!("../../runtime/io/jobs.c"),
     include_str!("../../runtime/io/net.c"),

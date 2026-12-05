@@ -56,8 +56,8 @@ impl<'ctx> Lowerer<'ctx> {
                 && left[next - 1].0 <= depth
                 && left.get(next).is_none_or(|inner| depth < inner.0)
             {
-                let (body, rec) = left[next - 1];
-                self.scope_left(rec, end && body == to);
+                let (body, rec, close) = left[next - 1];
+                self.scope_left(rec, (end && body == to).then_some(close));
                 next -= 1;
             }
             let pending: Vec<_> = self.defers[depth]

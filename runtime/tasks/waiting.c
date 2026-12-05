@@ -217,7 +217,7 @@ static void switch_to(Fiber *next, bool parking) {
     landed();
 }
 
-/* Each waiting task and what it waits on, after a deadlock (actors.c). */
+/* Each waiting task and what it waits on, after a deadlock (deadlock.c). */
 static void report_waits(void);
 
 static void deadlock(void) {
@@ -372,6 +372,22 @@ static int64_t block(void) {
     }
     switch_away(true, false);
     return wait_state(self);
+}
+
+/* Notes what the current fiber is about to wait on (`WAIT_*`) and where
+ * in the source (`file` NULL: nowhere known), for a deadlock report. */
+static void wait_note(int32_t kind, void *on, const char *file, int64_t line, int64_t col) {
+    Fiber *f = current;
+    f->waits_on = on;
+    f->wait_kind = kind;
+    f->wait_file = file;
+    f->wait_line = line;
+    f->wait_col = col;
+}
+
+/* The wait `wait_note` noted is over. */
+static void wait_clear(void) {
+    wait_note(WAIT_NONE, NULL, NULL, 0, 0);
 }
 
 /* `block`, parking still holding the `n` object locks `locks`, let go of

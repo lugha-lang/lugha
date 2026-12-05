@@ -69,7 +69,17 @@ impl<'ctx> Lowerer<'ctx> {
         ];
         let mut args = vec![task, reason.into()];
         args.extend(parts.iter().map(|p| BasicValueEnum::from(*p)));
-        let params = [ptr.clone(), ptr.clone(), ptr.clone(), ptr.clone(), ptr];
+        args.extend(self.location(call.span.start));
+        let params = [
+            ptr.clone(),
+            ptr.clone(),
+            ptr.clone(),
+            ptr.clone(),
+            ptr.clone(),
+            ptr,
+            Type::I64,
+            Type::I64,
+        ];
         let status = self
             .rt("lugha_rt_task_join_status", &params, Some(Type::I32), &args)
             .expect("returns the status")

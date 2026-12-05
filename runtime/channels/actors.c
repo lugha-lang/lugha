@@ -63,6 +63,8 @@ typedef struct {
     Message *handling;
     /* Its lock (rt_lock.c's kind). */
     uint32_t lock;
+    /* Its task's number, for a deadlock report. */
+    int64_t number;
 } LughaActor;
 
 static void actor_panic(const LughaActor *a, const char *what, const char *file, int64_t line,
@@ -280,6 +282,7 @@ void lugha_rt_actor_started(LughaTask *task, LughaActor *a) {
     LughaScope *s = f->started_in;
     lock_take(&s->lock);
     f->actor = a;
+    a->number = f->number;
     s->actors++;
     lock_give(&s->lock);
 }
@@ -328,7 +331,9 @@ static void post_counted(LughaActor *a, Message *m, const char *file, int64_t li
         a->room_waiters = current;
         current->cancellable = true;
         uint32_t *locks[1] = {&a->lock};
+        wait_note(WAIT_ROOM, a, file, line, col);
         int64_t fired = block_holding(locks, 1);
+        wait_clear();
         lock_take(&a->lock);
         current->cancellable = false;
         if (fired == CANCELLED) {
@@ -374,7 +379,9 @@ void *lugha_rt_actor_call(LughaActor *a, Handler handler, void *args, int64_t si
     post_counted(a, m, file, line, col);
     // The answer comes under the lock, so only once this fiber is parked.
     uint32_t *locks[1] = {&a->lock};
+    wait_note(WAIT_ANSWER, a, file, line, col);
     block_holding(locks, 1);
+    wait_clear();
     if (outcome == STOPPED) {
         actor_panic(a, "has stopped", file, line, col);
     }
@@ -430,33 +437,4 @@ static void scope_stop_actors(LughaScope *s) {
         }
     }
     lock_give(&s->lock);
-}
-
-/* After a deadlock: each task or actor waiting on a channel, and where the
- * channel was made. */
-static void report_waits(void) {
-    // Every worker is parked: nothing ends meanwhile, but the list is read
-    // under its lock all the same.
-    lock_take(&live_lock);
-    for (Fiber *f = live; f != NULL; f = f->next_live) {
-        LughaChan *c = f->waits_on;
-        if (c == NULL) {
-            continue;
-        }
-        const char *how = f->wait_kind == WAIT_SEND   ? "to send on"
-                          : f->wait_kind == WAIT_RECV ? "to receive on"
-                                                      : "in a select, on";
-        LughaString *task = f->task != NULL ? f->task->name : NULL;
-        LughaActor *actor = f->actor;
-        if (actor != NULL) {
-            fprintf(stderr, "  actor `%s`", actor->name);
-        } else if (task != NULL) {
-            fprintf(stderr, "  `%.*s`", (int)task->len, task->bytes);
-        } else {
-            fputs("  `main`", stderr);
-        }
-        fprintf(stderr, " waits %s the channel made at %s:%" PRId64 ":%" PRId64 "\n", how, c->file,
-                c->line, c->col);
-    }
-    lock_give(&live_lock);
 }

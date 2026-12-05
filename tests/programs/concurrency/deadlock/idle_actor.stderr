@@ -1,0 +1,2 @@
+panic: deadlock: every green thread is waiting
+  `main` waits at tests/programs/concurrency/deadlock/idle_actor.la:9:5 to receive on the channel made at tests/programs/concurrency/deadlock/idle_actor.la:8:20

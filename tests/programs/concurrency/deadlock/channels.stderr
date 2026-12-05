@@ -1,0 +1,3 @@
+panic: deadlock: every green thread is waiting
+  `main` waits at tests/programs/concurrency/deadlock/channels.la:13:5 to send on the channel made at tests/programs/concurrency/deadlock/channels.la:12:20
+  `waits` (task 2, spawned at tests/programs/concurrency/deadlock/channels.la:11:13) waits at tests/programs/concurrency/deadlock/channels.la:3:11 to receive on the channel made at tests/programs/concurrency/deadlock/channels.la:10:28

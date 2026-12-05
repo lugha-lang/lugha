@@ -99,15 +99,18 @@ void lugha_rt_task_panicked(LughaString *text, int32_t fails) {
     }
 }
 
-/* `s.spawn(…)` under `limit n`: waits while `n` of its tasks run. Called
- * and returns holding the scope's lock, parked holding it. */
-static void scope_room(LughaScope *s) {
+/* `s.spawn(…)` at `file:line:col` under `limit n`: waits while `n` of
+ * its tasks run. Called and returns holding the scope's lock, parked
+ * holding it. */
+static void scope_room(LughaScope *s, const char *file, int64_t line, int64_t col) {
     while (s->limit > 0 && s->running - s->actors >= s->limit) {
         uint32_t *locks[1] = {&s->lock};
         may_wait(locks, 1);
         s->limit_waiter = current;
         current->cancellable = true;
+        wait_note(WAIT_LIMIT, s, file, line, col);
         int64_t fired = block_holding(locks, 1);
+        wait_clear();
         lock_take(&s->lock);
         if (s->limit_waiter == current) {
             s->limit_waiter = NULL;
@@ -121,10 +124,12 @@ static void scope_room(LughaScope *s) {
     }
 }
 
-/* `t.join()`: waits for `t`; how it ended (`TASK_*`), with what goes with
- * it: the reason and text, the error, or the message (each a new holder). */
+/* `t.join()` at `file:line:col`: waits for `t`; how it ended (`TASK_*`),
+ * with what goes with it: the reason and text, the error, or the message
+ * (each a new holder). */
 int32_t lugha_rt_task_join_status(LughaTask *t, int32_t *reason, LughaString **text,
-                                  void **table, void **box) {
+                                  void **table, void **box, const char *file, int64_t line,
+                                  int64_t col) {
     ensure_started();
     lugha_rt_cancel_point();
     lock_take(&t->lock);
@@ -136,7 +141,9 @@ int32_t lugha_rt_task_join_status(LughaTask *t, int32_t *reason, LughaString **t
         current->wait_next = t->joiners;
         t->joiners = current;
         current->cancellable = true;
+        wait_note(WAIT_JOIN, t, file, line, col);
         int64_t fired = block_holding(locks, 1);
+        wait_clear();
         if (fired == CANCELLED) {
             lock_take(&t->lock);
             for (Fiber **at = &t->joiners; *at != NULL; at = &(*at)->wait_next) {
@@ -193,7 +200,7 @@ static int32_t root_scope_failed(void) {
 /* Waits for the root scope's tasks, and lets go of them and of its
  * failure, once reported. */
 static void root_scope_wait(void) {
-    scope_wait(&root_scope);
+    scope_wait(&root_scope, NULL, 0, 0);
     lock_take(&root_scope.lock);
     LughaTask *done = root_scope.tasks;
     root_scope.tasks = NULL;

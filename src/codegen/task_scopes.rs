@@ -46,6 +46,9 @@ pub(super) struct Catch<'ctx> {
     /// Where the scope started: calls after it still without a pad when
     /// the body ends get the scope's.
     pub(super) start: Start<'ctx>,
+    /// The source offset of its body's closing `}`, where its end waits
+    /// for its tasks; none for a shield.
+    pub(super) close: Option<usize>,
 }
 
 impl<'ctx> Lowerer<'ctx> {
@@ -118,6 +121,7 @@ impl<'ctx> Lowerer<'ctx> {
             defers: self.defers.len(),
             statements: self.rc_statement_depth(),
             start,
+            close: Some(scope.body.span.end.saturating_sub(1)),
         });
         let body = self.block(&scope.body);
         if let Ok(value) = &body {
@@ -201,8 +205,9 @@ impl<'ctx> Lowerer<'ctx> {
     }
 
     /// The scopes an exit to block depth `to` leaves, outermost first,
-    /// each with its body's depth: none from a pad, whose scope caught it.
-    pub(super) fn scopes_left(&self, to: usize) -> Vec<(usize, PointerValue<'ctx>)> {
+    /// each with its body's depth and its closing `}`: none from a pad,
+    /// whose scope caught it.
+    pub(super) fn scopes_left(&self, to: usize) -> Vec<(usize, PointerValue<'ctx>, usize)> {
         if self.pads.lowering {
             return Vec::new();
         }
@@ -210,19 +215,24 @@ impl<'ctx> Lowerer<'ctx> {
             .catches
             .iter()
             .filter(|c| c.defers >= to)
-            .filter_map(|c| Some((c.defers, c.rec?)))
+            .filter_map(|c| Some((c.defers, c.rec?, c.close?)))
             .collect()
     }
 
     /// Leaves the scope `rec` before its body's `defer`s run: at the body's
-    /// `end`, waiting for its tasks; else cancelling them first.
-    pub(super) fn scope_left(&mut self, rec: PointerValue<'ctx>, end: bool) {
-        let name = if end {
-            "lugha_rt_scope_end"
-        } else {
-            "lugha_rt_scope_leave"
-        };
-        self.rt(name, &[Type::String], None, &[rec.into()]);
+    /// end, its closing `}` at source offset `close`, waiting for its
+    /// tasks; else (`close` none) cancelling them first.
+    pub(super) fn scope_left(&mut self, rec: PointerValue<'ctx>, close: Option<usize>) {
+        match close {
+            Some(at) => {
+                let mut values = vec![rec.into()];
+                values.extend(self.location(at));
+                self.call_runtime("lugha_rt_scope_end", &values, false);
+            }
+            None => {
+                self.rt("lugha_rt_scope_leave", &[Type::String], None, &[rec.into()]);
+            }
+        }
     }
 
     /// A pad's cleanup inside the innermost scope's or shield's body: the

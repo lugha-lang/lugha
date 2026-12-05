@@ -1,0 +1,3 @@
+panic: deadlock: every green thread is waiting
+  `main` waits at tests/programs/concurrency/deadlock/scope_end.la:10:5 for 1 task of its scope to end
+  `wait_on` (task 2, spawned at tests/programs/concurrency/deadlock/scope_end.la:9:9) waits at tests/programs/concurrency/deadlock/scope_end.la:3:5 to receive on the channel made at tests/programs/concurrency/deadlock/scope_end.la:7:20

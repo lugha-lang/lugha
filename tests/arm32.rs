@@ -42,7 +42,7 @@ const CASES: [&str; 24] = [
     "collections/joining/concat",
     "concurrency/green_threads/fan_out",
     "concurrency/green_threads/gc",
-    "concurrency/green_threads/deadlock",
+    "concurrency/deadlock/main_only",
     "concurrency/actors/bank",
     "concurrency/actors/many_actors",
     "runtime/collector/spawned_alloc",

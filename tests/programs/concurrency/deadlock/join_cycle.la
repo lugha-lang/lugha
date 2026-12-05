@@ -1,0 +1,15 @@
+// Two tasks wait on each other's channels while `main` joins one of them.
+fun pass(rx: Receiver<i64>, tx: Sender<i64>) {
+    match rx.recv() {
+        .Some(n) => tx.send(n),
+        .None => {},
+    }
+}
+
+fun main(root: Scope) {
+    let (a_tx, a_rx) = Chan<i64>.new(0);
+    let (b_tx, b_rx) = Chan<i64>.new(0);
+    let first = root.spawn(pass(a_rx, b_tx));
+    let second = root.spawn(pass(b_rx, a_tx));
+    let _ = first.join();
+}

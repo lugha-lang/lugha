@@ -220,7 +220,9 @@ void *lugha_rt_task_join(LughaTask *task) {
     may_wait(locks, 1);
     current->wait_next = task->joiners;
     task->joiners = current;
+    wait_note(WAIT_JOIN, task, NULL, 0, 0);
     block_holding(locks, 1);
+    wait_clear();
     return task->result;
 }
 

@@ -1,0 +1,3 @@
+panic: deadlock: every green thread is waiting
+  `main` waits at tests/programs/concurrency/deadlock/limit.la:10:9 for room in its scope (limit 1)
+  `wait_on` (task 2, spawned at tests/programs/concurrency/deadlock/limit.la:9:9) waits at tests/programs/concurrency/deadlock/limit.la:3:5 to receive on the channel made at tests/programs/concurrency/deadlock/limit.la:7:20

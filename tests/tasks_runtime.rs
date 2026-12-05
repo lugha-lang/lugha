@@ -30,7 +30,7 @@ void lugha_rt_task_preempt(void);
 extern uintptr_t lugha_rt_stack_mask;
 void *lugha_rt_chan_new(int64_t cap, int64_t elem, const char *file, int64_t line, int64_t col);
 void lugha_rt_chan_send(void *c, const void *value, const char *file, int64_t line, int64_t col);
-int32_t lugha_rt_chan_recv(void *c, void *out);
+int32_t lugha_rt_chan_recv(void *c, void *out, const char *file, int64_t line, int64_t col);
 int32_t lugha_rt_chan_try_recv(void *c, void *out);
 void lugha_rt_chan_close(void *c, const char *file, int64_t line, int64_t col);
 typedef struct { void *chan; int64_t kind; void *data; int32_t ok; } Case;
@@ -80,7 +80,7 @@ static int64_t producer(void *env) {
 static int64_t ponger(void *env) {
     void **chans = env;
     int64_t v;
-    while (lugha_rt_chan_recv(chans[0], &v)) { v += 1; lugha_rt_chan_send(chans[1], &v, "x", 1, 1); }
+    while (lugha_rt_chan_recv(chans[0], &v, "m", 1, 1)) { v += 1; lugha_rt_chan_send(chans[1], &v, "x", 1, 1); }
     return 0;
 }
 static int64_t keeper(void *env) {
@@ -138,13 +138,13 @@ int main(int argc, char **argv) {
         void *c = lugha_rt_chan_new(2, 8, "m", 1, 1);
         spawn(producer, c);
         int64_t v;
-        while (lugha_rt_chan_recv(c, &v)) printf("%ld\n", (long)v);
+        while (lugha_rt_chan_recv(c, &v, "m", 1, 1)) printf("%ld\n", (long)v);
         printf("closed\n");
     } else if (!strcmp(test, "unbuffered")) {
         void *chans[2] = {lugha_rt_chan_new(0, 8, "m", 1, 1), lugha_rt_chan_new(0, 8, "m", 1, 1)};
         void *t = spawn(ponger, chans);
         int64_t v = 0;
-        for (int i = 0; i < 3; i++) { lugha_rt_chan_send(chans[0], &v, "m", 1, 1); lugha_rt_chan_recv(chans[1], &v); }
+        for (int i = 0; i < 3; i++) { lugha_rt_chan_send(chans[0], &v, "m", 1, 1); lugha_rt_chan_recv(chans[1], &v, "m", 1, 1); }
         lugha_rt_chan_close(chans[0], "m", 1, 1);
         join(t);
         printf("%ld\n", (long)v);
@@ -165,7 +165,7 @@ int main(int argc, char **argv) {
         void *c = lugha_rt_chan_new(0, 8, "m", 1, 1);
         int64_t v;
         printf("before\n");
-        lugha_rt_chan_recv(c, &v);
+        lugha_rt_chan_recv(c, &v, "m", 1, 1);
     } else if (!strcmp(test, "closed")) {
         void *c = lugha_rt_chan_new(1, 8, "m", 1, 1);
         lugha_rt_chan_close(c, "m", 1, 1);
@@ -391,7 +391,7 @@ fn a_deadlock_panics() {
     assert_eq!(
         err,
         "panic: deadlock: every green thread is waiting
-  `main` waits to receive on the channel made at m:1:1
+  `main` waits at m:1:1 to receive on the channel made at m:1:1
 "
     );
     assert_eq!(code, Some(101));

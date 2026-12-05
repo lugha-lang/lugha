@@ -5,10 +5,18 @@
  * environment variable, so each test gets a process of its own.
  */
 
+/* The test this process runs, once found; NULL in a program. A deadlock
+ * report names the thread running it after it, not `main`. */
+static const char *test_running;
+
 /* Whether `name` is the test to run: 1 or 0. */
 int32_t lugha_rt_test_is(const char *name) {
     const char *wanted = getenv("LUGHA_TEST");
-    return wanted != NULL && strcmp(wanted, name) == 0;
+    if (wanted == NULL || strcmp(wanted, name) != 0) {
+        return 0;
+    }
+    test_running = name;
+    return 1;
 }
 
 /* No test has the wanted name: say so, and exit with 2 (lughac's own error). */

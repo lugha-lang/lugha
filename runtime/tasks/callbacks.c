@@ -345,7 +345,7 @@ int32_t lugha_rt_cb_hold(void *pinned, void **env) {
  * call, or a panic to report. */
 static void callback_task(LughaScope *s, void (*entry)(void *, void *, void *), void *env,
                           bool pinned_here) {
-    LughaTask *t = spawn_into(s, entry, NULL, env, 1, false);
+    LughaTask *t = spawn_into(s, entry, NULL, env, 1, false, NULL, 0, 0);
     if (pinned_here && workers_wanted > 1) {
         __atomic_store_n(&t->fiber->pin, worker, __ATOMIC_RELEASE);
     }

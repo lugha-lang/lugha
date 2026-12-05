@@ -1,0 +1,4 @@
+panic: deadlock: every green thread is waiting
+  `main` waits at tests/programs/concurrency/deadlock/same_line.la:12:5 to receive on the channel made at tests/programs/concurrency/deadlock/same_line.la:8:26
+  `wait_on` (task 2, spawned at tests/programs/concurrency/deadlock/same_line.la:10:9) waits at tests/programs/concurrency/deadlock/same_line.la:3:5 to receive on the channel made at tests/programs/concurrency/deadlock/same_line.la:7:20
+  `wait_on` (task 3, spawned at tests/programs/concurrency/deadlock/same_line.la:10:9) waits at tests/programs/concurrency/deadlock/same_line.la:3:5 to receive on the channel made at tests/programs/concurrency/deadlock/same_line.la:7:20

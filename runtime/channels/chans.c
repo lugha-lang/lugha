@@ -278,13 +278,12 @@ static int try_recv_locked(LughaChan *c, void *out) {
 }
 
 /* Parks on the `n` channel locks `locks`, which the caller holds and the
- * switch lets go of, noting what on for a deadlock report. */
-static int64_t waiting(LughaChan *c, int32_t kind, uint32_t **locks, int n) {
-    current->waits_on = c;
-    current->wait_kind = kind;
+ * switch lets go of, noting what on and where for a deadlock report. */
+static int64_t waiting(LughaChan *c, int32_t kind, uint32_t **locks, int n, const char *file,
+                       int64_t line, int64_t col) {
+    wait_note(kind, c, file, line, col);
     int64_t fired = block_holding(locks, n);
-    current->waits_on = NULL;
-    current->wait_kind = WAIT_NONE;
+    wait_clear();
     return fired;
 }
 
@@ -312,7 +311,7 @@ void lugha_rt_chan_send(LughaChan *c, const void *value, const char *file, int64
                 .index = 0};
     enqueue(&c->sendq, &w);
     current->cancellable = true;
-    int64_t fired = waiting(c, WAIT_SEND, locks, 1);
+    int64_t fired = waiting(c, WAIT_SEND, locks, 1, file, line, col);
     if (fired == CANCELLED) {
         lock_take(&c->lock);
         unqueue(&c->sendq, current);
@@ -327,8 +326,9 @@ void lugha_rt_chan_send(LughaChan *c, const void *value, const char *file, int64
     }
 }
 
-/* `c.recv()`: 1 and the value in `out`, or 0 once closed and empty. */
-int32_t lugha_rt_chan_recv(LughaChan *c, void *out) {
+/* `c.recv()` at `file:line:col`: 1 and the value in `out`, or 0 once
+ * closed and empty. */
+int32_t lugha_rt_chan_recv(LughaChan *c, void *out, const char *file, int64_t line, int64_t col) {
     ensure_started();
     lugha_rt_cancel_point();
     lock_take(&c->lock);
@@ -350,7 +350,7 @@ int32_t lugha_rt_chan_recv(LughaChan *c, void *out) {
                 .index = 0};
     enqueue(&c->recvq, &w);
     current->cancellable = true;
-    int64_t fired = waiting(c, WAIT_RECV, locks, 1);
+    int64_t fired = waiting(c, WAIT_RECV, locks, 1, file, line, col);
     if (fired == CANCELLED) {
         lock_take(&c->lock);
         unqueue(&c->recvq, current);

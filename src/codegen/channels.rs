@@ -114,7 +114,7 @@ impl<'ctx> Lowerer<'ctx> {
                 let sent = self.construct_values(&tried, "Sent", Vec::new());
                 Value::Val(self.three_way(how, sent, full, closed))
             }
-            "recv" | "next" => Value::Val(self.chan_receive(chan, element)),
+            "recv" | "next" => Value::Val(self.chan_receive(chan, element, call.span.start)),
             "try_recv" => {
                 let data = self.element_slot(element);
                 let how = self.call_runtime("lugha_rt_chan_try_recv", &[chan, data.into()], true);
@@ -156,15 +156,18 @@ impl<'ctx> Lowerer<'ctx> {
             .expect(POSITIONED)
     }
 
-    /// `recv` on the channel `chan` carrying `element`: `Some` value, or
-    /// `None` once it is closed and empty.
+    /// `recv` on the channel `chan` carrying `element`, at source offset
+    /// `at`: `Some` value, or `None` once it is closed and empty.
     pub(super) fn chan_receive(
         &mut self,
         chan: BasicValueEnum<'ctx>,
         element: &Type,
+        at: usize,
     ) -> BasicValueEnum<'ctx> {
         let data = self.element_slot(element);
-        let flag = self.call_runtime("lugha_rt_chan_recv", &[chan, data.into()], true);
+        let mut values = vec![chan, data.into()];
+        values.extend(self.location(at));
+        let flag = self.call_runtime("lugha_rt_chan_recv", &values, true);
         let got = self.nonzero(flag);
         self.received(got, data, element)
     }

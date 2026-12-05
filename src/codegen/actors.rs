@@ -29,13 +29,13 @@ impl<'ctx> Lowerer<'ctx> {
     /// `s.spawn(Counter.new(…))`: the call's arguments evaluated here and
     /// the call run by the actor's own task (`actor_start`). Its loop runs
     /// as a task of the scope `scope` (its record), so the scope's policy
-    /// meets its failure as any task's.
+    /// meets its failure as any task's; `at` is the `spawn`'s source offset.
     pub(super) fn spawn_actor(
         &mut self,
         state_type: &Type,
         closure: &Expr,
         scope: BasicValueEnum<'ctx>,
-        scope_error: &Type,
+        (scope_error, at): (&Type, usize),
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         let Type::Struct(key, targs) = state_type else {
             unreachable!("checked: an actor's state is a struct")
@@ -78,7 +78,7 @@ impl<'ctx> Lowerer<'ctx> {
             .expect("a pair has 2 fields")
             .into_struct_value();
         let simple = key.rsplit('.').next().unwrap_or(key).to_string();
-        let task = self.start_task_held(scope, scope_error, pair, &Type::Unit, &simple)?;
+        let task = self.start_task_held(scope, scope_error, pair, &Type::Unit, (&simple, at))?;
         self.call_rt("lugha_rt_actor_started", &[task, actor], false);
         self.task_go(task);
         // The scope holds the task; the actor's handle is what `spawn` gives.

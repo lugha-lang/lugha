@@ -24,7 +24,7 @@ const CASES: [&str; 8] = [
     "collections/growable_arrays/stack_overflow",
     "text/format_specifiers/format",
     "concurrency/green_threads/fan_out",
-    "concurrency/green_threads/deadlock",
+    "concurrency/deadlock/main_only",
     "concurrency/actors/bank",
     "runtime/collector/spawned_alloc",
 ];

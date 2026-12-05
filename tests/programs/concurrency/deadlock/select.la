@@ -1,0 +1,11 @@
+// A `select` with no `after` or `default` waits on every arm.
+fun main(console: Console) {
+    let (a_tx, a) = Chan<i64>.new(0);
+    let (b_tx, b) = Chan<i64>.new(0);
+    select {
+        n = a.recv() => console.println(n.debug()),
+        m = b.recv() => console.println(m.debug()),
+    }
+    a_tx.send(1);
+    b_tx.send(1);
+}

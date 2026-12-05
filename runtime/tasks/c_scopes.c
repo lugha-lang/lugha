@@ -263,7 +263,7 @@ static void c_scope_close_body(void *frame) {
         cs->closer = NULL;
         lock_give(&s->lock);
         // A task a call started after the cancel was cancelled as it began.
-        scope_wait(s);
+        scope_wait(s, NULL, 0, 0);
     }
     call->failure = c_scope_failure(cs);
     for (LughaTask *t = s->tasks; t != NULL;) {

@@ -55,6 +55,10 @@ typedef struct {
     void *error_box;
     /* Its name, for reports: `t.name(…)`, or the called function's. */
     LughaString *name;
+    /* Where it was spawned, for a deadlock report; NULL for C's. */
+    const char *spawn_file;
+    int64_t spawn_line;
+    int64_t spawn_col;
     /* The next task of its scope. */
     void *scope_next;
     /* Its lock over `done` and `joiners` (rt_lock.c's kind). */
@@ -140,10 +144,14 @@ struct Fiber {
     int64_t early;
     /* The actor this fiber runs (actors.c), or NULL. */
     void *actor;
-    /* For a deadlock report: the channel it waits on (chans.c) and how
-     * (`WAIT_*`), or NULL and WAIT_NONE. */
+    /* For a deadlock report (deadlock.c): what it waits on, a channel,
+     * task, scope or actor as `wait_kind` (`WAIT_*`) says, or NULL and
+     * WAIT_NONE; and where in the source, NULL when nowhere is known. */
     void *waits_on;
     int32_t wait_kind;
+    const char *wait_file;
+    int64_t wait_line;
+    int64_t wait_col;
     /* Last, away from what every switch touches: its number (1 for
      * `main`, then in the order started), the owner check's name for it;
      * and the `Ref` boxes it is printing (print.c). */
@@ -161,7 +169,21 @@ struct Fiber {
 #endif
 };
 
-enum { WAIT_NONE, WAIT_RECV, WAIT_SEND, WAIT_SELECT };
+/* What a fiber waits on, for a deadlock report: a channel (receiving,
+ * sending, or the first of a `select`'s), a task to finish, its scope's
+ * tasks to end, room under its scope's `limit`, an actor's answer, or
+ * room in an actor's mailbox. */
+enum {
+    WAIT_NONE,
+    WAIT_RECV,
+    WAIT_SEND,
+    WAIT_SELECT,
+    WAIT_JOIN,
+    WAIT_SCOPE,
+    WAIT_LIMIT,
+    WAIT_ANSWER,
+    WAIT_ROOM
+};
 
 enum {
     WAITING = -1,

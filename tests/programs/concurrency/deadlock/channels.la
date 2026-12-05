@@ -1,4 +1,4 @@
-// A deadlock names what each task waits on, and where its channel was made.
+// A deadlock names where each task waits, what on, and where it was spawned.
 fun waits(rx: Receiver<i64>): i64 {
     match rx.recv() {
         .Some(n) => n,

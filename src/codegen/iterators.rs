@@ -75,7 +75,7 @@ impl<'ctx> Lowerer<'ctx> {
             (None, Some(slot)) => slot,
             (None, None) => unreachable!("a loop has a plan or a hidden copy"),
         };
-        let result = self.call_next(&ty, &info, slot, &option);
+        let result = self.call_next(&ty, &info, slot, (&option, iter.span.start));
         let stepped = self.entry_alloca(&option, "stepped");
         if self.counted(&option) {
             // Each step's result is held until the next step replaces it.
@@ -126,13 +126,14 @@ impl<'ctx> Lowerer<'ctx> {
         Ok(())
     }
 
-    /// `next` called on the iterator in `slot`, giving an `option`.
+    /// `next` called on the iterator in `slot`, giving an `option`; `at`
+    /// is the iterable's source offset, where a channel's receive waits.
     fn call_next(
         &mut self,
         ty: &Type,
         info: &Iteration,
         slot: PointerValue<'ctx>,
-        option: &Type,
+        (option, at): (&Type, usize),
     ) -> BasicValueEnum<'ctx> {
         // A channel's receiver: the next value received.
         if let Type::Chan(_, element) = ty {
@@ -141,7 +142,7 @@ impl<'ctx> Lowerer<'ctx> {
                 .build_load(llvm_type(self.context, ty), slot, "end")
                 .expect(POSITIONED);
             let chan = self.receiving_chan(end);
-            return self.chan_receive(chan, element);
+            return self.chan_receive(chan, element, at);
         }
         let site = match ty {
             Type::Interface(interface, _) => {

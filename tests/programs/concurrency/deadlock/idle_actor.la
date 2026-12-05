@@ -1,0 +1,12 @@
+// An idle actor isn't listed: nothing waits on it.
+actor Idle {
+    fun ping(self) {}
+}
+
+fun main(root: Scope) {
+    let idle = root.spawn(Idle {});
+    let (tx, rx) = Chan<i64>.new(0);
+    rx.recv();
+    tx.send(1);
+    idle.stop();
+}

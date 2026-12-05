@@ -145,7 +145,7 @@ int64_t lugha_rt_task_select(LughaCase *cases, int64_t n, int64_t timeout_ms, in
         add_sleeper(current, now_ns() + ns);
     }
     current->cancellable = true;
-    int64_t fired = waiting(n > 0 ? cases[0].chan : NULL, WAIT_SELECT, locks, nlocks);
+    int64_t fired = waiting(n > 0 ? cases[0].chan : NULL, WAIT_SELECT, locks, nlocks, file, line, col);
     for (int i = 0; i < nlocks; i++) {
         lock_take(locks[i]);
     }

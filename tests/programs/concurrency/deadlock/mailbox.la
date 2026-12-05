@@ -1,0 +1,16 @@
+// A caller waits for room in a full mailbox while the actor waits on a channel.
+actor Slow mailbox 1 {
+    rx: Receiver<i64>,
+    fun take(self) {
+        self.rx.recv();
+    }
+}
+
+fun main(root: Scope) {
+    let (tx, rx) = Chan<i64>.new(0);
+    let slow = root.spawn(Slow { rx: rx });
+    slow.take();
+    slow.take();
+    slow.take();
+    tx.send(1);
+}

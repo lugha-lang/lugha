@@ -1,0 +1,13 @@
+// A scope's body ends while its task waits: its owner waits at the `}`.
+fun wait_on(rx: Receiver<i64>) {
+    rx.recv();
+}
+
+fun main(console: Console) {
+    let (tx, rx) = Chan<i64>.new(0);
+    let r = scope s {
+        s.spawn(wait_on(rx));
+    };
+    tx.send(1);
+    console.println(r.is_ok());
+}

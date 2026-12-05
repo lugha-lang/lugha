@@ -33,7 +33,7 @@ static void one(void *code, void *env, void *result) {
 }
 
 static void *in(LughaScope *s, void (*entry)(void *, void *, void *), void *code) {
-    LughaTask *t = lugha_rt_task_spawn_in(s, entry, code, lugha_rt_alloc(8), 8);
+    LughaTask *t = lugha_rt_task_spawn_in(s, entry, code, lugha_rt_alloc(8), 8, "s", 1, 1);
     lugha_rt_task_go(t);
     return t;
 }
@@ -45,7 +45,7 @@ static void enter(LughaScope *s, int64_t limit) {
 static int32_t leave(LughaScope *s) {
     void *table, *box;
     LughaString *panic, *task;
-    lugha_rt_scope_end(s);
+    lugha_rt_scope_end(s, "s", 1, 1);
     int32_t failed = lugha_rt_scope_exit(s, &table, &box, &panic, &task);
     lugha_rt_rc_release(box);
     lugha_rt_rc_release(panic);

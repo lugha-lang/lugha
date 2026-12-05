@@ -45,7 +45,7 @@ impl<'ctx> Lowerer<'ctx> {
         // `s.spawn(Counter { … })` starts an actor, a task of the scope.
         if let Type::Actor(key, targs) = self.ty(expr) {
             let state = Type::Struct(key, targs);
-            return self.spawn_actor(&state, closure, scope, &scope_error);
+            return self.spawn_actor(&state, closure, scope, (&scope_error, expr.span.start));
         }
         let Type::Task(result) = self.ty(expr) else {
             unreachable!("checked: `spawn` makes a `Task` or an actor")
@@ -53,7 +53,7 @@ impl<'ctx> Lowerer<'ctx> {
         let pair = self.spawned_closure(closure)?;
         // Its name, for its failures: the called function's, until `name`.
         let named = task_name(spawned_call(closure));
-        self.start_task(scope, &scope_error, pair, &result, named)
+        self.start_task(scope, &scope_error, pair, &result, (named, expr.span.start))
     }
 
     /// The closure a spawned call runs in its new task, its arguments (and
@@ -97,14 +97,15 @@ impl<'ctx> Lowerer<'ctx> {
     }
 
     /// Starts a task in the scope `scope` (its record) running the closure
-    /// `pair`, which returns `result`; `named` is its name for failures.
+    /// `pair`, which returns `result`; `named` is its name for failures,
+    /// and `at` the source offset of its `spawn`.
     pub(super) fn start_task(
         &mut self,
         scope: BasicValueEnum<'ctx>,
         scope_error: &Type,
         pair: inkwell::values::StructValue<'ctx>,
         result: &Type,
-        named: &str,
+        named: (&str, usize),
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         let task = self.start_task_held(scope, scope_error, pair, result, named)?;
         self.task_go(task);
@@ -125,7 +126,7 @@ impl<'ctx> Lowerer<'ctx> {
         scope_error: &Type,
         pair: inkwell::values::StructValue<'ctx>,
         result: &Type,
-        named: &str,
+        (named, at): (&str, usize),
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         // The closure, and what its arguments
         // reach, cross to the new task: marked shared, its holder the task's.
@@ -154,15 +155,22 @@ impl<'ctx> Lowerer<'ctx> {
                 Type::String,
                 Type::String,
                 Type::I64,
+                Type::String,
+                Type::I64,
+                Type::I64,
             ],
             Some(Type::String),
         );
+        let [file, line, col] = self.location(at);
         let args = [
             scope.into(),
             entry.as_global_value().as_pointer_value().into(),
             code.into(),
             env.into(),
             self.context.i64_type().const_int(size, false).into(),
+            file.into(),
+            line.into(),
+            col.into(),
         ];
         let site = self
             .builder

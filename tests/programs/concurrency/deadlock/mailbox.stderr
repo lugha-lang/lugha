@@ -1,0 +1,3 @@
+panic: deadlock: every green thread is waiting
+  `main` waits at tests/programs/concurrency/deadlock/mailbox.la:14:5 for room in actor `Slow`'s mailbox
+  actor `Slow` (task 2, spawned at tests/programs/concurrency/deadlock/mailbox.la:11:16) waits at tests/programs/concurrency/deadlock/mailbox.la:5:9 to receive on the channel made at tests/programs/concurrency/deadlock/mailbox.la:10:20

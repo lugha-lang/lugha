@@ -96,7 +96,7 @@ static void cancel_unwind(void);
 
 static void cancel_tasks(LughaScope *s, int32_t reason);
 
-static void scope_room(LughaScope *s);
+static void scope_room(LughaScope *s, const char *file, int64_t line, int64_t col);
 static bool shielded(Fiber *f);
 static bool shield_cut_off(void);
 static void scope_stop_actors(LughaScope *s);
@@ -198,8 +198,10 @@ static bool scope_fail(LughaScope *s, int32_t outcome, void *table, void *box,
     return true;
 }
 
-/* Waits until no more than `left` of `s`'s tasks still run. */
-static void scope_wait_until(LughaScope *s, int64_t left) {
+/* Waits, at `file:line:col` (`file` NULL: nowhere known), until no more
+ * than `left` of `s`'s tasks still run. */
+static void scope_wait_until(LughaScope *s, int64_t left, const char *file, int64_t line,
+                             int64_t col) {
     lock_take(&s->lock);
     while (s->running > left) {
         uint32_t *locks[1] = {&s->lock};
@@ -207,23 +209,26 @@ static void scope_wait_until(LughaScope *s, int64_t left) {
         s->owner_waiting = true;
         s->wait_left = left;
         current->cancellable = false;
+        wait_note(WAIT_SCOPE, s, file, line, col);
         block_holding(locks, 1);
+        wait_clear();
         lock_take(&s->lock);
     }
     s->owner_waiting = false;
     lock_give(&s->lock);
 }
 
-/* Waits until every task `s` started has finished: first all but its
- * actors, which may still be called, then, once they are stopped, the
- * actors. Its owner waits even if cancelled: nothing outlives its scope. */
-static void scope_wait(LughaScope *s) {
+/* Waits, at `file:line:col` (`file` NULL: nowhere known), until every
+ * task `s` started has finished: first all but its actors, which may
+ * still be called, then, once they are stopped, the actors. Its owner
+ * waits even if cancelled: nothing outlives its scope. */
+static void scope_wait(LughaScope *s, const char *file, int64_t line, int64_t col) {
     lock_take(&s->lock);
     int64_t actors = s->actors;
     lock_give(&s->lock);
-    scope_wait_until(s, actors);
+    scope_wait_until(s, actors, file, line, col);
     scope_stop_actors(s);
-    scope_wait_until(s, 0);
+    scope_wait_until(s, 0, file, line, col);
 }
 
 /* A task `f` ran has finished: its scope counts it, and wakes the owner
@@ -263,7 +268,8 @@ static void scope_pin(LughaScope *s, bool pinned);
 static void pin_to(Worker *w);
 static void callbacks_stop(LughaScope *s);
 static LughaTask *spawn_into(LughaScope *s, void (*entry)(void *, void *, void *), void *code,
-                             void *env, int64_t result_size, bool room);
+                             void *env, int64_t result_size, bool room, const char *file,
+                             int64_t line, int64_t col);
 
 void lugha_rt_scope_enter(LughaScope *s, LughaString *name, int32_t policy, void *code,
                           void *env, int64_t limit, int64_t within, int64_t until,
@@ -313,25 +319,31 @@ static void scope_pin(LughaScope *s, bool pinned) {
     pin_to(s->pinned);
 }
 
-/* `s.spawn(…)`: a new task, started in `s`. */
+/* `s.spawn(…)` at `file:line:col`: a new task, started in `s`. */
 LughaTask *lugha_rt_task_spawn_in(LughaScope *s, void (*entry)(void *, void *, void *),
-                                  void *code, void *env, int64_t result_size) {
-    return spawn_into(s, entry, code, env, result_size, true);
+                                  void *code, void *env, int64_t result_size, const char *file,
+                                  int64_t line, int64_t col) {
+    return spawn_into(s, entry, code, env, result_size, true, file, line, col);
 }
 
-/* A new task in `s`; with `room`, waiting while `limit n` of its tasks
- * run (a `spawned` callback doesn't: C never waits on Lugha). */
+/* A new task in `s`, spawned at `file:line:col` (`file` NULL for C's);
+ * with `room`, waiting while `limit n` of its tasks run (a `spawned`
+ * callback doesn't: C never waits on Lugha). */
 static LughaTask *spawn_into(LughaScope *s, void (*entry)(void *, void *, void *), void *code,
-                             void *env, int64_t result_size, bool room) {
+                             void *env, int64_t result_size, bool room, const char *file,
+                             int64_t line, int64_t col) {
     ensure_started();
     lugha_rt_cancel_point();
     // Only the scope's own lock: spawners in other scopes don't wait.
     lock_take(&s->lock);
     if (room) {
-        scope_room(s);
+        scope_room(s, file, line, col);
     }
     // Queued once generated code has set it up (`lugha_rt_task_go`).
     LughaTask *task = task_create(entry, code, env, result_size);
+    task->spawn_file = file;
+    task->spawn_line = line;
+    task->spawn_col = col;
     Fiber *f = task->fiber;
     f->started_in = s;
     f->pin = s->pinned;
@@ -366,13 +378,13 @@ static bool scope_leaving(const LughaScope *s) {
            cancel_reaches(s->owner, s);
 }
 
-/* The body has finished: its callbacks stop, and it waits for every
- * task. */
-void lugha_rt_scope_end(LughaScope *s) {
+/* The body has finished, its closing `}` at `file:line:col`: its
+ * callbacks stop, and it waits for every task. */
+void lugha_rt_scope_end(LughaScope *s, const char *file, int64_t line, int64_t col) {
     // Before the section: the callback lock comes before the scopes lock.
     callbacks_stop(s);
     RT_SECTION();
-    scope_wait(s);
+    scope_wait(s, file, line, col);
 }
 
 /* Ends `s` as the current fiber's scope: its tasks let go of, and a
@@ -411,7 +423,7 @@ void lugha_rt_scope_leave(LughaScope *s) {
     callbacks_stop(s);
     RT_SECTION();
     cancel_tasks(s, REASON_PARENT);
-    scope_wait(s);
+    scope_wait(s, NULL, 0, 0);
     scope_pop(s);
     lugha_rt_rc_release(s->error_box);
     lugha_rt_rc_release(s->panic);
@@ -442,7 +454,7 @@ void lugha_rt_scope_caught(LughaScope *s) {
         free(caught);
     }
     cancel_tasks(s, s->failed != TASK_OK ? REASON_SIBLING : REASON_PARENT);
-    scope_wait(s);
+    scope_wait(s, NULL, 0, 0);
 }
 
 /* The scope ends: its failure, if any (`TASK_FAILED` with the error's

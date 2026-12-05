@@ -52,7 +52,7 @@ static void spawner(void *code, void *env, void *result) {
 static void pong(void *code, void *env, void *result) {
     int64_t p = (intptr_t)code, v = 0;
     for (int i = 0; i < TRIPS; i++) {
-        lugha_rt_chan_recv(chans[2 * p], &v);
+        lugha_rt_chan_recv(chans[2 * p], &v, "x", 1, 1);
         v += 1;
         lugha_rt_chan_send(chans[2 * p + 1], &v, "h", 1, 1);
     }
@@ -65,7 +65,7 @@ static void ping(void *code, void *env, void *result) {
     int64_t p = (intptr_t)code, v = 0;
     for (int i = 0; i < TRIPS; i++) {
         lugha_rt_chan_send(chans[2 * p], &v, "h", 1, 1);
-        lugha_rt_chan_recv(chans[2 * p + 1], &v);
+        lugha_rt_chan_recv(chans[2 * p + 1], &v, "x", 1, 1);
     }
     *(int64_t *)result = v;
     (void)env;
@@ -140,7 +140,7 @@ static void pinned_task(void *code, void *env, void *result) {
     lugha_rt_pin_here();
     Worker *home = worker;
     for (int i = 0; i < PINNED_TURNS; i++) {
-        lugha_rt_chan_recv(feeds[me], &v);
+        lugha_rt_chan_recv(feeds[me], &v, "x", 1, 1);
         if (worker != home) {
             __atomic_fetch_add(&off_worker, 1, __ATOMIC_RELAXED);
         }
@@ -185,7 +185,7 @@ static void *ring_writer(void *unused) {
 /* Reads every value sent: how many came, in order or not. */
 static void ring_reader(void *code, void *env, void *result) {
     int64_t v = 0, got = 0, last = -1, ordered = 1;
-    while (got < RING_SENT && lugha_rt_chan_recv(the_ring, &v)) {
+    while (got < RING_SENT && lugha_rt_chan_recv(the_ring, &v, "x", 1, 1)) {
         ordered &= v > last;
         last = v;
         got++;
@@ -344,7 +344,7 @@ int main(int argc, char **argv) {
         int64_t sum = 0, v = 0;
         for (int i = 0; i < 300; i++) {
             void *t = go(late, (void *)(intptr_t)i);
-            lugha_rt_chan_recv(chans[2 * PAIRS], &v);
+            lugha_rt_chan_recv(chans[2 * PAIRS], &v, "x", 1, 1);
             sum += v;
             join(t);
         }

@@ -1,0 +1,2 @@
+panic: deadlock: every green thread is waiting
+  `main` waits at tests/programs/concurrency/deadlock/select.la:5:5 in a select, on the channel made at tests/programs/concurrency/deadlock/select.la:3:21

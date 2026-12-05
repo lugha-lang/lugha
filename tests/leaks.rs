@@ -33,15 +33,43 @@ const KNOWN: &[(&str, &str)] = &[
     ),
     // A deadlock ends the program with every task still waiting.
     (
-        "concurrency/actors/deadlock.la",
+        "concurrency/deadlock/actors.la",
         "the waiting tasks aren't unwound",
     ),
     (
-        "concurrency/green_threads/deadlock.la",
+        "concurrency/deadlock/channels.la",
         "the waiting tasks aren't unwound",
     ),
     (
-        "concurrency/channels/deadlock.la",
+        "concurrency/deadlock/idle_actor.la",
+        "the waiting tasks aren't unwound",
+    ),
+    (
+        "concurrency/deadlock/join_cycle.la",
+        "the waiting tasks aren't unwound",
+    ),
+    (
+        "concurrency/deadlock/limit.la",
+        "the waiting tasks aren't unwound",
+    ),
+    (
+        "concurrency/deadlock/mailbox.la",
+        "the waiting tasks aren't unwound",
+    ),
+    (
+        "concurrency/deadlock/main_only.la",
+        "the waiting tasks aren't unwound",
+    ),
+    (
+        "concurrency/deadlock/same_line.la",
+        "the waiting tasks aren't unwound",
+    ),
+    (
+        "concurrency/deadlock/scope_end.la",
+        "the waiting tasks aren't unwound",
+    ),
+    (
+        "concurrency/deadlock/select.la",
         "the waiting tasks aren't unwound",
     ),
     // A fault in C ends the program from a signal handler: nothing

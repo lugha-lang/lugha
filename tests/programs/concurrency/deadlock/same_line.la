@@ -1,0 +1,15 @@
+// Tasks spawned by one line are told apart by their numbers.
+fun wait_on(rx: Receiver<i64>) {
+    rx.recv();
+}
+
+fun main(root: Scope) {
+    let (tx, rx) = Chan<i64>.new(0);
+    let (other, never) = Chan<i64>.new(0);
+    for _ in 0..2 {
+        root.spawn(wait_on(rx));
+    }
+    never.recv();
+    tx.send(1);
+    other.send(1);
+}

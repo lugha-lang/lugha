@@ -1,4 +1,4 @@
-// Two actors waiting on each other's replies: a deadlock, reported.
+// `main` waits for an actor's answer while the actor waits on a channel.
 actor A {
     other: Receiver<B>,
     fun ask(self): i64 {

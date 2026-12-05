@@ -230,9 +230,16 @@ fn c_overflowing_its_stack_on_a_worker_is_reported() {
 /// interleave, or that end with objects still live, and why.
 const LEAKING: &[&str] = &[
     // The waiting tasks aren't unwound.
-    "actors/deadlock.la",
-    "green_threads/deadlock.la",
-    "channels/deadlock.la",
+    "deadlock/actors.la",
+    "deadlock/channels.la",
+    "deadlock/idle_actor.la",
+    "deadlock/join_cycle.la",
+    "deadlock/limit.la",
+    "deadlock/mailbox.la",
+    "deadlock/main_only.la",
+    "deadlock/same_line.la",
+    "deadlock/scope_end.la",
+    "deadlock/select.la",
     // Ends the program unwound halfway.
     "deadlines/shield_value_lost.la",
     // `main` panics while the root scope holds the actor's task.
@@ -356,7 +363,7 @@ static void relay(void *code, void *env, void *result) {
     int64_t me = (int64_t)(intptr_t)code;
     int64_t v;
     for (int r = 0; r < ROUNDS; r++) {
-        lugha_rt_chan_recv(ring[me], &v);
+        lugha_rt_chan_recv(ring[me], &v, "x", 1, 1);
         v += 1;
         lugha_rt_chan_send(ring[(me + 1) % TASKS], &v, "h", 1, 1);
     }

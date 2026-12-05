@@ -46,6 +46,7 @@ impl<'ctx> Lowerer<'ctx> {
             defers: self.defers.len(),
             statements: self.rc_statement_depth(),
             start,
+            close: None,
         });
         let body = self.block(block);
         let mut finished = None;

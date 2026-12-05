@@ -1,0 +1,4 @@
+panic: deadlock: every green thread is waiting
+  `main` waits at tests/programs/concurrency/deadlock/join_cycle.la:14:13 for `pass` (task 2) to finish
+  `pass` (task 2, spawned at tests/programs/concurrency/deadlock/join_cycle.la:12:17) waits at tests/programs/concurrency/deadlock/join_cycle.la:3:11 to receive on the channel made at tests/programs/concurrency/deadlock/join_cycle.la:10:24
+  `pass` (task 3, spawned at tests/programs/concurrency/deadlock/join_cycle.la:13:18) waits at tests/programs/concurrency/deadlock/join_cycle.la:3:11 to receive on the channel made at tests/programs/concurrency/deadlock/join_cycle.la:11:24

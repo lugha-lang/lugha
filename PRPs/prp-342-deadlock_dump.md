@@ -89,7 +89,7 @@ panic: deadlock: every green thread is waiting
 
   A task named in another's line (`task N`) is the same task as the line that starts with it. So a cycle can be read: who waits for whom.
 - An actor idle with an empty mailbox isn't listed. Waiting for mail never holds a deadlock up: nobody waits on an idle actor.
-- `lughac test` shows the report as it shows any panic's message: under the failed test, as it does today. No change there; a test case proves it.
+- `lughac test` shows the report as it shows any panic's message: under the failed test, as it does today; a test case proves it. There the test's own thread, which runs as `main`, is named after the test: ``test `t.stuck` `` (added while building: `main` read wrongly inside a test).
 
 ### Must NOT Do
 
@@ -114,16 +114,17 @@ panic: deadlock: every green thread is waiting
 
 | Call | Gains |
 |---|---|
-| `lugha_rt_task_name(task, name)` | becomes `lugha_rt_task_name(task, name, file, line, col)`: the spawn's position |
 | `lugha_rt_chan_recv(c, out)` | `file, line, col` |
 | `lugha_rt_select(…)` | `file, line, col` |
 | `lugha_rt_task_join(task)`, `lugha_rt_task_join_status(task, …)` | `file, line, col` |
 | `lugha_rt_scope_end(record)` | `file, line, col`: the body's closing `}` |
-| `lugha_rt_task_spawn_in(…)` | none; the limit wait takes its position from a field the generated code sets with the name, before `lugha_rt_task_go` |
+| `lugha_rt_task_spawn_in(…)` | `file, line, col`: the `spawn`'s position, kept as the task's spawn site and used by its wait for room under `limit` |
 
 - `lugha_rt_chan_send` and `lugha_rt_actor_call` already take a position; their waits now record it.
-- `lugha_rt_actor_new` and the actor's task: an actor is named and positioned by the same `lugha_rt_task_name` call as a task.
-- Waits for room under a scope's `limit` happen inside `spawn`, before the new task exists. They record the position of the `spawn` itself, which codegen already passes to `lugha_rt_task_spawn_in`'s panic paths if it does. If it doesn't, `lugha_rt_task_spawn_in` gains `file, line, col` too. Which of the two applies is settled when the code is read, and the PRP is updated to match.
+- `lugha_rt_task_name` is unchanged. An actor's task gets its spawn site through the same `lugha_rt_task_spawn_in` call as any task's.
+- Settled while building: `lugha_rt_task_spawn_in` had no position, so it gained one. Waits for room under a scope's `limit` happen inside it, before the new task exists, and use that position.
+- `lugha_rt_task_join` keeps its signature: generated code calls it only once the task is done. A C harness's wait there is reported without a position.
+- A scope left early (`lugha_rt_scope_leave`), a pad's cleanup and `main`'s wait for the root scope's tasks have no position: their lines read `waits for N tasks of its scope to end`.
 - Positions are `const char *` constants and `i64`s, as `lugha_rt_chan_send`'s are. Every path comes from the compiler, never from input.
 
 **Size.** `actors.c` is at 462 lines. The report moves to `runtime/tasks/deadlock.c`, which reads the task, scope, actor and channel records, so it is joined after `actors.c`.
@@ -139,23 +140,24 @@ panic: deadlock: every green thread is waiting
 
 ## TESTS
 
-- [ ] `tests/programs/concurrency/deadlock/` (a new feature folder; the three existing `deadlock` cases move here from `channels/`, `actors/` and `green_threads/`, their `.stderr` updated to the new lines):
-  - [ ] `channels.la`: receive and send waits, with each wait's and spawn's position;
-  - [ ] `join_cycle.la`: the OBJECTIVE's program: `main`'s `join`, and two tasks spawned from different lines;
-  - [ ] `same_line.la`: two tasks spawned by one line in a loop, told apart by their numbers;
-  - [ ] `select.la`: a `select` with no `after` or `default`;
-  - [ ] `scope_end.la`: a scope's body ending while its task waits, naming the closing `}`;
-  - [ ] `limit.la`: a `spawn` waiting for room under `limit 1`;
-  - [ ] `actors.la`: `main` waiting for an actor's answer, the actor waiting on a channel (today's actor case, now with `main`'s line);
-  - [ ] `mailbox.la`: a caller waiting for room in a full mailbox;
-  - [ ] `idle_actor.la`: a deadlock with an idle actor alive, which isn't listed.
-- [ ] `tests/test_cmd.rs` (or whichever file tests `lughac test`'s failures): a test that deadlocks shows the report's lines under `FAILED`.
-- [ ] Run under `LUGHA_WORKERS=1`, as `tests/programs/` runs, and once by hand with several workers: the same report.
+- [x] `tests/programs/concurrency/deadlock/` (a new feature folder; the three existing `deadlock` cases move here from `channels/`, `actors/` and `green_threads/` as `channels`, `actors` and `main_only`, their `.stderr` updated to the new lines; the lists naming them in `tests/workers.rs`, `tests/leaks.rs`, `tests/arm.rs`, `tests/arm32.rs` and `tests/musl.rs` follow):
+  - [x] `channels.la`: receive and send waits, with each wait's and spawn's position;
+  - [x] `join_cycle.la`: the OBJECTIVE's program: `main`'s `join`, and two tasks spawned from different lines;
+  - [x] `same_line.la`: two tasks spawned by one line in a loop, told apart by their numbers;
+  - [x] `select.la`: a `select` with no `after` or `default`;
+  - [x] `scope_end.la`: a scope's body ending while its task waits, naming the closing `}`;
+  - [x] `limit.la`: a `spawn` waiting for room under `limit 1`;
+  - [x] `actors.la`: `main` waiting for an actor's answer, the actor waiting on a channel (today's actor case, now with `main`'s line);
+  - [x] `mailbox.la`: a caller waiting for room in a full mailbox;
+  - [x] `idle_actor.la`: a deadlock with an idle actor alive, which isn't listed.
+- [x] `tests/test_deadlock.rs` (new: `tests/test_runner.rs` is at 486 lines): a test that deadlocks shows the report's lines under `FAILED`, its thread named after the test.
+- [x] `tests/tasks_runtime.rs`, `spawn_stress.rs`, `scheduler_stress.rs`, `workers.rs`: the C harnesses pass the new positions; the harness's deadlock case expects its `waits at`.
+- [x] Run under `LUGHA_WORKERS=1`, as `tests/programs/` runs, and five times with four workers: the same report.
 
 ## ACCEPTANCE
 
-- [ ] The OBJECTIVE's program prints the report shown, exit 101.
-- [ ] Every row of the waits table has a case whose `.stderr` matches exactly.
-- [ ] A program that doesn't deadlock runs as before; the benchmarks' channel and join programs show no measurable change (`python3 bench/run.py` on the channel ones, by hand).
-- [ ] `cargo test --lib` for the touched codegen modules and the touched integration tests pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean; runtime fragments stay at or under 500 lines.
-- [ ] Spec (section 6's Deadlock bullet, section 8's rows, §11 row 326, "Changes since v16"), CHANGELOG, the skill's concurrency page (what a deadlock report says, and `skill/SKILL.md`'s `milestone:`), and TODO updated.
+- [x] The OBJECTIVE's program prints the report shown, exit 101 (`join_cycle.la`, with a comment line above it).
+- [x] Every row of the waits table has a case whose `.stderr` matches exactly.
+- [x] A program that doesn't deadlock runs as before; `python3 bench/run.py chanping --lang lugha`: 0.451s on `main`, 0.450s on the branch (same machine, median of 5).
+- [x] `cargo test --lib` for the touched codegen modules and the touched integration tests pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean; runtime fragments stay at or under 500 lines.
+- [x] Spec (section 6's Deadlock bullet, section 8's rows, §11 row 326, "Changes since v16"), CHANGELOG, the skill's concurrency page (what a deadlock report says, and `skill/SKILL.md`'s `milestone:`), and TODO updated.
