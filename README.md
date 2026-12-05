@@ -211,11 +211,12 @@ programs outright: lughac can't run there until the downloads are signed.
 | `lughac test` | Run the tests (functions marked `@test`) |
 | `lughac fmt` | Lay out your code in the standard style |
 | `lughac explain E0501` | Explain an error, with an example and the fix |
-| `lughac skill [page]` | Read how to write Lugha, page by page (`--list`, `--search`, `--export`) |
+| `lughac skill [page]` | Read how to write Lugha, page by page (`--list`, `--search`, `--export`, `--install`) |
 
 The [language specification](docs/specs/Language%20v17%20Specification.md) describes every rule,
 with example programs. `lughac skill` is the readable guide built into the compiler, and
-`lughac skill --export DIR` writes it as a skill folder you can give an AI assistant.
+`lughac skill --install` puts it where Claude Code finds it (`--project` for one project), and
+`lughac skill --export DIR` writes it as a skill folder to upload elsewhere, such as claude.ai.
 
 ## Editors
 

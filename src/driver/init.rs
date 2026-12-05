@@ -141,6 +141,11 @@ fn create(request: &Request, stdout: &mut dyn Write) -> Result<(), InitError> {
         Some(f) => writeln!(stdout, "test it with: lughac test {}", f.display()),
         None => writeln!(stdout, "test it with: lughac test"),
     };
+    // A hint only: writing into the home folder is the user's own command.
+    let _ = writeln!(
+        stdout,
+        "tip: lughac skill --install teaches Claude Code Lugha"
+    );
     Ok(())
 }
 

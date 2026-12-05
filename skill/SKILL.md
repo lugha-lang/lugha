@@ -3,7 +3,7 @@ name: lugha
 description: Write, read, fix, explain and teach programs in Lugha, a small statically typed language compiled to native code by `lughac`. Use when working with `.la` files or `lugha.toml`, running `lughac` commands, fixing errors like `error[E0401]`, or answering questions about the Lugha language and its standard library.
 metadata:
   lughac: "0.18.39"
-  milestone: "320"
+  milestone: "321"
 ---
 
 # Lugha
@@ -153,4 +153,5 @@ Complete programs to read or adapt; each ends with the output it prints.
 
 Other commands: `lughac skill --list` lists every page with a one-line
 summary, `lughac skill --search <text>` finds lines across them, and
-`lughac skill <page>` prints one.
+`lughac skill <page>` prints one. `lughac skill --install` writes the
+skill where Claude Code reads it; run it again after upgrading `lughac`.

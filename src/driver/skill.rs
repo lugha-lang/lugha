@@ -1,10 +1,11 @@
 //! `lughac skill`: the overview, one page, the list of pages, a search over
-//! them, or the whole skill written out as a folder.
+//! them, or the whole skill written out as a folder or installed.
 
 use std::io::Write;
 use std::path::Path;
 
 use super::cli::SkillRequest;
+use super::skill_install::install;
 use crate::skill::{NAME, PAGES, find, page_name, search, suggestions, summary};
 
 /// Runs `lughac skill`; returns the exit code: 0; 1 when a search finds
@@ -13,6 +14,12 @@ use crate::skill::{NAME, PAGES, find, page_name, search, suggestions, summary};
 pub(super) fn run(request: &SkillRequest, stdout: &mut dyn Write, stderr: &mut dyn Write) -> u8 {
     // Write errors to `stdout` are kept by the writer `driver::run` passes, which turns them
     // into the exit code; an error writing to `stderr` has nowhere to be reported.
+    // clap's `requires` lets `--project` through beside another of the one-of
+    // flags, such as `--list`; it means something only with `--install`.
+    if request.project && !request.install {
+        let _ = writeln!(stderr, "error: `--project` goes with `--install`");
+        return 2;
+    }
     if request.list {
         let width = PAGES
             .iter()
@@ -35,6 +42,26 @@ pub(super) fn run(request: &SkillRequest, stdout: &mut dyn Write, stderr: &mut d
         return match export(dir) {
             Ok(folder) => {
                 let _ = writeln!(stdout, "wrote {}", folder.display());
+                0
+            }
+            Err(why) => {
+                let _ = writeln!(stderr, "error: {why}");
+                2
+            }
+        };
+    }
+    if request.install {
+        return match install(request.project) {
+            Ok(done) => {
+                let _ = writeln!(
+                    stdout,
+                    "wrote {} (the skill for lughac {})",
+                    done.folder.display(),
+                    done.version
+                );
+                if let Some(old) = done.replaced {
+                    let _ = writeln!(stdout, "replaced the skill for lughac {old}");
+                }
                 0
             }
             Err(why) => {

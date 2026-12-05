@@ -35,6 +35,7 @@ lughac fmt
 | `lughac fmt [paths…]` | formats `.la` files in place, in the one style; `--check` writes nothing and exits 1 if a file would change |
 | `lughac explain E0401` | prints the code's page: what it means, an example and the fix; without a code, lists every code |
 | `lughac skill [page]` | prints this skill: the overview, or one page; `--list`, `--search text`, `--export dir` |
+| `lughac skill --install` | writes this skill where Claude Code reads it, `~/.claude/skills/lugha/`, replacing an older copy; `--project` writes `./.claude/skills/lugha/` instead |
 | `lughac init [dir]` | starts a program in a folder (`--lib` a library, `--name N`); never overwrites a file |
 | `lughac update main.la` | fetches each git package's newest matching tag and rewrites `lugha.lock` |
 | `lughac lsp` | the language server, on standard input and output, for editors |

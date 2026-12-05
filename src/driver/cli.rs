@@ -143,9 +143,14 @@ pub(super) enum Command {
 }
 
 /// `lughac skill`'s arguments: a page, or one of the flags, or neither
-/// (the overview).
+/// (the overview); `--project` only beside `--install`.
 #[derive(Args)]
-#[group(multiple = false)]
+#[group(skip)]
+#[command(group(
+    clap::ArgGroup::new("skill_request")
+        .args(["page", "list", "search", "export", "install"])
+        .multiple(false)
+))]
 pub(super) struct SkillRequest {
     /// A page, such as `functions` or `concepts/02-functions` [default: the overview]
     pub(super) page: Option<String>,
@@ -158,6 +163,13 @@ pub(super) struct SkillRequest {
     /// Write the skill as DIR/lugha/, ready to upload as an Agent Skill
     #[arg(long, value_name = "DIR")]
     pub(super) export: Option<PathBuf>,
+    /// Write the skill where Claude Code reads it: ~/.claude/skills/lugha/,
+    /// replacing an older copy
+    #[arg(long)]
+    pub(super) install: bool,
+    /// With --install: into ./.claude/skills/lugha/, for this project only
+    #[arg(long, requires = "install")]
+    pub(super) project: bool,
 }
 
 impl Command {

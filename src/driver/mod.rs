@@ -24,6 +24,7 @@ mod lsp;
 mod pipeline;
 mod render;
 mod skill;
+mod skill_install;
 mod source;
 mod stdout;
 mod test;

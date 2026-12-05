@@ -75,7 +75,8 @@ fn a_program_is_created_checked_and_run() {
          created oyster/test/greeting_test.la\n\
          created oyster/.gitignore\n\
          run it with: lughac run oyster/src/main.la\n\
-         test it with: lughac test oyster\n"
+         test it with: lughac test oyster\n\
+         tip: lughac skill --install teaches Claude Code Lugha\n"
     );
     assert_eq!(
         files(&t.0.join("oyster")),
@@ -134,7 +135,8 @@ fn a_library_is_created_and_its_example_runs() {
          created shapes/test/shapes_test.la\n\
          created shapes/.gitignore\n\
          run the example with: lughac run shapes/examples/hello.la\n\
-         test it with: lughac test shapes\n"
+         test it with: lughac test shapes\n\
+         tip: lughac skill --install teaches Claude Code Lugha\n"
     );
     assert_eq!(
         files(&t.0.join("shapes")),
@@ -189,7 +191,8 @@ fn the_current_folder_gives_the_name() {
          created test/greeting_test.la\n\
          created .gitignore\n\
          run it with: lughac run src/main.la\n\
-         test it with: lughac test\n"
+         test it with: lughac test\n\
+         tip: lughac skill --install teaches Claude Code Lugha\n"
     );
     let test = lughac(&dir, &t.0, &["test"]);
     assert_eq!(test.status.code(), Some(0), "{}", text(&test.stderr));
@@ -308,7 +311,8 @@ fn existing_files_are_kept_byte_for_byte() {
          kept    tool/test/greeting_test.la (already exists)\n\
          kept    tool/.gitignore (already exists)\n\
          run it with: lughac run tool/src/main.la\n\
-         test it with: lughac test tool\n"
+         test it with: lughac test tool\n\
+         tip: lughac skill --install teaches Claude Code Lugha\n"
     );
     assert_eq!(
         std::fs::read_to_string(dir.join("test/greeting_test.la")).unwrap(),
