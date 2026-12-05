@@ -72,12 +72,18 @@ negative
   - `loop { }` repeats until a `break` or `return`. A function whose only way
     out is a `return` inside a loop must use `loop`, not `while true`.
   - `break` and `continue` work in all of them.
+  - `in` and `of` are loop words only right after a `for` loop's variable;
+    elsewhere they are ordinary names (`let of = 3;`).
 - **Function values:** a function's name is a value of type
   `fun(i64): i64`, which can be stored in a variable, an array or a field and
   called like a function.
 - **Closures:** `fun(x: i64): i64 = x + k` or `fun(x) { … }` where the
   types are known from context. A closure copies the values it uses when it
   is made; it can't assign the names it captured.
+- **`@caller_location`** before a function (or a type's own method) makes
+  its panics report the place of its call, not a line inside it: a helper
+  that checks its arguments points at the caller that broke the rule.
+  `unwrap`, `expect` and `assert` are marked so.
 - **Named arguments don't exist;** arguments are given in order.
 - **`main`** takes, in any order, `args: string[]` and the capabilities it
   needs (`console: Console`, `fs: Fs`, `net: Net` …), and returns `()` or an
@@ -112,6 +118,27 @@ fun main(args: string[], console: Console): i32 {
 15
 64
 10 1
+```
+
+A checking helper marked `@caller_location` panics at its caller's line,
+`main.la:11:21` here, not at the `panic` inside it:
+
+```lugha exit 101
+@caller_location
+fun positive(n: i64): i64 {
+    if n <= 0 {
+        panic("{n} isn't positive");
+    }
+    n
+}
+
+fun main(console: Console) {
+    console.println(positive(3));
+    console.println(positive(-1));
+}
+```
+```output
+3
 ```
 
 ## Mistakes

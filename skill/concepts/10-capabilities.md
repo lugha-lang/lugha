@@ -54,7 +54,8 @@ true
   most once.
 - **Pass them on** as ordinary parameters. There are no globals: no
   `println`, `read_file` or `exit` outside a capability. `main` ends the
-  program by returning, with an `i32` for the exit code.
+  program by returning, with an `i32` for the exit code. So those names are
+  free: a program may declare its own `read_line` or `println` function.
 - **`Console`:** `print`, `println`, `eprint`, `eprintln` (stderr);
   `read_line()`, a `Result<Option<string>, string>` (`Ok(None)` at the end
   of input); `read_bytes()`; `flush()`.

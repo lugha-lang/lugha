@@ -125,11 +125,88 @@ fn concept_pages_have_one_shape_and_earlier_prerequisites() {
 #[test]
 fn pages_never_point_at_the_spec_or_history() {
     for (path, page) in PAGES {
-        let lower = page.to_lowercase();
+        // The overview's front matter names the milestone it covers on
+        // purpose; the text never does.
+        let lower = without_front_matter(page).to_lowercase();
         for word in ["specification", "milestone", "prp-", "lughac spec"] {
             assert!(!lower.contains(word), "{path} mentions `{word}`");
         }
     }
+}
+
+/// A page without its front matter (the lines between the first two `---`).
+fn without_front_matter(page: &str) -> &str {
+    page.strip_prefix("---\n")
+        .and_then(|rest| rest.find("\n---\n").map(|end| &rest[end + 5..]))
+        .unwrap_or(page)
+}
+
+/// The highest milestone number in a spec's milestone table: the rows
+/// `| N | …` under its `## 11.` heading, up to the next `## `.
+fn last_milestone(spec: &str) -> Option<u32> {
+    let start = spec.find("\n## 11.")?;
+    let table = &spec[start + 1..];
+    let end = table[3..].find("\n## ").map_or(table.len(), |e| e + 3);
+    table[..end]
+        .lines()
+        .filter_map(|line| line.strip_prefix("| ")?.split(" |").next()?.parse().ok())
+        .max()
+}
+
+#[test]
+fn the_milestone_reader_takes_the_highest_row_of_the_table() {
+    let spec = "## 10. Programs\n| 900 | not here |\n## 11. Milestones\n\n| # | M |\n| --- | --- |\n| 1 | a |\n| 12 | b |\n| 7 | c |\n## 12. Open\n| 999 | not here |\n";
+    assert_eq!(last_milestone(spec), Some(12));
+    assert_eq!(last_milestone("## 10. Programs\n| 3 | x |\n"), None);
+}
+
+/// The newest `Language vN Specification.md` in `docs/specs/`.
+fn newest_spec() -> String {
+    let specs = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/specs");
+    let newest = std::fs::read_dir(&specs)
+        .expect("docs/specs is readable")
+        .filter_map(|entry| {
+            let name = entry.ok()?.file_name().into_string().ok()?;
+            name.strip_prefix("Language v")?
+                .strip_suffix(" Specification.md")?
+                .parse::<u32>()
+                .ok()
+        })
+        .max()
+        .expect("a specification");
+    std::fs::read_to_string(specs.join(format!("Language v{newest} Specification.md")))
+        .expect("the specification is readable")
+}
+
+#[test]
+fn the_skill_names_the_compiler_and_milestone_it_covers() {
+    let (_, overview) = PAGES[0];
+    let marker = |key: &str| {
+        field(overview, key)
+            .map(|v| v.trim_matches('"').to_string())
+            .unwrap_or_else(|| panic!("SKILL.md's metadata has no `{key}`"))
+    };
+    let covered: u32 = marker("milestone").parse().expect("a milestone number");
+    let shipped = last_milestone(&newest_spec()).expect("the spec has a milestone table");
+    assert_eq!(
+        covered, shipped,
+        "the skill covers milestone {covered}, and the spec has {shipped}: teach what \
+         changed since (or nothing, if nothing a Lugha writer sees did), then set \
+         `milestone: \"{shipped}\"` in skill/SKILL.md"
+    );
+    let manifest =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))
+            .expect("Cargo.toml is readable");
+    let version = manifest
+        .lines()
+        .find_map(|l| l.strip_prefix("version = "))
+        .map(|v| v.trim_matches('"'))
+        .expect("a package version");
+    assert_eq!(
+        marker("lughac"),
+        version,
+        "skill/SKILL.md's `lughac:` names another version than Cargo.toml"
+    );
 }
 
 /// The files a `lugha file NAME` block gave, waiting for the next example.

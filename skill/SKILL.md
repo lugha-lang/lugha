@@ -1,6 +1,9 @@
 ---
 name: lugha
 description: Write, read, fix, explain and teach programs in Lugha, a small statically typed language compiled to native code by `lughac`. Use when working with `.la` files or `lugha.toml`, running `lughac` commands, fixing errors like `error[E0401]`, or answering questions about the Lugha language and its standard library.
+metadata:
+  lughac: "0.18.39"
+  milestone: "320"
 ---
 
 # Lugha
@@ -53,12 +56,17 @@ languages it looks like.
 - **Bindings are immutable unless `let mut`.** The same goes for a method
   changing its value: `fun grow(mut self)`.
 - **Values are copied.** Assigning a struct or an array gives an independent
-  copy. There are no references and no pointers in ordinary code.
+  copy. There are no references and no pointers in ordinary code. A copy
+  costs nothing until one side is written while the other is still used:
+  then the write copies it whole. `LUGHA_COPY_REPORT=1` shows where.
 - **A variant in a pattern has a leading dot.** Build with the enum's name,
   `Shape.Circle(2.0)`; match with `.Circle(r) =>`. `Some`, `None`, `Ok` and
   `Err` are built without a prefix but matched with the dot too: `.Some(x)`.
+- **An arm that leaves is a block:** `.None => { return 0; }`, since
+  `return`, `break` and `continue` are statements.
 - **Loops:** `for x of items` goes over values; `for i in 0..n` over a range
-  without `n`, `for i in 1..=n` with it.
+  without `n`, `for i in 1..=n` with it. Elsewhere `in` and `of` are
+  ordinary names.
 - **No implicit number conversions.** `1 + 2.5` with an `i64` is an error.
   `as` only widens without loss (`n as i64` for an `i32` `n`); narrowing says
   how: `n.truncate<u8>()`, `x.round<f64>()`, `n.try_into<u8>()`.
@@ -69,6 +77,9 @@ languages it looks like.
   For your own type write `impl Display for T`, or print `x.debug()`.
 - **Behaviour comes from `impl`.** `==` needs `with Eq`, ordering `with Ord`,
   a map key `with Key`; an interface is met only by `impl Interface for Type`.
+- **Names are yours.** A local may share an imported module's name (it
+  hides the module in expressions), and a program may name its own
+  function `println` or `read_line`: nothing is global.
 - **Integer overflow panics**, in every build.
 
 ## Pages
@@ -108,6 +119,13 @@ Look up exact methods here.
 | [TLS and cryptography](library/tls-and-crypto.md) | you encrypt connections, hash, sign, agree on keys or seal data |
 | [JSON and TOML](library/json-and-toml.md) | you parse or write JSON or TOML, or encode your own types as JSON |
 | [Environment and processes](library/env-and-processes.md) | you read environment variables or run other programs |
+
+## Tools
+
+| Page | Read it when |
+| --- | --- |
+| [The lughac command](tools/lughac.md) | you need a command or option: checking, testing, formatting, building for another platform, a shared library, the run-time reports |
+| [Common mistakes](tools/mistakes.md) | you have an error code and want the usual cause and fix, or want to avoid the usual first errors |
 
 ## Tasks
 

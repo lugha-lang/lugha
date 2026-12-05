@@ -1,4 +1,4 @@
-//! The Lugha skill's library pages: their shape, and that each names
+//! The Lugha skill's library and tool pages: their shape, and that each names
 //! every public item of the std modules it covers and every prelude method
 //! of the blocks it covers, so nothing new goes undocumented.
 
@@ -7,8 +7,11 @@ use std::path::Path;
 use lugha::skill::{PAGES, field};
 
 #[test]
-fn library_pages_have_one_shape_and_long_pages_a_contents_list() {
-    for (path, page) in PAGES.iter().filter(|(p, _)| p.starts_with("library/")) {
+fn library_and_tool_pages_have_one_shape_and_long_pages_a_contents_list() {
+    let reference = |p: &str| p.starts_with("library/") || p.starts_with("tools/");
+    let mut tools = 0;
+    for (path, page) in PAGES.iter().filter(|(p, _)| reference(p)) {
+        tools += usize::from(path.starts_with("tools/"));
         for key in ["title", "summary"] {
             assert!(field(page, key).is_some(), "{path} has no {key}");
         }
@@ -19,6 +22,7 @@ fn library_pages_have_one_shape_and_long_pages_a_contents_list() {
             );
         }
     }
+    assert!(tools >= 2, "the tools pages are missing");
     for (path, page) in PAGES {
         if page.lines().count() > 300 {
             let top: String = page.lines().take(15).collect::<Vec<_>>().join("\n");
