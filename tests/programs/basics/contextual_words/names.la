@@ -1,0 +1,16 @@
+struct Authority { name: string }
+
+impl Authority {
+    fun of(name: string): Authority = Authority { name: name };
+}
+
+fun main(console: Console) {
+    let of = Authority.of("registry");
+    let in = [1, 2, 3];
+    for x of in {
+        console.println("{of.name} {x}");
+    }
+    for i in 0..2 {
+        console.println(i);
+    }
+}

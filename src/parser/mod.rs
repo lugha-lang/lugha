@@ -185,6 +185,21 @@ impl Parser<'_> {
         span
     }
 
+    /// True if the current token is the name `word`: a word with a
+    /// meaning in one place only, such as `of` in a `for` header.
+    fn at_word(&self, word: &str) -> bool {
+        matches!(self.peek(), TokenKind::Ident(w) if w == word)
+    }
+
+    /// Consumes the name `word` if it is the current token.
+    fn eat_word(&mut self, word: &str) -> bool {
+        let hit = self.at_word(word);
+        if hit {
+            self.bump();
+        }
+        hit
+    }
+
     fn eat(&mut self, kind: &TokenKind) -> bool {
         let hit = self.at(kind);
         if hit {

@@ -259,7 +259,7 @@ impl Parser<'_> {
         // Inside the optional parentheses struct literals are allowed again.
         let head = |p: &mut Self| if open.is_some() { p.expr() } else { p.cond() };
         let (var, destructure) = self.loop_var()?;
-        let iter = if self.eat(&TokenKind::In) {
+        let iter = if self.eat_word("in") {
             let first = head(self)?;
             let inclusive = if self.eat(&TokenKind::DotDotEq) {
                 true
@@ -281,7 +281,7 @@ impl Parser<'_> {
                 end: head(self)?,
                 inclusive,
             }
-        } else if self.eat(&TokenKind::Of) {
+        } else if self.eat_word("of") {
             match self.eat(&TokenKind::Mut) {
                 true => ForIter::MutOf(head(self)?),
                 false => ForIter::Array(head(self)?),

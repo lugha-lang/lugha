@@ -114,6 +114,7 @@ The language's history before v18 (what each version from v1 to v17 added, and w
 - String and array helpers (milestone 314; section 4): `s.to_lower()`, `s.to_upper()`, `s.repeat(n)`, `s.split_whitespace()`, `s.replace(from, to)`, `s.index_of(sub)`, `s.trim_start()`, `s.trim_end()`, `s.strip_prefix(p)` and `s.strip_suffix(p)` on strings; `xs.find(f)`, `xs.contains(x)`, `xs.index_of(x)`, `xs.reverse()`, `xs.first()` and `xs.last()` on arrays, the search ones for a `T: Eq`.
 - Locals hiding modules (milestone 315; sections 4 and 5): `fun tally(books: books.Ledger): i64 = books.total();` compiles: a local named like an imported module hides it in expressions until its scope ends, while types, struct literals and struct patterns still name the module; E0311 is for a local named like a type only.
 - A trailing comma keeps a list broken (milestone 316; section 9, `lughac fmt`): a call, array, tuple, struct literal, parameter list or `import { … }` written with a comma after its last element prints one element per line even when it would fit on one; without the comma it joins when it fits, as before, and such a list never hugs a call. **Breaking, slightly:** `f(a, b,)` on one line now breaks.
+- `in` and `of` are contextual (milestone 317; sections 2 and 3): they are names everywhere but right after a `for` loop's variable, so `Authority.of("x")`, `fun of(…)`, `let of` and `let in` compile, and `for x of xs`, `for i in 0..n` read as before. The language server and the VS Code grammar colour them as keywords only there.
 - Header folders per target (milestone 307; section 9): `LUGHA_INCLUDE_<TARGET>` names folders searched for the headers of `[link] c` files built for that target, the twin of `LUGHA_LIBS_<TARGET>` (E0341 for one that can't be); a foreign build's E0330 for a header not found names it.
 - Capabilities for exported functions (milestone 300; section 8): `extern fun save(fs: Fs, path: string): bool { … }` takes `Fs` as `main` would, made by the runtime when C calls; C's and Kotlin's signatures leave it out (`bool save(const char *path)`).
 
@@ -209,14 +210,15 @@ Source files are UTF-8. The lexer produces a flat list of tokens, each carrying 
 - `derive` at the start of an item followed by `<` or a name, where it begins a derive block (v17, milestone 142; inside a block `derive.` names the field intrinsics, section 4);
 - `with` after a struct's or enum's body; `mailbox` after an actor's name;
 - `scope` before a name and `{`, and the settings after it: `independent`, `limit`, `within`, `until`, `pinned`; `shield` before `within` (v18);
-- `after` and `default` at the start of a `select` arm (v17).
+- `after` and `default` at the start of a `select` arm (v17);
+- `in` and `of` right after a `for` loop's variable, `for i in 0..n`, `for x of xs` (v18, milestone 317): `fun of(…)`, `let in = …` and `for of of ofs` are names, the last's second `of` the loop's word.
 
 **Members.** After `.`, digits are a member, never part of a float: `t.1.0` is `t . 1 . 0`, the first element of `t`'s second (v14). In the sources bundled with `lughac` (the prelude and `std`), an identifier may also start with `$`, naming a compiler built-in such as `$float.sqrt` (v15); in a program `$` is E0101, so programs can never name one.
 
 **Keywords.**
 
 ```
-fun  extern  struct  enum  impl  let  mut  if  else  while  for  in  of  match
+fun  extern  struct  enum  impl  let  mut  if  else  while  for  match
 import  private  public  interface
 return  break  continue  true  false  as  self  spawn  select  actor  const  defer  loop
 i32  i64  u8  f64  bool  string  u32  u64  f32  i8  i16  u16  char
@@ -380,7 +382,7 @@ assign_op    = "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<
 if_expr      = "if" ( cond | "let" pattern "=" cond ) block [ "else" ( if_expr | block ) ] ;   (* if let (v9) *)
 while_stmt   = "while" ( cond | "let" pattern "=" cond ) block ;                            (* while let (v9) *)
 for_stmt     = "for" ( for_head | "(" for_head ")" ) block ;
-for_head     = ( IDENT | "(" pattern "," pattern { "," pattern } ")" | struct_pat ) ( "in" cond ( ".." | "..=" ) cond | "of" [ "mut" ] cond ) ;   (* `of mut`: v13; a tuple pattern: v14; `..=`: v18; a struct pattern: milestone 312 *)
+for_head     = ( IDENT | "(" pattern "," pattern { "," pattern } ")" | struct_pat ) ( "in" cond ( ".." | "..=" ) cond | "of" [ "mut" ] cond ) ;   (* `of mut`: v13; a tuple pattern: v14; `..=`: v18; a struct pattern: milestone 312; `in` and `of` contextual: v18, milestone 317 *)
 cond         = expr ;            (* parsed in no-struct-literal mode *)
 
 match_expr   = "match" cond "{" [ arm { arm_sep arm } [ "," ] ] "}" ;
@@ -4426,6 +4428,7 @@ The spec is implemented in five milestones, each ending in a program that runs. 
 | 314 | String and array helpers (v18) | `to_lower`, `to_upper`, `repeat`, `split_whitespace`, `replace`, `index_of`, `trim_start`, `trim_end`, `strip_prefix`, `strip_suffix` on strings; `find`, `contains`, `index_of`, `reverse`, `first`, `last` on arrays; Lugha in the prelude | `tests/programs/text/helpers/`, `tests/programs/collections/array_helpers/` (done) |
 | 315 | Locals hiding modules (v18) | a local named like an imported module is allowed and hides it in expressions; types, struct literals and patterns still reach the module; E0311 for types only; help on E0415 and E0410 | `tests/programs/modules/hiding/`, `src/check/reexports.rs` (done) |
 | 316 | A trailing comma keeps a list broken (v18) | `lughac fmt` keeps every comma list written with a comma after its last element one element per line, breaking the lists around it; without one it joins when it fits | `src/formatter/comma_tests.rs`, `src/formatter/commas.rs` (done) |
+| 317 | Contextual `in` and `of` (v18) | `in` and `of` lexed as names, the loop's words only after a `for` loop's variable; the language server and the VS Code grammar colour them there only | `tests/programs/basics/contextual_words/`, `src/parser/conditional.rs`, `src/driver/lsp/for_words.rs`, `editors/vscode/test/grammar/for_words.la` (done) |
 
 In milestones 1 and 2, every value can be treated as `i64`, so codegen can start before the type checker exists. Until milestone 4 provides `lugha_rt_panic`, integer `+`, `-` and `*` wrap, and `/` and `%` stop the program with a trap on a zero divisor or `MIN / -1`. Milestone 3 then replaces that assumption with real types. The process exit code is the low 8 bits of `main`'s result, so milestone tests use results below 256.
 

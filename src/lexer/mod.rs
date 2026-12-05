@@ -303,14 +303,16 @@ mod tests {
 
     #[test]
     fn keywords_are_recognised_exactly() {
-        let src = "fun extern struct enum impl match self let mut if else while for in of return \
+        let src = "fun extern struct enum impl match self let mut if else while for return \
                    break continue true false as i32 i64 u8 f64 bool string u32 u64 f32 i8 i16 u16 char";
         let expected = [
-            Fun, Extern, Struct, Enum, Impl, Match, SelfKw, Let, Mut, If, Else, While, For, In, Of,
-            Return, Break, Continue, True, False, As, TyI32, TyI64, TyU8, TyF64, TyBool, TyString,
-            TyU32, TyU64, TyF32, TyI8, TyI16, TyU16, TyChar,
+            Fun, Extern, Struct, Enum, Impl, Match, SelfKw, Let, Mut, If, Else, While, For, Return,
+            Break, Continue, True, False, As, TyI32, TyI64, TyU8, TyF64, TyBool, TyString, TyU32,
+            TyU64, TyF32, TyI8, TyI16, TyU16, TyChar,
         ];
         assert_eq!(kinds(src), expected);
+        // `in` and `of` mean something only in a `for` header: names here.
+        assert_eq!(kinds("in of"), [Ident("in".into()), Ident("of".into())]);
         // Keywords match whole words only; longer words stay identifiers.
         assert_eq!(kinds("import private public"), [Import, Private, Public]);
         assert_eq!(

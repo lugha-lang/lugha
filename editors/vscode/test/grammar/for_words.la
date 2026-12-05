@@ -1,0 +1,19 @@
+// SYNTAX TEST "source.lugha" "in and of only in a for header"
+
+fun main() {
+    for x of xs {
+//  ^^^ keyword.control.lugha
+//        ^^ keyword.control.lugha
+    }
+    for (i in 0..3) {
+//         ^^ keyword.control.lugha
+    }
+    for (a, b) of pairs {
+//             ^^ keyword.control.lugha
+    }
+    let of = Authority.of("x");
+//      ^^ - keyword.control.lugha
+//                     ^^ - keyword.control.lugha
+    let in = 1;
+//      ^^ - keyword.control.lugha
+}

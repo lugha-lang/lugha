@@ -123,6 +123,7 @@ pub(super) fn answer(text: &str, names: Option<(&Names, &str)>) -> SemanticToken
         }
     }
     let mut after_at = false;
+    let loop_words = super::for_words::for_words(&tokens);
     // Inside a tagged multiline string (`"""sql`): how deep its own and
     // nested interpolated strings are open.
     let mut tagged = 0usize;
@@ -169,6 +170,8 @@ pub(super) fn answer(text: &str, names: Option<(&Names, &str)>) -> SemanticToken
             {
                 Some((Kind::Keyword, 0))
             }
+            // `for x of xs`, `for i in 0..n`: the loop's word only there.
+            TokenKind::Ident(_) if loop_words.contains(&i) => Some((Kind::Keyword, 0)),
             // `extern type Name pinned;`: a keyword only there.
             TokenKind::Ident(word)
                 if word == "pinned"
@@ -443,6 +446,15 @@ let pinned = 1;
         let keyword = Kind::Keyword as u32;
         assert!(tokens.contains(&(0, 14, 6, keyword, 0)), "{tokens:?}");
         assert!(!tokens.contains(&(1, 4, 6, keyword, 0)), "{tokens:?}");
+    }
+
+    #[test]
+    fn in_and_of_are_keywords_only_in_a_for_header() {
+        let tokens = decoded("for x of xs { }\nlet of = a.of(1);\n");
+        let keyword = Kind::Keyword as u32;
+        assert!(tokens.contains(&(0, 6, 2, keyword, 0)), "{tokens:?}");
+        assert!(!tokens.contains(&(1, 4, 2, keyword, 0)), "{tokens:?}");
+        assert!(!tokens.contains(&(1, 11, 2, keyword, 0)), "{tokens:?}");
     }
 
     #[test]

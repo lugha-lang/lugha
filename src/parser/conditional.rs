@@ -122,6 +122,29 @@ mod tests {
     }
 
     #[test]
+    fn in_and_of_are_names_outside_a_for_header() {
+        use crate::parser::test_util::{body, errors, program};
+        assert_eq!(
+            body("for of of ofs { }"),
+            "(block (for of (of ofs) (block)))"
+        );
+        assert_eq!(
+            body("for in in 0..n { }"),
+            body("for i in 0..n { }").replace("for i", "for in")
+        );
+        assert_eq!(
+            body("for (of of ofs) { }"),
+            "(block (for of (of ofs) (block)))"
+        );
+        assert_eq!(
+            body("let of = A.of(1); let in = of.in;"),
+            "(block (let of (call (. A of) 1)) (let in (. of in)))"
+        );
+        assert!(program("fun of(in: i64): i64 = in;").contains("of"));
+        assert_eq!(errors("fun t() { for x xs { } }")[0].0, "E0201");
+    }
+
+    #[test]
     fn for_of_mut_parses() {
         assert_eq!(
             crate::parser::test_util::body("for x of mut xs { }"),

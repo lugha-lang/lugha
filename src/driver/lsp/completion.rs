@@ -19,7 +19,7 @@ use crate::span::Span;
 
 /// The keywords a program may write, less the type names, which
 /// come with the types.
-const KEYWORDS: [&str; 30] = [
+const KEYWORDS: [&str; 28] = [
     "fun",
     "extern",
     "struct",
@@ -31,8 +31,6 @@ const KEYWORDS: [&str; 30] = [
     "else",
     "while",
     "for",
-    "in",
-    "of",
     "match",
     "import",
     "private",

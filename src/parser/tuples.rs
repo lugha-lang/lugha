@@ -107,7 +107,7 @@ impl Parser<'_> {
     pub(super) fn header_paren(&self) -> bool {
         self.at(&TokenKind::LParen)
             && matches!(self.peek_at(1), TokenKind::Ident(_))
-            && matches!(self.peek_at(2), TokenKind::In | TokenKind::Of)
+            && matches!(self.peek_at(2), TokenKind::Ident(w) if w == "in" || w == "of")
     }
 
     /// The loop variable: a name, or a tuple or struct pattern under a

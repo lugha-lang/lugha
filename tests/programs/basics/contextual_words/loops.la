@@ -1,0 +1,33 @@
+struct Point { x: i64, y: i64 }
+
+fun main(console: Console) {
+    let ofs = [10, 20];
+    for of of ofs {
+        console.println("of {of}");
+    }
+    for in in 0..=1 {
+        console.println("in {in}");
+    }
+    for (x of ofs) {
+        console.println("paren {x}");
+    }
+    for (of, in) of [(1, 2), (3, 4)] {
+        console.println("pair {of} {in}");
+    }
+    for Point { x, y: of } of [Point { x: 5, y: 6 }] {
+        console.println("point {x} {of}");
+    }
+    let mut xs = [1, 2];
+    for x of mut xs {
+        x *= 10;
+    }
+    console.println(xs.debug());
+    outer: for i in 0..3 {
+        for j of [0, 1] {
+            if i + j == 2 {
+                break outer;
+            }
+            console.println("{i}{j}");
+        }
+    }
+}

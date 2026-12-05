@@ -73,8 +73,6 @@ pub(super) fn symbol(kind: &TokenKind) -> &'static str {
         Else => "else",
         While => "while",
         For => "for",
-        In => "in",
-        Of => "of",
         Return => "return",
         Break => "break",
         Continue => "continue",

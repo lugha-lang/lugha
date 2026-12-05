@@ -14,6 +14,7 @@ mod derive_completion;
 mod docs;
 mod documents;
 mod fixes;
+mod for_words;
 mod formatting;
 mod hover;
 mod publish;

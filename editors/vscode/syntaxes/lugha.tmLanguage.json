@@ -113,7 +113,16 @@
     "keyword": {
       "patterns": [
         { "comment": "A loop's label (v17, milestone 152): `outer:` before `loop`, `while` or `for`, and the name after `continue`.", "name": "entity.name.label.lugha", "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*:\\s*(?:loop|while|for)\\b)|(?<=\\bcontinue\\s)[A-Za-z_][A-Za-z0-9_]*" },
-        { "name": "keyword.control.lugha", "match": "\\b(if|else|while|for|in|of|match|return|break|continue|spawn|select|defer|loop)\\b" },
+        {
+          "comment": "`in` and `of` are keywords only after a `for` loop's variable: a name (`for x of`, `for (x in`) or a pattern's closing `)` or `}`; elsewhere they are names.",
+          "match": "\\b(for)\\s+(\\(\\s*)?(?:mut\\s+)?[A-Za-z_][A-Za-z0-9_]*\\s+(in|of)\\b|(?<=[)}])\\s*(in|of)(?=\\s)",
+          "captures": {
+            "1": { "name": "keyword.control.lugha" },
+            "3": { "name": "keyword.control.lugha" },
+            "4": { "name": "keyword.control.lugha" }
+          }
+        },
+        { "name": "keyword.control.lugha", "match": "\\b(if|else|while|for|match|return|break|continue|spawn|select|defer|loop)\\b" },
         { "comment": "`after(ms) =>` and `default =>` open a `select` arm (v17); elsewhere they are names.", "name": "keyword.control.lugha", "match": "\\b(?:after(?=\\s*\\([^()]*\\)\\s*=>)|default(?=\\s*=>))" },
         { "name": "keyword.other.$1.lugha", "match": "\\b(fun|extern|struct|enum|impl|interface|let|import|actor|const)\\b" },
         { "name": "storage.modifier.lugha", "match": "\\b(mut|private|public)\\b" },
