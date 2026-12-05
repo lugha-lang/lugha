@@ -93,6 +93,14 @@ fun main(console: Console) {
   which you commit. `lughac update main.la` fetches newer compatible
   versions; `--offline` builds from what is cached. A version requirement
   `"1.2"` accepts 1.2.0 up to, not including, 2.0.0.
+- **A package in a folder of a repository:** `folder` names it, and its
+  versions are tags `db/v0.3.1`, so one repository can hold several
+  packages, each released on its own:
+  ```toml
+  glow_db = { git = "https://example.com/glow", folder = "db", version = "0.3" }
+  ```
+  Its own `path` entries (`glow = "../core"`) come from the same
+  repository at the same commit; one leading outside it is E0343.
 - **`allow = ["ffi"]`** lets a package run C code. Without it, a package
   declaring `extern` functions doesn't build.
 - **Starting a project:** `lughac init` makes a program, and

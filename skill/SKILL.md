@@ -3,7 +3,7 @@ name: lugha
 description: Write, read, fix, explain and teach programs in Lugha, a small statically typed language compiled to native code by `lughac`. Use when working with `.la` files or `lugha.toml`, running `lughac` commands, fixing errors like `error[E0401]`, or answering questions about the Lugha language and its standard library.
 metadata:
   lughac: "0.18.41"
-  milestone: "328"
+  milestone: "329"
 ---
 
 # Lugha

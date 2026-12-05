@@ -25,6 +25,9 @@ pub struct Entry {
     pub path: String,
     /// A git entry's URL.
     pub git: Option<String>,
+    /// A git entry's folder of the repository (`folder = "db"`), whose
+    /// tags are `db/vX.Y.Z`.
+    pub folder: Option<String>,
     /// The version it requires, if any.
     pub requirement: Option<Requirement>,
     /// `allow = ["ffi"]`: the package, and every package it depends on,
@@ -106,9 +109,9 @@ pub fn parse(text: &str, base: usize) -> (Manifest, Vec<Diagnostic>) {
         };
         match entry {
             Ok((name, place, requirement, ffi)) => {
-                let (path, git) = match place {
-                    Place::Path(path) => (path, None),
-                    Place::Git(url) => (String::new(), Some(url)),
+                let (path, git, folder) = match place {
+                    Place::Path(path) => (path, None, None),
+                    Place::Git(url, folder) => (String::new(), Some(url), folder),
                 };
                 if entries.iter().any(|e| e.name == name) {
                     errors.push(malformed(format!("`{name}` is listed twice"), span));
@@ -117,6 +120,7 @@ pub fn parse(text: &str, base: usize) -> (Manifest, Vec<Diagnostic>) {
                         name,
                         path,
                         git,
+                        folder,
                         requirement,
                         ffi,
                         span,

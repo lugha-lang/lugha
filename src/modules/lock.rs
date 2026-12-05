@@ -20,6 +20,8 @@ pub struct Locked {
     pub name: String,
     /// The repository's URL.
     pub url: String,
+    /// The folder of the repository it is in, for an entry with `folder`.
+    pub folder: Option<String>,
     /// The tag's version, `v` dropped.
     pub version: Version,
     /// The commit the tag gave: 40 lower-case hex digits.
@@ -76,10 +78,14 @@ fn entry(code: &str) -> Option<Result<Locked, String>> {
 }
 
 fn locked(name: &str, value: &str) -> Result<Locked, String> {
-    let pairs = inline::pairs(value, &["git", "version", "commit"])?;
+    let pairs = inline::pairs(value, &["git", "folder", "version", "commit"])?;
     let field = |key: &str| inline::get(&pairs, key).ok_or(format!("`{name}` needs `{key}`"));
     let url = field("git")?;
     super::git::check_url(&url)?;
+    let folder = inline::get(&pairs, "folder");
+    if let Some(f) = &folder {
+        super::git::check_folder(f)?;
+    }
     let version = Version::parse(&field("version")?)?;
     let commit = field("commit")?;
     if !super::cache::is_commit(&commit) {
@@ -90,6 +96,7 @@ fn locked(name: &str, value: &str) -> Result<Locked, String> {
     Ok(Locked {
         name: name.to_string(),
         url,
+        folder,
         version,
         commit,
     })
@@ -125,8 +132,13 @@ pub fn write(entries: &[Locked], ffi: &[(String, String)]) -> String {
     sorted.sort_by(|a, b| a.name.cmp(&b.name));
     let mut text = String::from("# Written by lughac; `lughac update` refreshes it.\n[locked]\n");
     for e in sorted {
+        let folder = e
+            .folder
+            .as_ref()
+            .map(|f| format!(", folder = \"{f}\""))
+            .unwrap_or_default();
         text.push_str(&format!(
-            "{} = {{ git = \"{}\", version = \"{}\", commit = \"{}\" }}\n",
+            "{} = {{ git = \"{}\"{folder}, version = \"{}\", commit = \"{}\" }}\n",
             e.name, e.url, e.version, e.commit
         ));
     }
@@ -159,12 +171,14 @@ mod tests {
             Locked {
                 name: "zed".into(),
                 url: "file:///srv/zed".into(),
+                folder: Some("packages/zed".into()),
                 version: Version::parse("2.0.1").unwrap(),
                 commit: C.into(),
             },
             Locked {
                 name: "geo".into(),
                 url: "https://x.org/geo.git".into(),
+                folder: None,
                 version: Version::parse("1.4.2").unwrap(),
                 commit: C.into(),
             },
@@ -188,6 +202,9 @@ mod tests {
             format!("geo = {{ git = \"ssh://x/g\", version = \"1.0.0\", commit = \"{C}\" }}"),
             format!("geo = {{ git = \"https://x.org/g\", version = \"1.0\", commit = \"{C}\" }}"),
             format!("geo = {{ git = \"https://x.org/g\", commit = \"{C}\" }}"),
+            format!(
+                "geo = {{ git = \"https://x.org/g\", folder = \"../x\", version = \"1.0.0\", commit = \"{C}\" }}"
+            ),
             "junk".to_string(),
         ];
         for b in bad {

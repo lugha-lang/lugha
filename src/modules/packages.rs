@@ -58,6 +58,9 @@ pub(super) struct Packages {
     pub(super) own: Option<String>,
     /// What each package's `lib.la` opens to other packages, once read.
     pub(super) doors: HashMap<String, super::doors::Doors>,
+    /// The clone each package fetched from git, or reached by `path` from
+    /// one, belongs to: its `path` entries must stay inside it (E0343).
+    repos: HashMap<String, PathBuf>,
 }
 
 impl Packages {
@@ -76,6 +79,7 @@ impl Packages {
             required: Vec::new(),
             own: None,
             doors: HashMap::new(),
+            repos: HashMap::new(),
         }
     }
 
@@ -177,16 +181,26 @@ impl Packages {
             if entry.ffi && granting && !self.grants.contains(&entry.name) {
                 self.grants.push(entry.name.clone());
             }
-            let target = match &entry.git {
-                None => normalized(&folder.join(&entry.path)),
+            let bound = package.as_ref().and_then(|p| self.repos.get(p)).cloned();
+            let (target, repo) = match &entry.git {
+                None => (normalized(&folder.join(&entry.path)), bound),
                 Some(url) => match self.fetcher.folder(&entry, url, loaded)? {
-                    Some(folder) => folder,
+                    Some((folder, clone)) => (folder, Some(clone)),
                     None => {
                         self.unfetched.push(entry.name);
                         continue;
                     }
                 },
             };
+            // A fetched package's `path` entries name folders of its own
+            // repository, at its commit: never a folder elsewhere on disk.
+            if entry.git.is_none()
+                && let Some(clone) = &repo
+                && !target.starts_with(normalized(clone))
+            {
+                loaded.diagnostics.push(left_repository(&entry, package));
+                continue;
+            }
             if !exists(read, &target) {
                 let d = Diagnostic::error(
                     "E0322",
@@ -204,12 +218,20 @@ impl Packages {
                     entry.span,
                 )
                 .with_help(format!(
-                    "another manifest gives `{}` as `{}`; one name must mean one folder",
+                    "another manifest gives `{}` as `{}`; one name must mean one folder{}",
                     entry.name,
-                    other.display()
+                    other.display(),
+                    // A fetched package's sibling comes at that package's commit.
+                    match repo.is_some() || self.repos.contains_key(&entry.name) {
+                        true => " (a fetched package's path entries come at its own commit)",
+                        false => "",
+                    }
                 ));
                 loaded.diagnostics.push(d);
                 continue;
+            }
+            if let Some(clone) = repo {
+                self.repos.insert(entry.name.clone(), clone);
             }
             // The root's modules have no package prefix, so no package may
             // share a name with one of the root's own folders or files.
@@ -353,6 +375,24 @@ impl Packages {
             .flatten();
         Ok((target, closed))
     }
+}
+
+/// E0343 at `entry`, a `path` entry of fetched package `package` that
+/// leaves the repository it was fetched from.
+fn left_repository(entry: &manifest::Entry, package: &Option<String>) -> Diagnostic {
+    let owner = package.as_deref().unwrap_or("the program");
+    Diagnostic::error(
+        "E0343",
+        format!(
+            "package `{owner}`'s path entry `{}` leaves the repository it was fetched from",
+            entry.name
+        ),
+        entry.span,
+    )
+    .with_primary_label(format!("`{}` is outside the repository", entry.path))
+    .with_help(
+        "a fetched package's path entries name folders of the same repository, at the same commit",
+    )
 }
 
 /// A package's entry module, at its module root.

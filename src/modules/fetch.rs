@@ -147,17 +147,23 @@ impl Fetcher {
         Ok(true)
     }
 
-    /// The folder of git `entry` at `url`, or `None` with its E0325 or
-    /// E0326 in `loaded`.
+    /// The folder of git `entry` at `url` (its `folder` of the clone, or
+    /// the clone itself) and the clone's own folder, which bounds the
+    /// package's `path` entries; or `None` with its E0325 or E0326 in
+    /// `loaded`.
     pub(super) fn folder(
         &mut self,
         entry: &Entry,
         url: &str,
         loaded: &mut Loaded,
-    ) -> Result<Option<PathBuf>, LoadError> {
+    ) -> Result<Option<(PathBuf, PathBuf)>, LoadError> {
         let requirement = entry.requirement.expect("a git entry has a version");
-        let (code, why) = match self.resolve(&entry.name, url, &requirement) {
-            Ok(folder) => return Ok(Some(folder)),
+        let folder = entry.folder.as_deref();
+        let found = self
+            .resolve(&entry.name, url, folder, &requirement)
+            .and_then(|(clone, version)| inside(&clone, folder, &version, url));
+        let (code, why) = match found {
+            Ok(folders) => return Ok(Some(folders)),
             Err(Failure::Load(error)) => return Err(error),
             Err(Failure::Fetch(why)) => ("E0325", why),
             Err(Failure::Moved(why)) => ("E0326", why),
@@ -170,11 +176,23 @@ impl Fetcher {
         Ok(None)
     }
 
-    fn resolve(&mut self, name: &str, url: &str, req: &Requirement) -> Result<PathBuf, Failure> {
+    /// The clone of the tag `req` takes, and that tag's version.
+    fn resolve(
+        &mut self,
+        name: &str,
+        url: &str,
+        folder: Option<&str>,
+        req: &Requirement,
+    ) -> Result<(PathBuf, Version), Failure> {
         let root = self.root.clone().ok_or(Failure::Load(LoadError::NoCache))?;
-        let same = |l: &&Locked| l.name == name && l.url == url && req.matches(&l.version);
+        let same = |l: &&Locked| {
+            l.name == name
+                && l.url == url
+                && l.folder.as_deref() == folder
+                && req.matches(&l.version)
+        };
         if let Some(done) = self.used.iter().find(same) {
-            return Ok(cache::folder(&root, url, &done.commit));
+            return Ok((cache::folder(&root, url, &done.commit), done.version));
         }
         let locked = self
             .lock
@@ -184,46 +202,50 @@ impl Fetcher {
             .cloned();
         let entry = match locked {
             Some(l) => {
-                let folder = cache::folder(&root, url, &l.commit);
-                if !folder.exists() {
+                let clone = cache::folder(&root, url, &l.commit);
+                if !clone.exists() {
                     self.offline(&format!("{name} {} isn't in the cache", l.version))?;
-                    let (scratch, commit) = self.clone_at(&root, url, &l.version)?;
+                    let (scratch, commit) = self.clone_at(&root, url, folder, &l.version)?;
                     if commit != l.commit {
                         // A leftover is harmless.
                         let _ = std::fs::remove_dir_all(&scratch);
                         return Err(Failure::Moved(format!(
-                            "`lugha.lock` has commit {} for v{}, but the tag now gives {commit}; \
+                            "`lugha.lock` has commit {} for {}, but the tag now gives {commit}; \
                              run `lughac update` if the change is expected",
-                            l.commit, l.version
+                            l.commit,
+                            git::tag(folder, &l.version)
                         )));
                     }
-                    cache::install(&scratch, &folder)?;
+                    cache::install(&scratch, &clone)?;
                 }
                 l
             }
             None => {
                 self.offline(&format!("{name} isn't in `lugha.lock`"))?;
                 let tags = self.git.ls_remote(url).map_err(Failure::Fetch)?;
-                let best = git::tags(&tags)
+                let best = git::tags(&tags, folder)
                     .into_iter()
                     .filter(|v| req.matches(v))
                     .max();
                 let version = best.ok_or_else(|| {
-                    Failure::Fetch(format!("no tag `vX.Y.Z` of {url} is {}", req.range()))
+                    let form = folder.map(|f| format!("{f}/")).unwrap_or_default();
+                    Failure::Fetch(format!("no tag `{form}vX.Y.Z` of {url} is {}", req.range()))
                 })?;
-                let (scratch, commit) = self.clone_at(&root, url, &version)?;
+                let (scratch, commit) = self.clone_at(&root, url, folder, &version)?;
                 cache::install(&scratch, &cache::folder(&root, url, &commit))?;
                 Locked {
                     name: name.to_string(),
                     url: url.to_string(),
+                    folder: folder.map(str::to_string),
                     version,
                     commit,
                 }
             }
         };
-        let folder = cache::folder(&root, url, &entry.commit);
+        let clone = cache::folder(&root, url, &entry.commit);
+        let version = entry.version;
         self.used.push(entry);
-        Ok(folder)
+        Ok((clone, version))
     }
 
     /// E0325 under `--offline`, which may not run `git`.
@@ -242,11 +264,13 @@ impl Fetcher {
         &mut self,
         root: &Path,
         url: &str,
+        folder: Option<&str>,
         version: &Version,
     ) -> Result<(PathBuf, String), Failure> {
         let scratch = cache::scratch(root)?;
-        // The tag is rebuilt from the parsed version, never copied from `git`.
-        let tag = format!("v{version}");
+        // The tag is rebuilt from the checked folder and the parsed version,
+        // never copied from `git`.
+        let tag = git::tag(folder, version);
         let commit = self
             .git
             .clone_tag(url, &tag, &scratch)
@@ -260,6 +284,28 @@ impl Fetcher {
             let _ = std::fs::remove_dir_all(&scratch);
             Failure::Fetch(why)
         })
+    }
+}
+
+/// The package's folder in `clone`, `folder` of it or the clone itself,
+/// and the clone. `folder` was checked to be plain parts, and symlinks are
+/// checked out as files, so a folder found here is inside the clone.
+fn inside(
+    clone: &Path,
+    folder: Option<&str>,
+    version: &Version,
+    url: &str,
+) -> Result<(PathBuf, PathBuf), Failure> {
+    let Some(f) = folder else {
+        return Ok((clone.to_path_buf(), clone.to_path_buf()));
+    };
+    let package = clone.join(f);
+    match std::fs::symlink_metadata(&package) {
+        Ok(meta) if meta.is_dir() => Ok((package, clone.to_path_buf())),
+        _ => Err(Failure::Fetch(format!(
+            "`{}` of {url} has no folder `{f}`",
+            git::tag(folder, version)
+        ))),
     }
 }
 

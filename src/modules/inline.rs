@@ -12,8 +12,9 @@ use super::version::Requirement;
 pub enum Place {
     /// A folder, relative to the manifest's.
     Path(String),
-    /// A git repository's URL, checked by `git::check_url`.
-    Git(String),
+    /// A git repository's URL, checked by `git::check_url`, and the
+    /// folder of it the package is in, checked by `git::check_folder`.
+    Git(String, Option<String>),
 }
 
 /// The keys and values of `{ key = "value", … }`, in order, or why the
@@ -102,7 +103,14 @@ fn split_allow(value: &str) -> Result<(String, bool), String> {
 /// why it isn't one.
 pub(super) fn parse(value: &str) -> Result<Parsed, String> {
     let (value, ffi) = split_allow(value)?;
-    let found = pairs(&value, &["path", "version", "git"])?;
+    let found = pairs(&value, &["path", "version", "git", "folder"])?;
+    let folder = get(&found, "folder");
+    if folder.is_some() && get(&found, "git").is_none() {
+        return Err("`folder` names a folder of a `git` repository: it needs `git`".into());
+    }
+    if let Some(f) = &folder {
+        git::check_folder(f)?;
+    }
     let version = get(&found, "version");
     let requirement = version.map(|v| Requirement::parse(&v)).transpose()?;
     let place = match (get(&found, "path"), get(&found, "git")) {
@@ -113,7 +121,7 @@ pub(super) fn parse(value: &str) -> Result<Parsed, String> {
             if requirement.is_none() {
                 return Err("a `git` entry needs a `version`, such as `\"1.2\"`".into());
             }
-            Place::Git(url)
+            Place::Git(url, folder)
         }
         _ => return Err("an entry needs a non-empty `path`, or a `git` URL".into()),
     };
@@ -174,7 +182,23 @@ mod tests {
     fn git_entries_need_a_version_and_a_safe_url() {
         let (place, req, _) =
             parse("{ git = \"https://x.org/geo.git\", version = \"1.4\" }").unwrap();
-        assert_eq!(place, Place::Git("https://x.org/geo.git".into()));
+        assert_eq!(place, Place::Git("https://x.org/geo.git".into(), None));
+        let (place, _, _) =
+            parse("{ git = \"https://x.org/g\", folder = \"packages/db\", version = \"0.3\" }")
+                .unwrap();
+        assert_eq!(
+            place,
+            Place::Git("https://x.org/g".into(), Some("packages/db".into()))
+        );
+        for bad in [
+            "{ path = \"a\", folder = \"db\" }",
+            "{ folder = \"db\", version = \"1\" }",
+            "{ git = \"https://x.org/g\", folder = \"../db\", version = \"1\" }",
+            "{ git = \"https://x.org/g\", folder = \"\", version = \"1\" }",
+            "{ git = \"https://x.org/g\", folder = \"-db\", version = \"1\" }",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
         assert_eq!(req.map(|r| r.parts), Some(2));
         assert!(parse("{ git = \"file:///srv/geo\", version = \"1\" }").is_ok());
         for bad in [

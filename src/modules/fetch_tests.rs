@@ -12,7 +12,8 @@ use crate::modules::git::Git;
 use crate::modules::layout::LoadEnv;
 use crate::modules::{Loaded, cache, load};
 
-/// Tags of one repository: version → (commit, files).
+/// Tags of one repository: version, or a folder's whole tag (`db/v0.1.0`),
+/// → (commit, files).
 type Repo = HashMap<&'static str, (String, Vec<(&'static str, &'static str)>)>;
 
 struct FakeGit {
@@ -27,17 +28,24 @@ impl Git for FakeGit {
         let repo = self.repos.get(url).ok_or("repository not found")?;
         Ok(repo
             .iter()
-            .map(|(v, (c, _))| format!("{c}\trefs/tags/v{v}\n"))
+            .map(|(v, (c, _))| match v.contains('/') {
+                true => format!("{c}\trefs/tags/{v}\n"),
+                false => format!("{c}\trefs/tags/v{v}\n"),
+            })
             .collect())
     }
 
     fn clone_tag(&mut self, url: &str, tag: &str, dir: &Path) -> Result<(), String> {
         self.calls.set(self.calls.get() + 1);
         let repo = self.repos.get(url).ok_or("repository not found")?;
-        let (commit, files) = repo.get(&tag[1..]).ok_or("no such tag")?;
+        let key = if tag.contains('/') { tag } else { &tag[1..] };
+        let (commit, files) = repo.get(key).ok_or("no such tag")?;
         std::fs::create_dir_all(dir.join(".git")).map_err(|e| e.to_string())?;
         for (name, text) in files {
-            std::fs::write(dir.join(name), text).map_err(|e| e.to_string())?;
+            let file = dir.join(name);
+            std::fs::create_dir_all(file.parent().expect("a file has a folder"))
+                .map_err(|e| e.to_string())?;
+            std::fs::write(file, text).map_err(|e| e.to_string())?;
         }
         self.cloned.insert(dir.to_path_buf(), commit.clone());
         Ok(())
@@ -219,4 +227,155 @@ fn a_git_package_may_list_git_packages() {
     assert!(codes(&loaded).is_empty(), "{:?}", loaded.diagnostics);
     let lock = loaded.lock.unwrap();
     assert!(lock.contains("geo =") && lock.contains("mathx =") && lock.contains(&commit(4)));
+}
+
+const GLOW: &str = "file:///repos/glow";
+
+/// `glow`: packages in `core/` (tags `core/v1.0.0`, `core/v1.1.0`) and
+/// `db/` (`db/v0.1.0`, listing `glow = "../core"`), and a plain `v9.0.0`.
+fn glow() -> HashMap<String, Repo> {
+    let core = |n: &'static str| {
+        vec![
+            ("core/lib.la", n),
+            ("db/lugha.toml", "[packages]\nglow = \"../core\"\n"),
+            (
+                "db/lib.la",
+                "import glow;\npublic fun twice(): i64 = glow.one() * 2;\n",
+            ),
+        ]
+    };
+    let repo = Repo::from([
+        (
+            "core/v1.0.0",
+            (commit(1), core("public fun one(): i64 = 1;\n")),
+        ),
+        (
+            "core/v1.1.0",
+            (commit(2), core("public fun one(): i64 = 11;\n")),
+        ),
+        (
+            "db/v0.1.0",
+            (commit(3), core("public fun one(): i64 = 3;\n")),
+        ),
+        ("v9.0.0", (commit(4), vec![("lib.la", "")])),
+    ]);
+    HashMap::from([(GLOW.to_string(), repo)])
+}
+
+/// A program folder listing `entries` under `[packages]` and importing `import`.
+fn app(entries: &str, import: &str) -> PathBuf {
+    let dir = temp();
+    std::fs::write(dir.join("main.la"), format!("{import}\nfun main() {{}}\n")).unwrap();
+    std::fs::write(dir.join("lugha.toml"), format!("[packages]\n{entries}")).unwrap();
+    dir
+}
+
+#[test]
+fn a_folder_entry_takes_its_own_tags_and_reads_its_folder() {
+    let dir = app(
+        "glow = { git = \"file:///repos/glow\", folder = \"core\", version = \"1\" }\n",
+        "import glow;",
+    );
+    let cache = temp();
+    let (loaded, _) = build(&dir, &cache, glow(), Mode::default());
+    assert!(codes(&loaded).is_empty(), "{:?}", loaded.diagnostics);
+    let entry = cache::folder(&cache, GLOW, &commit(2)).join("core/lib.la");
+    assert!(
+        loaded.modules.iter().any(|m| m.file == entry),
+        "core/v1.1.0's lib.la"
+    );
+    let lock = loaded.lock.expect("a new lock");
+    assert!(
+        lock.contains("folder = \"core\", version = \"1.1.0\""),
+        "{lock}"
+    );
+    // Locked, the next build finds it by its folder too, with no `git`.
+    std::fs::write(dir.join("lugha.lock"), lock).unwrap();
+    let (again, calls) = build(&dir, &cache, glow(), Mode::default());
+    assert!(
+        codes(&again).is_empty() && again.lock.is_none(),
+        "{:?}",
+        again.diagnostics
+    );
+    assert_eq!(calls, 0);
+}
+
+#[test]
+fn a_sibling_by_path_comes_from_the_same_commit() {
+    let dir = app(
+        "glow_db = { git = \"file:///repos/glow\", folder = \"db\", version = \"0.1\" }\n",
+        "import glow_db;",
+    );
+    let cache = temp();
+    let (loaded, _) = build(&dir, &cache, glow(), Mode::default());
+    assert!(codes(&loaded).is_empty(), "{:?}", loaded.diagnostics);
+    let core = cache::folder(&cache, GLOW, &commit(3)).join("core/lib.la");
+    assert!(
+        loaded.modules.iter().any(|m| m.file == core),
+        "db's own commit"
+    );
+    // Listed again by the program at another commit: one name, two folders.
+    let dir = app(
+        "glow_db = { git = \"file:///repos/glow\", folder = \"db\", version = \"0.1\" }\n\
+         glow = { git = \"file:///repos/glow\", folder = \"core\", version = \"1\" }\n",
+        "import glow_db;\nimport glow;",
+    );
+    let (both, _) = build(&dir, &temp(), glow(), Mode::default());
+    assert_eq!(codes(&both)[0], "E0323", "{:?}", both.diagnostics);
+    let help = both.diagnostics[0].help.clone().unwrap_or_default();
+    assert!(help.contains("its own commit"), "{help}");
+}
+
+#[test]
+fn a_folder_missing_at_its_tag_or_without_tags_is_e0325() {
+    let mut repos = glow();
+    let repo = repos.get_mut(GLOW).unwrap();
+    repo.insert("ui/v1.0.0", (commit(5), vec![("core/lib.la", "")]));
+    for (folder, why) in [("ui", "has no folder `ui`"), ("cli", "no tag `cli/vX.Y.Z`")] {
+        let dir = app(
+            &format!(
+                "glow = {{ git = \"file:///repos/glow\", folder = \"{folder}\", version = \"1\" }}\n"
+            ),
+            "import glow;",
+        );
+        let (loaded, _) = build(&dir, &temp(), repos.clone(), Mode::default());
+        assert_eq!(codes(&loaded)[0], "E0325", "{:?}", loaded.diagnostics);
+        let help = loaded.diagnostics[0].help.clone().unwrap_or_default();
+        assert!(help.contains(why), "{help}");
+    }
+}
+
+#[test]
+fn a_fetched_packages_path_may_not_leave_its_repository() {
+    let mut repos = glow();
+    let repo = repos.get_mut(GLOW).unwrap();
+    let escape = vec![
+        ("evil/lugha.toml", "[packages]\nhome = \"../../../../..\"\n"),
+        ("evil/lib.la", ""),
+    ];
+    repo.insert("evil/v1.0.0", (commit(6), escape.clone()));
+    // Without `folder` too: the clone is the package.
+    repo.insert(
+        "9.1.0",
+        (
+            commit(7),
+            vec![
+                ("lugha.toml", "[packages]\nhome = \"..\"\n"),
+                ("lib.la", ""),
+            ],
+        ),
+    );
+    for entry in [
+        "glow = { git = \"file:///repos/glow\", folder = \"evil\", version = \"1\" }\n",
+        "glow = { git = \"file:///repos/glow\", version = \"9.1\" }\n",
+    ] {
+        let dir = app(entry, "import glow;");
+        let (loaded, _) = build(&dir, &temp(), repos.clone(), Mode::default());
+        assert_eq!(
+            codes(&loaded),
+            ["E0343"],
+            "{entry}: {:?}",
+            loaded.diagnostics
+        );
+    }
 }

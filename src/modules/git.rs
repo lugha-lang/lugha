@@ -60,16 +60,58 @@ pub fn check_url(url: &str) -> Result<(), String> {
     Err("a `git` URL must start `https://` or `file:///`".into())
 }
 
-/// The `vMAJOR.MINOR.PATCH` tags in `ls-remote` output, as versions;
-/// every other ref, and peeled `^{}` lines, are ignored.
-pub fn tags(output: &str) -> Vec<Version> {
+/// The version tags in `ls-remote` output, as versions: `F/vMAJOR.MINOR.PATCH`
+/// for an entry with `folder = "F"`, else `vMAJOR.MINOR.PATCH`; every other
+/// ref, and peeled `^{}` lines, are ignored.
+pub fn tags(output: &str, folder: Option<&str>) -> Vec<Version> {
+    let prefix = format!("refs/tags/{}", tag_prefix(folder));
     output
         .lines()
         .filter_map(|line| line.split_once('\t'))
-        .filter_map(|(_, name)| name.strip_prefix("refs/tags/v"))
+        .filter_map(|(_, name)| name.strip_prefix(&prefix))
         .filter(|name| !name.ends_with("^{}"))
         .filter_map(|name| Version::parse(name).ok())
         .collect()
+}
+
+/// The tag of `version` for an entry with `folder`: `db/v0.3.1`, or
+/// `v0.3.1` without one. Built from a checked folder and a parsed version,
+/// never copied from `git`'s output or the manifest.
+pub fn tag(folder: Option<&str>, version: &Version) -> String {
+    format!("{}{version}", tag_prefix(folder))
+}
+
+fn tag_prefix(folder: Option<&str>) -> String {
+    match folder {
+        Some(f) => format!("{f}/v"),
+        None => "v".to_string(),
+    }
+}
+
+/// Checks a git entry's `folder`: `/`-separated parts of ASCII letters,
+/// digits, `_` and `-`, none empty or starting with `-`. It becomes part
+/// of a tag given to `git clone --branch` and of a path into the clone, so
+/// it may be neither an option nor a path trick (`..`, `\`, a leading `/`).
+///
+/// # Errors
+///
+/// Why the folder isn't one.
+pub fn check_folder(folder: &str) -> Result<(), String> {
+    let good = |part: &str| {
+        !part.is_empty()
+            && !part.starts_with('-')
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    };
+    if folder.split('/').all(good) {
+        Ok(())
+    } else {
+        Err(format!(
+            "`folder = \"{folder}\"` must be a folder of the repository: parts of letters, \
+             digits, `_` and `-` joined by `/`, such as `\"packages/db\"`"
+        ))
+    }
 }
 
 /// Settings passed as `-c` to every `git` command.
@@ -155,6 +197,7 @@ fn os(args: &[&str]) -> Vec<OsString> {
 #[cfg(test)]
 mod tests {
     use super::{arguments, check_url, os, tags};
+    use crate::modules::version::Version;
 
     #[test]
     fn only_https_and_file_urls_without_user_info() {
@@ -187,8 +230,35 @@ mod tests {
     fn only_version_tags_are_read() {
         let out = "aaa\trefs/tags/v1.0.0\nbbb\trefs/tags/v1.2.3\nccc\trefs/tags/v1.2.3^{}\n\
                    ddd\trefs/tags/latest\neee\trefs/heads/main\nfff\trefs/tags/v2\n";
-        let found: Vec<String> = tags(out).iter().map(ToString::to_string).collect();
+        let found: Vec<String> = tags(out, None).iter().map(ToString::to_string).collect();
         assert_eq!(found, ["1.0.0", "1.2.3"]);
+    }
+
+    #[test]
+    fn a_folder_reads_only_its_own_tags() {
+        let out = "a\trefs/tags/v1.0.0\nb\trefs/tags/db/v0.3.1\nc\trefs/tags/db/v0.3.1^{}\n\
+                   d\trefs/tags/core/v1.4.0\ne\trefs/tags/db/x/v9.0.0\nf\trefs/tags/xdb/v2.0.0\n\
+                   g\trefs/tags/packages/db/v0.4.0\n";
+        let found = |f| -> Vec<String> { tags(out, f).iter().map(ToString::to_string).collect() };
+        assert_eq!(found(Some("db")), ["0.3.1"]);
+        assert_eq!(found(Some("packages/db")), ["0.4.0"]);
+        assert_eq!(found(None), ["1.0.0"]);
+        let v = Version::parse("0.3.1").unwrap();
+        assert_eq!(super::tag(Some("packages/db"), &v), "packages/db/v0.3.1");
+        assert_eq!(super::tag(None, &v), "v0.3.1");
+    }
+
+    #[test]
+    fn a_folder_is_plain_parts() {
+        for good in ["db", "packages/db", "a_b-c/D9"] {
+            assert!(super::check_folder(good).is_ok(), "{good}");
+        }
+        for bad in [
+            "", "/db", "db/", "a//b", ".", "..", "a/../b", "./a", "-x", "a/-x", "a\\b", "a b",
+            "a.b", "é", "a:b",
+        ] {
+            assert!(super::check_folder(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

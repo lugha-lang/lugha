@@ -210,3 +210,51 @@ fn one_lock_per_package_beside_its_manifest() {
         std::fs::read_to_string(app.join("lugha.lock")).expect("written beside the manifest");
     assert!(moved.contains(&newest), "{moved}");
 }
+
+#[test]
+fn a_package_in_a_folder_is_fetched_by_its_tags_with_its_sibling() {
+    let t = Temp::new();
+    let repo = t.0.join("glow");
+    let file = |name: &str, text: &str| {
+        let path = repo.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q"]);
+    file("core/lib.la", "public fun one(): i64 = 1;\n");
+    file("db/lugha.toml", "[packages]\nglow = \"../core\"\n");
+    file(
+        "db/lib.la",
+        "import glow;\npublic fun twice(): i64 = glow.one() * 2;\n",
+    );
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    git(&repo, &["tag", "db/v0.1.0"]);
+    // A plain tag with a higher version is never a folder entry's.
+    git(&repo, &["tag", "v0.1.5"]);
+    let app = t.0.join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::write(
+        app.join("main.la"),
+        "import glow_db;\nfun main(console: Console) { console.println(glow_db.twice()); }\n",
+    )
+    .unwrap();
+    let url = format!("file://{}", repo.display());
+    std::fs::write(
+        app.join("lugha.toml"),
+        format!(
+            "[packages]\nglow_db = {{ git = \"{url}\", folder = \"db\", version = \"0.1\" }}\n"
+        ),
+    )
+    .unwrap();
+    let run = lughac(&t, &app, &["run"]);
+    assert_eq!(text(&run.stdout), "2\n", "{}", text(&run.stderr));
+    let lock = std::fs::read_to_string(app.join("lugha.lock")).expect("a lock is written");
+    assert!(
+        lock.contains("folder = \"db\", version = \"0.1.0\""),
+        "{lock}"
+    );
+    let offline = lughac(&t, &app, &["run", "--offline"]);
+    assert_eq!(text(&offline.stdout), "2\n", "{}", text(&offline.stderr));
+}

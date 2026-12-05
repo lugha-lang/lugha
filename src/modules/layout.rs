@@ -187,6 +187,7 @@ impl Packages {
                     name: name.clone(),
                     path: ".".to_string(),
                     git: None,
+                    folder: None,
                     requirement: None,
                     ffi: false,
                     span: at,

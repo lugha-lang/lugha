@@ -28,12 +28,12 @@ glow_db = { git = "https://github.com/me/glow", folder = "db", version = "0.3.1"
 A fetched package's `path` entry that would leave its repository is refused:
 
 ```
-error[E0343]: package `x`'s path leaves the repository it was fetched from
+error[E0343]: package `x`'s path entry `secrets` leaves the repository it was fetched from
  --> <cache>/git/…/lugha.toml:3:1
   |
 3 | secrets = "../../../../home"
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ outside https://example.com/evil
-  = help: a fetched package's path entries name folders of the same repository
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `../../../../home` is outside the repository
+  = help: a fetched package's path entries name folders of the same repository, at the same commit
 ```
 
 ## CONTEXT
@@ -75,7 +75,7 @@ error[E0343]: package `x`'s path leaves the repository it was fetched from
 **Diagnostics:**
 - E0321 for a bad or misplaced `folder`.
 - E0325 for no matching tag or no such folder.
-- **E0343** "package `x`'s path leaves the repository it was fetched from", at the entry's line, with the label "outside <URL>" and help "a fetched package's path entries name folders of the same repository". It gets a page `docs/errors/E0343.md`.
+- **E0343** "package `x`'s path entry `name` leaves the repository it was fetched from", at the entry's line, with the label "`<path>` is outside the repository" and help "a fetched package's path entries name folders of the same repository, at the same commit". It gets a page `docs/errors/E0343.md`.
 
 **Security (needs your review before any code).** This touches git packages, a listed area:
 
@@ -88,14 +88,14 @@ error[E0343]: package `x`'s path leaves the repository it was fetched from
 
 ## TESTS
 
-- [ ] `git.rs` unit tests: `tags` with a prefix takes only `F/vX.Y.Z` (not `vX.Y.Z`, not `other/v…`, not `F/x/v…`, not peeled `^{}`), without one only `vX.Y.Z`; the clone tag is built from the folder and version.
-- [ ] Manifest tests: `folder` accepted with `git`; E0321 with `path`, alone, empty, `..`, `.`, `\`, leading `-`, a leading or trailing `/`, other characters.
-- [ ] Loader tests over the fake git (`fetch_tests.rs`): a folder entry takes its own tag line and reads its folder; two folders of one repository at different versions; a missing folder is E0325; lock lines with `folder` round-trip and match only their folder; a sibling `path` entry resolves in the same clone; a `path` entry leaving the clone is E0343, with and without `folder`; E0323 when the program lists the sibling at another commit.
-- [ ] `tests/git_packages.rs` (real `git`, `file://`): a repository with `core/` and `db/`, tagged `core/v1.0.0` and `db/v0.1.0`, built from a program listing `db` by folder, `db` using `../core`; `lugha.lock` written with `folder`, then the build repeated `--offline`.
-- [ ] `tests/explain.rs` covers E0343's page.
+- [x] `git.rs` unit tests: `tags` with a prefix takes only `F/vX.Y.Z` (not `vX.Y.Z`, not `other/v…`, not `F/x/v…`, not peeled `^{}`), without one only `vX.Y.Z`; the clone tag is built from the folder and version.
+- [x] Manifest tests: `folder` accepted with `git`; E0321 with `path`, alone, empty, `..`, `.`, `\`, leading `-`, a leading or trailing `/`, other characters.
+- [x] Loader tests over the fake git (`fetch_tests.rs`): a folder entry takes its own tag line and reads its folder; two folders of one repository at different versions; a missing folder is E0325; lock lines with `folder` round-trip and match only their folder; a sibling `path` entry resolves in the same clone; a `path` entry leaving the clone is E0343, with and without `folder`; E0323 when the program lists the sibling at another commit.
+- [x] `tests/git_packages.rs` (real `git`, `file://`): a repository with `core/` and `db/`, tagged `core/v1.0.0` and `db/v0.1.0`, built from a program listing `db` by folder, `db` using `../core`; `lugha.lock` written with `folder`, then the build repeated `--offline`.
+- [x] `tests/explain.rs` covers E0343's page.
 
 ## ACCEPTANCE
 
-- [ ] The OBJECTIVE's program builds and runs with each package at its own tag; the lock holds `folder`; the escaping `path` entry is E0343.
-- [ ] `cargo test --lib modules::` and `--test git_packages` pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean; the branch's CI is green.
-- [ ] Spec (section 6's git packages, lock and "How `git` runs", the error table, §11 row 329, "Changes since v17"), the skill's modules page and `milestone:`, CHANGELOG (Added, and Breaking for the bound) updated.
+- [x] The OBJECTIVE's program builds and runs with each package at its own tag; the lock holds `folder`; the escaping `path` entry is E0343.
+- [x] `cargo test --lib modules::` and `--test git_packages` pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean; the branch's CI is green.
+- [x] Spec (section 6's git packages, lock and "How `git` runs", the error table, §11 row 329, "Changes since v17"), the skill's modules page and `milestone:`, CHANGELOG (Added, and Breaking for the bound) updated.
