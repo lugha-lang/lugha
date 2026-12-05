@@ -8,16 +8,35 @@ use std::collections::{HashMap, HashSet};
 use crate::ast::{FunDecl, Item, StructDecl, Type, TypeKind};
 use crate::modules::Module;
 
-/// The header for a library named after `stem`, from its program's
-/// modules (the bundled ones have no exports or C types).
-pub(super) fn header(stem: &str, modules: &[Module]) -> String {
+/// What a library's header declares, from some of its program's modules:
+/// its exports, and the extern structs, unions and handles they reach.
+pub(super) struct Declared<'a> {
+    /// Each function C calls by name, with the names its module gives its
+    /// own types (which shadow the prelude's `Held` and `Scope`).
+    pub exports: Vec<(&'a FunDecl, HashSet<String>)>,
+    /// The structs and unions the exports reach, each after those its
+    /// fields hold by value, with its module's path.
+    pub structs: Vec<(&'a [String], &'a StructDecl)>,
+    /// The handles the exports and those structs name, sorted.
+    pub handles: Vec<String>,
+    /// Every handle the modules declare, reached or not.
+    pub every_handle: HashSet<String>,
+}
+
+/// What the header declares for `modules`.
+pub(super) fn declared<'a>(modules: impl IntoIterator<Item = &'a Module>) -> Declared<'a> {
     let (mut structs, mut handles, mut exports) = (HashMap::new(), HashSet::new(), Vec::new());
-    for program in modules.iter().filter_map(|m| m.program.as_ref()) {
+    let mut paths: HashMap<&str, &[String]> = HashMap::new();
+    for module in modules {
+        let Some(program) = module.program.as_ref() else {
+            continue;
+        };
         let shadowed = super::given::shadowing(program);
         for item in &program.items {
             match item {
                 Item::Struct(s) if s.c_layout.is_some() => {
                     structs.insert(s.name.name.as_str(), s);
+                    paths.insert(s.name.name.as_str(), module.path.as_slice());
                 }
                 Item::ExternType(t) => {
                     handles.insert(t.name.name.clone());
@@ -48,6 +67,29 @@ pub(super) fn header(stem: &str, modules: &[Module]) -> String {
             pending.extend(s.fields.iter().map(|f| &f.ty));
         }
     }
+    let mut opaque: Vec<String> = named.into_iter().filter(|n| handles.contains(n)).collect();
+    opaque.sort();
+    let ordered = in_dependency_order(&used)
+        .into_iter()
+        .map(|s| (paths.get(s.name.name.as_str()).copied().unwrap_or(&[]), s))
+        .collect();
+    Declared {
+        exports,
+        structs: ordered,
+        handles: opaque,
+        every_handle: handles,
+    }
+}
+
+/// The header for a library named after `stem`, from its program's
+/// modules (the bundled ones have no exports or C types).
+pub(super) fn header(stem: &str, modules: &[Module]) -> String {
+    let Declared {
+        exports,
+        structs,
+        handles: opaque,
+        every_handle: handles,
+    } = declared(modules);
     let guard: String = stem
         .chars()
         .map(|c| {
@@ -64,8 +106,6 @@ pub(super) fn header(stem: &str, modules: &[Module]) -> String {
          #include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n\n\
          #ifdef __cplusplus\nextern \"C\" {{\n#endif\n\n"
     );
-    let mut opaque: Vec<&String> = named.iter().filter(|n| handles.contains(*n)).collect();
-    opaque.sort();
     for name in &opaque {
         out.push_str(&format!("typedef struct {name} {name};\n"));
     }
@@ -76,11 +116,11 @@ pub(super) fn header(stem: &str, modules: &[Module]) -> String {
     out.push_str("/* A Lugha value C holds between calls: release it once, with lugha_held_release. */\ntypedef uint64_t LughaHeld;\n\n");
     out.push_str("/* A scope C opened with lugha_scope_open: the tasks the library starts in it run\n   until lugha_scope_close, which answers NULL, or the first failure (free it with free()). */\ntypedef uint64_t LughaScope;\n\n");
     out.push_str("/* Bytes an export returns: data is malloc'ed (free it with free()),\n   and NULL only for None. */\ntypedef struct LughaBytes { uint8_t *data; size_t len; } LughaBytes;\n\n");
-    for s in in_dependency_order(&used) {
+    for (_, s) in &structs {
         out.push_str(&c_struct(s, &handles));
     }
     for (f, shadowed) in &exports {
-        out.push_str(&prototype(f, &handles, shadowed));
+        out.push_str(&prototype(f, &handles, shadowed, true));
     }
     out.push_str("void lugha_held_release(LughaHeld held);\n");
     out.push_str("LughaScope lugha_scope_open(void);\n");
@@ -164,7 +204,13 @@ fn c_type(ty: &Type, handles: &HashSet<String>, result: bool) -> String {
 
 /// `R name(params);`, a string result noted as the caller's to free. The
 /// capabilities the runtime gives aren't C's to pass, so aren't listed.
-fn prototype(f: &FunDecl, handles: &HashSet<String>, shadowed: &HashSet<String>) -> String {
+/// Without `names`, only the parameters' types and no note.
+pub(super) fn prototype(
+    f: &FunDecl,
+    handles: &HashSet<String>,
+    shadowed: &HashSet<String>,
+    names: bool,
+) -> String {
     let export = f.export.as_ref().expect("only exports are declared");
     let symbol = export.symbol.as_ref().unwrap_or(&f.name).name.as_str();
     // A held value is its handle's word, `LughaHeld`; a scope C opened,
@@ -186,12 +232,16 @@ fn prototype(f: &FunDecl, handles: &HashSet<String>, shadowed: &HashSet<String>)
         .iter()
         .filter(|p| !super::given::given(&p.ty, shadowed))
         .map(|p| {
-            if bytes_written(&p.ty) {
+            if bytes_written(&p.ty) && !names {
+                "const uint8_t *, size_t".to_string()
+            } else if bytes_written(&p.ty) {
                 // Bytes in are C's pointer and count, as a callback takes an array.
                 let name = &p.name.name;
                 format!("const uint8_t *{name}, size_t {name}_len")
-            } else {
+            } else if names {
                 join(&c(&p.ty, false), &p.name.name)
+            } else {
+                c(&p.ty, false)
             }
         })
         .collect();
@@ -207,6 +257,9 @@ fn prototype(f: &FunDecl, handles: &HashSet<String>, shadowed: &HashSet<String>)
         }
         _ => "",
     };
+    if !names {
+        return format!("{}({params})", join(&ret, symbol));
+    }
     format!("{note}{}({params});\n", join(&ret, symbol))
 }
 
@@ -230,6 +283,17 @@ fn c_struct(s: &StructDecl, handles: &HashSet<String>) -> String {
     }
     out.push_str(&format!("}} {name};\n\n"));
     out
+}
+
+/// An extern struct or union on one line: `struct Span { size_t start; size_t end; }`.
+pub(super) fn struct_line(s: &StructDecl, handles: &HashSet<String>) -> String {
+    let kind = if s.union.is_some() { "union" } else { "struct" };
+    let fields: Vec<String> = s
+        .fields
+        .iter()
+        .map(|f| format!("{};", join(&c_type(&f.ty, handles, false), &f.name.name)))
+        .collect();
+    format!("{kind} {} {{ {} }}", s.name.name, fields.join(" "))
 }
 
 /// The structs, each after the structs its fields hold by value.

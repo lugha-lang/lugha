@@ -64,6 +64,23 @@ pub enum Arch {
 }
 
 impl Target {
+    /// Every target lughac builds for.
+    pub const ALL: [Target; 13] = [
+        Target::X86_64Linux,
+        Target::Aarch64Linux,
+        Target::X86_64LinuxMusl,
+        Target::Aarch64LinuxMusl,
+        Target::Aarch64MacOs,
+        Target::X86_64Windows,
+        Target::Aarch64Windows,
+        Target::Aarch64Android,
+        Target::X86_64Android,
+        Target::Armv7Android,
+        Target::Armv7Linux,
+        Target::Armv7LinuxMusl,
+        Target::Wasm32,
+    ];
+
     /// The target's LLVM triple.
     pub fn triple(self) -> &'static str {
         match self {

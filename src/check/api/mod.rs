@@ -18,6 +18,10 @@ use crate::span::Span;
 #[derive(Debug, Clone, Default)]
 pub struct Api {
     pub modules: Vec<ApiModule>,
+    /// Every concrete struct's fields as codegen lays them out (C integers
+    /// unsettled, unions marked), for the C ABI's layouts.
+    pub structs: super::Structs,
+    pub enums: super::Enums,
 }
 
 /// One module's public items, sorted by kind then name.
@@ -135,7 +139,10 @@ pub(super) fn collect(units: &[Unit], checker: &Checker, package: &str) -> Api {
         })
         .collect();
     modules.sort_by(|a, b| a.path.cmp(&b.path));
-    Api { modules }
+    Api {
+        modules,
+        ..Api::default()
+    }
 }
 
 /// The `public import`s of `unit`: `re-export X from a.b`,

@@ -40,7 +40,7 @@ run `lughac api --write` to accept the change
 
 - Read first: `PRPs/prp-339-api.md` (the file, its format and verdict rules, which this extends), the spec's section 8 ("C interop": the type table, extern structs and unions, C's own integer types, "Passing structs", functions C calls by name) and section 9 (`build --shared`, its header).
 - Builds on: `src/check/api/` and `src/driver/api.rs`, `api_diff.rs` (`lughac api`); `src/driver/c_header.rs` (what the header declares: exports, the extern structs they reach, handles; C's type names); `src/codegen/structs.rs` (`layout`, the one source of sizes, used by every C calling convention) and `src/codegen/c_ints.rs` (C's integer widths settled per target); `src/codegen/targets.rs` (`Target`, every triple).
-- Creates `src/driver/api_abi.rs` (the `abi c` section: the header's declarations without parameter names, layouts per target, grouped) with tests, and a small public entry in codegen giving a C struct's size, alignment and field offsets on a target (`src/codegen/c_layout.rs`), so the driver never repeats a layout rule. Changes `src/driver/c_header.rs` (its type and declaration helpers shared, its output unchanged), `src/driver/api.rs` (render the section), `src/driver/api_diff.rs` (read and compare it), `tests/api.rs`.
+- Creates `src/driver/api_abi.rs` (the `abi c` section: the header's declarations without parameter names, layouts per target, grouped; reading it back and comparing it, target by target) with `api_abi_tests.rs`, `tests/api_abi.rs`, `Target::ALL`, and a small public entry in codegen giving a C struct's size, alignment and field offsets on a target (`src/codegen/c_layout.rs`), so the driver never repeats a layout rule. Changes `src/driver/c_header.rs` (its type and declaration helpers shared, its output unchanged), `src/driver/api.rs` (render the section), `src/driver/api_diff.rs` (read and compare it), `tests/api.rs`.
 - Spec: section 9's `lughac api` row (the section and its rules), a §11 row, "Changes since v16". A tooling change; no language rule changes.
 - Decisions: none open applies. The research plan (`docs/research/compiler-tooling/`, tool 1) asks for API and ABI snapshots "with a verdict per door and per target, computed without a build per target".
 
@@ -52,7 +52,7 @@ run `lughac api --write` to accept the change
   - `targets T1 T2 …`: every target lughac builds for, sorted, as the layouts below were computed for;
   - `export R name(T1, T2, …)` for each export, as the header declares it (its C symbol, C's type names, `LughaBytes`/`LughaHeld`/`LughaScope` as the header writes them, `(void)` for none), without parameter names; capabilities the runtime gives are left out, as in the header;
   - `handle Name` for each `extern type` an export or a struct reaches (C's `typedef struct Name Name;`);
-  - `struct Name { C fields; }` and `union Name { … }` as the header defines each extern struct or union the exports reach, field names kept (C code names them);
+  - `struct Name { C fields; }` as the header defines each extern struct the exports reach, field names kept (C code names them). (A union never crosses to C by value, nor does a struct holding one, so no export reaches one; `codegen::c_layout` lays unions out all the same, for a later door.)
   - `layout Name: S bytes, align A; f at O, g at O, …` for each of those structs and unions on each target, computed by lughac's own layout rules with C's integer widths settled for that target. Targets with the same layout share a line: the most common layout's line names no targets (it holds for every target the section's `targets` line lists and no other `layout` line of the struct names), every other line says `on T1, T2, …`.
 - Lines in the section are sorted by kind then name, as module lines are. A package without exports has no `abi c` section.
 - `--check` compares the section as it compares modules, and its changes count toward the same verdict:
@@ -91,12 +91,12 @@ run `lughac api --write` to accept the change
 
 ## TESTS
 
-- [ ] `src/driver/api_abi.rs` tests: an export's line (C names, no parameter names, capabilities left out, bytes as `LughaBytes`, `(void)`); a struct and a union's definition and layout lines; `c_size` and `c_long` fields giving the per-target groups (64-bit, Windows' 4-byte `long`, 32-bit); a handle; what no export reaches left out; grouping and its expansion round-trip.
-- [ ] `tests/api.rs`: the OBJECTIVE's package's section exactly; `--check` silent after `--write`; each breaking change (an export removed, a parameter's type, a field retyped, a field moved, a layout changing on 32-bit targets only, named by triple) and minor one (an export added) with its line and verdict; a package without exports has no section; a `targets` line naming a target lughac doesn't know is no change but fails `--check` with `verdict: none`.
-- [ ] `src/driver/c_header.rs`' tests and `tests/c_header.rs` (if present) unchanged and passing.
+- [x] `src/driver/api_abi.rs` tests (grouping, reading back, comparing) and `tests/api_abi.rs` (what `lughac api` prints): an export's line (C names, no parameter names, capabilities left out, bytes as `LughaBytes`, `(void)`); a struct's definition and layout lines (a union's layout in `codegen::c_layout`'s tests); `c_size` and `c_long` fields giving the per-target groups (64-bit, Windows' 4-byte `long`, 32-bit); a handle; what no export reaches left out; grouping and its expansion round-trip.
+- [x] `tests/api_abi.rs`: the OBJECTIVE's package's section exactly; `--check` silent after `--write`; each breaking change (an export removed, a parameter's type, a field retyped, a field moved, a layout changing on 32-bit targets only, named by triple) and minor one (an export added) with its line and verdict; a package without exports has no section; a `targets` line naming a target lughac doesn't know is no change but fails `--check` with `verdict: none`.
+- [x] `src/driver/c_header.rs`' tests and `tests/c_header.rs` (if present) unchanged and passing.
 
 ## ACCEPTANCE
 
-- [ ] The OBJECTIVE's commands print what it shows.
+- [x] The OBJECTIVE's commands print what it shows.
 - [ ] `cargo test --lib driver::api_abi`, `cargo test --lib codegen::c_layout`, `cargo test --test api` pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean; the branch's CI is green.
-- [ ] Every `pub` item documented; spec section 9's `lughac api` row, §11 row, "Changes since v16"; CHANGELOG under Unreleased; the skill's `tools/lughac.md` and `milestone`.
+- [x] Every `pub` item documented; spec section 9's `lughac api` row, §11 row, "Changes since v16"; CHANGELOG under Unreleased; the skill's `tools/lughac.md` and `milestone`.

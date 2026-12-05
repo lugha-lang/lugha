@@ -6,6 +6,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use super::Output;
+use super::api_abi;
 use super::api_diff::{self, HEADER, Impact};
 use super::fmt::la_files;
 use super::pipeline::{self, Failure};
@@ -62,8 +63,8 @@ pub(super) fn api(
     out: &mut Output,
 ) -> Result<u8, Failure> {
     let package = package(path.unwrap_or(Path::new(".")))?;
-    let api = checked(&package, mode, out)?;
-    let text = render(&api, &package.name, package.version);
+    let (api, abi) = checked(&package, mode, out)?;
+    let text = render(&api, &abi, &package.name, package.version);
     let file = package.folder.join(FILE);
     let shown = file.display().to_string();
     match action {
@@ -125,7 +126,7 @@ fn package(path: &Path) -> Result<Package, Failure> {
 /// Checks every module of `package` (its files without `fun main`) as
 /// `lughac test` checks a package folder, printing the warnings, and gives
 /// their public API.
-fn checked(package: &Package, mode: Mode, out: &mut Output) -> Result<Api, Failure> {
+fn checked(package: &Package, mode: Mode, out: &mut Output) -> Result<(Api, Vec<String>), Failure> {
     let shown = package.source.display().to_string();
     let mut files = Vec::new();
     la_files(&package.source, &mut files)
@@ -149,7 +150,12 @@ fn checked(package: &Package, mode: Mode, out: &mut Output) -> Result<Api, Failu
         Ok((api, warnings)) if prelude_errors.is_empty() => {
             front.warnings.extend(warnings);
             out.diagnostics(&front.source, &front.warnings);
-            Ok(api)
+            let own = front
+                .modules
+                .iter()
+                .filter(|m| m.path.first() == Some(&package.name));
+            let abi = api_abi::section(own, &api);
+            Ok((api, abi))
         }
         Ok(_) => Err(pipeline::prelude_failure(&front.source, &prelude_errors)),
         Err(errors) => Err(pipeline::check_failure(front.source, errors, start)),
@@ -157,13 +163,20 @@ fn checked(package: &Package, mode: Mode, out: &mut Output) -> Result<Api, Failu
 }
 
 /// `api` as `lugha.api` holds it: the format's line, the package's name and
-/// version, then each module with items, its lines indented.
-fn render(api: &Api, name: &str, version: Version) -> String {
+/// version, then each module with items and the `abi c` section's `abi`
+/// lines, if any, each indented.
+fn render(api: &Api, abi: &[String], name: &str, version: Version) -> String {
     let mut text = format!("{HEADER}\npackage {name} {version}\n");
     for module in api.modules.iter().filter(|m| !m.items.is_empty()) {
         text.push_str(&format!("\nmodule {}\n", module.path));
         for item in &module.items {
             text.push_str(&format!("  {}\n", item.line));
+        }
+    }
+    if !abi.is_empty() {
+        text.push_str(&format!("\n{}\n", api_abi::SECTION));
+        for line in abi {
+            text.push_str(&format!("  {line}\n"));
         }
     }
     text

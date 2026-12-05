@@ -43,6 +43,8 @@ pub(super) struct Snapshot {
     pub version: Option<Version>,
     /// `(module, key)` → the line, without its indent; keys sorted.
     pub items: BTreeMap<(String, String), String>,
+    /// The `abi c` section's lines, without indent.
+    pub abi: Vec<String>,
 }
 
 /// The first line of every `lugha.api` this lughac reads and writes.
@@ -67,6 +69,12 @@ pub(super) fn parse(text: &str) -> Option<Snapshot> {
             snapshot.version = Version::parse(version).ok();
         } else if let Some(path) = line.strip_prefix("module ") {
             module = path.to_string();
+        } else if line == super::api_abi::SECTION {
+            module = line.to_string();
+        } else if module == super::api_abi::SECTION {
+            snapshot
+                .abi
+                .push(line.strip_prefix("  ").unwrap_or(line).to_string());
         } else {
             let item = line.strip_prefix("  ").unwrap_or(line);
             let key = (module.clone(), key_of(item));
@@ -131,17 +139,24 @@ pub(super) fn changes(old: &Snapshot, new: &Snapshot, package: &str) -> Vec<Chan
             _ => {}
         }
     }
+    let (was, now) = (&old.abi, &new.abi);
+    found.extend(super::api_abi::changes(
+        &super::api_abi::parse(was),
+        &super::api_abi::parse(now),
+    ));
     found
 }
 
-fn breaking(text: String) -> Change {
+/// A breaking change, in words.
+pub(super) fn breaking(text: String) -> Change {
     Change {
         impact: Impact::Breaking,
         text,
     }
 }
 
-fn minor(text: String) -> Change {
+/// A minor change, in words.
+pub(super) fn minor(text: String) -> Change {
     Change {
         impact: Impact::Minor,
         text,

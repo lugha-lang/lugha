@@ -59,8 +59,9 @@ pub fn check_facts(units: &[Unit]) -> Result<(Facts, Vec<Diagnostic>), Vec<Diagn
 ///
 /// As [`check_modules`].
 pub fn check_api(units: &[Unit], package: &str) -> Result<(Api, Vec<Diagnostic>), Vec<Diagnostic>> {
-    let (checker, ..) = sound(units, true, (false, false))?;
-    let api = crate::check::api::collect(units, &checker, package);
+    let (checker, _, layouts, _) = sound(units, true, (false, false))?;
+    let mut api = crate::check::api::collect(units, &checker, package);
+    (api.structs, api.enums) = checker.tables(&layouts);
     Ok((api, checker.diagnostics))
 }
 

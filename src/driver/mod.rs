@@ -7,6 +7,7 @@
 //! program has errors, 2 bad usage or an internal error.
 
 mod api;
+mod api_abi;
 mod api_diff;
 mod build;
 mod c_header;
