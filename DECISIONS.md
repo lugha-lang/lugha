@@ -2469,6 +2469,14 @@ Printing sites and `==` reach a type's own plain `show`/`eq` too (`show_instance
 
 **Not now:** a workspace or one lock for several packages; a `folder` key for git packages in a subfolder; doors named in `lugha.toml`; a door for some packages only (Rust's `pub(crate)`-style friends).
 
+### 242. Git packages in a subfolder — milestone 329 (PRP-345)
+
+**Decision:** the user's choice (2026-12-06): a git entry may name one folder of its repository, `name = { git = "URL", folder = "db", version = "0.3" }`, so one repository holds several packages, each versioned on its own by tags `db/vX.Y.Z`; an entry without `folder` keeps plain `vX.Y.Z` tags. lughac still clones the whole repository at one commit into its cache and reads the folder. A fetched package's `path` entries resolve inside the same clone, at the same commit, and may not leave the repository (the user's choice over listing siblings only by git): `db` listing `core = "../core"` gets the `core` of `db`'s own commit.
+
+**Why:** library authors split a repository into packages (a C binding beside a pure core, so `ffi` is granted only where needed) and outside users must point at one of them. Naming the folder, as Cabal, Mix, Gleam, pnpm and Dart do, is explicit and auditable; Cargo's search of the tree for a package by name makes two packages of one name ambiguous. Prefixed tags are Go's answer to several version lines in one repository. Siblings at one commit always match, with no second, released manifest for the author to keep. Bounding path entries to the repository also closes a gap: a fetched package's `path` entry was joined to its cache folder unchecked, so it could name a folder anywhere on disk.
+
+**Not now:** a workspace or one lock for several packages; sparse or partial clones; finding a package by name in a repository; plain `v` tags for a folder entry.
+
 ## OPEN — Requires human input before implementation
 
 None.
