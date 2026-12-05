@@ -5,7 +5,10 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::c_header_asserts as asserts;
 use crate::ast::{FunDecl, Item, StructDecl, Type, TypeKind};
+use crate::check::{CIntKind, Enums, Structs};
+use crate::codegen::{Target, c_layout};
 use crate::modules::Module;
 
 /// What a library's header declares, from some of its program's modules:
@@ -81,9 +84,14 @@ pub(super) fn declared<'a>(modules: impl IntoIterator<Item = &'a Module>) -> Dec
     }
 }
 
+/// The checker's struct tables and the target a library was built for:
+/// what its header's layout assertions state.
+pub(super) type Layouts<'a> = (Target, &'a Structs, &'a Enums);
+
 /// The header for a library named after `stem`, from its program's
-/// modules (the bundled ones have no exports or C types).
-pub(super) fn header(stem: &str, modules: &[Module]) -> String {
+/// modules (the bundled ones have no exports or C types), asserting its
+/// layouts on the target `layouts` names.
+pub(super) fn header(stem: &str, modules: &[Module], layouts: Option<Layouts>) -> String {
     let Declared {
         exports,
         structs,
@@ -103,9 +111,17 @@ pub(super) fn header(stem: &str, modules: &[Module]) -> String {
     let mut out = format!(
         "/* {stem}.h: the functions C calls in this Lugha library, written by lughac. */\n\
          #ifndef LUGHA_{guard}_H\n#define LUGHA_{guard}_H\n\n\
-         #include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n\n\
-         #ifdef __cplusplus\nextern \"C\" {{\n#endif\n\n"
+         #include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n\n"
     );
+    // The assertions, when there is anything to assert on a known target.
+    let kinds = c_ints_named(&exports, &structs);
+    let asserting = layouts.filter(|_| !structs.is_empty() || !kinds.is_empty());
+    if let Some((target, ..)) = asserting {
+        out.push_str(&asserts::macros(stem, target));
+        out.push_str(&asserts::int_asserts(&kinds, target));
+        out.push('\n');
+    }
+    out.push_str("#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n");
     for name in &opaque {
         out.push_str(&format!("typedef struct {name} {name};\n"));
     }
@@ -116,8 +132,16 @@ pub(super) fn header(stem: &str, modules: &[Module]) -> String {
     out.push_str("/* A Lugha value C holds between calls: release it once, with lugha_held_release. */\ntypedef uint64_t LughaHeld;\n\n");
     out.push_str("/* A scope C opened with lugha_scope_open: the tasks the library starts in it run\n   until lugha_scope_close, which answers NULL, or the first failure (free it with free()). */\ntypedef uint64_t LughaScope;\n\n");
     out.push_str("/* Bytes an export returns: data is malloc'ed (free it with free()),\n   and NULL only for None. */\ntypedef struct LughaBytes { uint8_t *data; size_t len; } LughaBytes;\n\n");
-    for (_, s) in &structs {
+    for (path, s) in &structs {
         out.push_str(&c_struct(s, &handles));
+        let key = crate::check::qualify(path, &s.name.name);
+        let found = asserting.and_then(|(t, st, en)| c_layout(&key, st, en, t));
+        if let Some(layout) = found {
+            // Before the blank line that ends the definition.
+            out.pop();
+            out.push_str(&asserts::struct_asserts(&s.name.name, &layout));
+            out.push('\n');
+        }
     }
     for (f, shadowed) in &exports {
         out.push_str(&prototype(f, &handles, shadowed, true));
@@ -125,8 +149,45 @@ pub(super) fn header(stem: &str, modules: &[Module]) -> String {
     out.push_str("void lugha_held_release(LughaHeld held);\n");
     out.push_str("LughaScope lugha_scope_open(void);\n");
     out.push_str("char *lugha_scope_close(LughaScope scope);\n");
-    out.push_str("\n#ifdef __cplusplus\n}\n#endif\n\n#endif\n");
+    out.push_str("\n#ifdef __cplusplus\n}\n#endif\n\n");
+    if asserting.is_some() {
+        out.push_str(asserts::END);
+        out.push('\n');
+    }
+    out.push_str("#endif\n");
     out
+}
+
+/// The C integer types the exports' C parameters and results and the
+/// structs' fields name, in `CIntKind::ALL`'s order.
+fn c_ints_named(
+    exports: &[(&FunDecl, HashSet<String>)],
+    structs: &[(&[String], &StructDecl)],
+) -> Vec<CIntKind> {
+    let written = exports
+        .iter()
+        .flat_map(|(f, shadowed)| {
+            let params = f
+                .params
+                .iter()
+                .filter(|p| !super::given::given(&p.ty, shadowed));
+            params.map(|p| &p.ty).chain(f.ret.as_ref())
+        })
+        .chain(
+            structs
+                .iter()
+                .flat_map(|(_, s)| s.fields.iter().map(|f| &f.ty)),
+        );
+    let named: HashSet<CIntKind> = written
+        .filter_map(|t| match &t.kind {
+            TypeKind::Named(n) => CIntKind::named(n),
+            _ => None,
+        })
+        .collect();
+    CIntKind::ALL
+        .into_iter()
+        .filter(|k| named.contains(k))
+        .collect()
 }
 
 /// True for the prelude's `Held<T>` written in a signature, or an

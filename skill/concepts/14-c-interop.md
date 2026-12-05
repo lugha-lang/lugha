@@ -89,7 +89,12 @@ hello from C
   task while C waits, so it may use scopes and channels. It may take
   capabilities as `main` does (`extern fun save(fs: Fs, path: string)`):
   the runtime makes them, and C passes only the rest. `lughac build --shared lib.la` makes `liblib.so` (and
-  `lib.h`) from a file with such functions and no `main`.
+  `lib.h`) from a file with such functions and no `main`. `lib.h` asserts
+  each extern struct's size, alignment and field offsets, and the width of
+  `long`, `size_t`… it uses, for the target it was built for: C compiling
+  it elsewhere stops with `lib.h was written for x86_64-unknown-linux-gnu:
+  Span is laid out differently here`. Use the header built beside the
+  library you link (rebuild with `--target`), never another target's.
 - **Bytes across an export:** `extern fun sum(data: u8[]): i64` is C's
   `sum(const uint8_t *data, size_t data_len)`, a copy; a `u8[]` or
   `Option<u8[]>` result is `LughaBytes { uint8_t *data; size_t len; }`,

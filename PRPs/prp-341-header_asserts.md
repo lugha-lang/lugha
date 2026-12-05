@@ -18,16 +18,16 @@ LUGHA_LAYOUT(offsetof(Span, end) == 8, "Span.end");
 LUGHA_LAYOUT(sizeof(size_t) == 8, "size_t");
 ```
 
-C built with that header for 32-bit ARM stops at the first line:
+C built with that header for 32-bit ARM stops at the first assertion, `size_t`'s, which follows the includes (zig's clang):
 
 ```
-lib.h:31:1: error: static assertion failed: "lib.h was written for x86_64-unknown-linux-gnu: Span is laid out differently here"
+./lib.h:19:14: error: static assertion failed due to requirement 'sizeof(unsigned int) == 8': lib.h was written for x86_64-unknown-linux-gnu: size_t is laid out differently here
 ```
 
 ## CONTEXT
 
 - Read first: `src/driver/c_header.rs` (the header; `declared`, shared with `lughac api`), `src/driver/linking.rs` (where the header is written, knowing the target), `src/codegen/c_layout.rs` (`c_layout`: size, alignment, offsets on a target, from codegen's own layout rules), the spec's section 8 (extern structs, C's own integer types, "Passing structs") and section 9's `build --shared` (the header).
-- Changes `src/driver/c_header.rs` (the assertions; `header` takes the target and the checker's struct tables), `src/driver/linking.rs` (passes them), `tests/exports.rs` (C compiled against the header still builds and runs, so this machine's C compiler agrees with lughac's layouts), `tests/c_sized.rs` (with zig: the same on 32-bit ARM and Windows, and a header from one target refused by another's compiler).
+- Creates `src/driver/c_header_asserts.rs` (the macros and assertions as text) and its tests. Changes `src/driver/c_header.rs` (where they go; `header` takes the target and the checker's struct tables), `src/driver/linking.rs` (passes them), `tests/exports.rs` (C compiled against the header still builds and runs, so this machine's C compiler agrees with lughac's layouts), `tests/c_sized.rs` (with zig: the same on 32-bit ARM and Windows, and a header from one target refused by another's compiler).
 - Spec: section 8's header paragraph, section 9's `build --shared` row; a §11 row; "Changes since v16". No language rule changes.
 - Decisions: none open applies. The research plan (`docs/research/compiler-tooling/`, tool 5, "layout assertions in generated headers").
 
@@ -37,7 +37,7 @@ lib.h:31:1: error: static assertion failed: "lib.h was written for x86_64-unknow
 
 - The header defines, once, before any struct:
   ```c
-  #if defined(__cplusplus) && __cplusplus >= 201103L
+  #if defined(__cplusplus) && (__cplusplus >= 201103L || (defined(_MSVC_LANG) && _MSVC_LANG >= 201103L))
   #define LUGHA_LAYOUT(ok, what) static_assert(ok, "<stem>.h was written for <triple>: " what " is laid out differently here")
   #define LUGHA_ALIGNOF(t) alignof(t)
   #elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
@@ -47,7 +47,7 @@ lib.h:31:1: error: static assertion failed: "lib.h was written for x86_64-unknow
   #define LUGHA_LAYOUT(ok, what)
   #endif
   ```
-  (no assertions for a compiler older than C11 or C++11, which has neither form); `#undef`s both at the end.
+  (no assertions for a compiler older than C11 or C++11, which has neither form; MSVC's C++ reports its standard in `_MSVC_LANG`, its `__cplusplus` staying at C++98's unless asked); `#undef`s both at the end.
 - After each extern struct's definition: one assertion of its size and alignment, then one per field of its offset, from `c_layout` for the build's target.
 - After the includes, one assertion per C integer type the header names (`long`, `unsigned long`, `size_t`, `ptrdiff_t`, `intptr_t`, `uintptr_t`, as `c_long`… are written), of its width on the target: a prototype taking `long` is wrong on another target even with no struct.
 - Every target, wasm32 included; the text is otherwise unchanged (same order, same declarations).
@@ -76,12 +76,12 @@ lib.h:31:1: error: static assertion failed: "lib.h was written for x86_64-unknow
 
 ## TESTS
 
-- [ ] `src/driver/c_header.rs` unit tests (new `#[cfg(test)]`, or `c_header_tests.rs`): the macros and the assertions for a struct with `c_size` fields on x86-64 Linux and on 32-bit ARM; `long`'s width on Windows; a header with neither has no macros.
-- [ ] `tests/exports.rs`: its C hosts still compile and run against headers with assertions (structs by value included), with `cc`; one also compiled as C++ when `c++` is there.
-- [ ] `tests/c_sized.rs` (zig): its 32-bit ARM and Windows builds' headers compile with zig's C compiler for that target; a header built for x86-64 Linux compiled for 32-bit ARM fails with the message naming `x86_64-unknown-linux-gnu` and the struct.
+- [x] `src/driver/c_header_asserts_tests.rs`: the macros and the assertions for a struct with `c_size` fields on x86-64 Linux and on 32-bit ARM; `long`'s width on Windows; a header with neither has no macros.
+- [x] `tests/exports.rs`: its C hosts still compile and run against headers with assertions (structs by value included), with `cc`. `tests/c_sized.rs`: a header compiled as C++11 and C++98 when `c++` is there (`tests/exports.rs` was at its size limit).
+- [x] `tests/c_sized.rs` (zig): headers built for 32-bit ARM, Windows and x86-64 Linux (glibc: musl has no shared libraries) compile with zig's C compiler for their own target and fail on another with the message naming the target they were written for.
 
 ## ACCEPTANCE
 
-- [ ] The OBJECTIVE's header lines and error, as shown.
-- [ ] `cargo test --lib driver::c_header`, `cargo test --test exports`, `cargo test --test c_sized` pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean; the branch's CI is green.
-- [ ] Spec sections 8 and 9, §11 row, "Changes since v16"; CHANGELOG under Unreleased; the skill's page on C exports (what the assertions mean when one fails) and `milestone`.
+- [x] The OBJECTIVE's header lines and error, as shown.
+- [ ] `cargo test --lib driver::c_header_asserts`, `cargo test --test exports`, `cargo test --test c_sized` pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean; the branch's CI is green.
+- [x] Spec sections 8 and 9, §11 row, "Changes since v16"; CHANGELOG under Unreleased; the skill's page on C exports (what the assertions mean when one fails) and `milestone`.

@@ -11,6 +11,7 @@ mod api_abi;
 mod api_diff;
 mod build;
 mod c_header;
+mod c_header_asserts;
 mod cli;
 mod emulate;
 mod explain;

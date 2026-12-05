@@ -97,7 +97,11 @@ pub(super) fn build_shared(
         .unwrap_or(file.as_os_str())
         .to_string_lossy();
     let header = out.with_file_name(format!("{stem}.h"));
-    let text = super::c_header::header(&stem, &front.modules);
+    let layouts = front
+        .checked
+        .as_ref()
+        .map(|c| (code.2, &c.structs, &c.enums));
+    let text = super::c_header::header(&stem, &front.modules, layouts);
     std::fs::write(&header, text).map_err(|e| {
         internal(
             &front.source,

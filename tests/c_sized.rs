@@ -363,3 +363,85 @@ fn a_view_of_c_s_integers_has_their_width_on_32_bit_arm() {
         text(&out.stderr)
     );
 }
+
+/// A library whose header asserts both C integer widths and a struct.
+const LIBRARY: &str = "public extern struct Span { public start: c_size, public end: c_long }
+
+extern fun span_len(s: Span): c_long { s.end - s.start }
+";
+
+const HOST: &str =
+    "#include \"lib.h\"\nint main(void) { Span s = {1, 3}; return (int)span_len(s); }\n";
+
+/// zig compiling `host.c` in `t` for zig's `target`, against the header there.
+fn compile_host(t: &Temp, target: &str) -> Output {
+    Command::new("zig")
+        .args(["cc", "-target", target, "-std=c11", "-c", "host.c", "-o"])
+        .arg(t.0.join("host.o"))
+        .current_dir(&t.0)
+        .output()
+        .expect("zig runs")
+}
+
+#[test]
+fn a_header_holds_on_its_own_target_and_nowhere_else() {
+    if !cross::ready("c_sized headers", &["zig"]) {
+        return;
+    }
+    for (target, zig) in [
+        ("armv7-unknown-linux-gnueabihf", "arm-linux-gnueabihf"),
+        ("x86_64-pc-windows-gnu", "x86_64-windows-gnu"),
+        ("x86_64-unknown-linux-gnu", "x86_64-linux-gnu"),
+    ] {
+        let t = Temp::new();
+        t.write("lib.la", LIBRARY);
+        t.write("host.c", HOST);
+        let out = lughac(&t.0, &["build", "--shared", "lib.la", "--target", target]);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{target}: {}",
+            text(&out.stderr)
+        );
+        let header = std::fs::read_to_string(t.0.join("lib.h")).expect("a header");
+        assert!(header.contains("LUGHA_LAYOUT(sizeof(Span)"), "{header}");
+        let own = compile_host(&t, zig);
+        assert!(own.status.success(), "{target}: {}", text(&own.stderr));
+        // Compiled for another target, the header stops C's build.
+        let other = if target.starts_with("armv7") {
+            "x86_64-linux-gnu"
+        } else {
+            "arm-linux-gnueabihf"
+        };
+        let refused = compile_host(&t, other);
+        assert!(!refused.status.success(), "{target} on {other}");
+        let said = text(&refused.stderr);
+        assert!(
+            said.contains(&format!("lib.h was written for {target}: ")),
+            "{said}"
+        );
+    }
+}
+
+#[test]
+fn a_header_compiles_as_cpp_too() {
+    // C++ hosts are optional: CI's runners all have one, most machines too.
+    if Command::new("c++").arg("--version").output().is_err() {
+        eprintln!("c_sized C++ header: skipped: no c++");
+        return;
+    }
+    let t = Temp::new();
+    t.write("lib.la", LIBRARY);
+    t.write("host.cpp", HOST);
+    let out = lughac(&t.0, &["build", "--shared", "lib.la"]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    // C++11's `static_assert`, and C++98's no assertions at all.
+    for standard in ["-std=c++11", "-std=c++98"] {
+        let out = Command::new("c++")
+            .args([standard, "-fsyntax-only", "host.cpp"])
+            .current_dir(&t.0)
+            .output()
+            .expect("c++ runs");
+        assert!(out.status.success(), "{standard}: {}", text(&out.stderr));
+    }
+}
