@@ -287,7 +287,11 @@ impl Printer<'_> {
                 })
                 .collect();
             parts.push(text(" "));
-            parts.push(spaced("{", items, "}"));
+            let last = i
+                .items
+                .last()
+                .map(|it| it.alias.as_ref().unwrap_or(&it.name).span.end);
+            parts.push(spaced("{", items, "}", self.kept(last)));
         }
         parts.push(text(";"));
         concat(parts)

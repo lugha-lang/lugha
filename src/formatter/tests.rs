@@ -128,8 +128,11 @@ fn a_list_too_wide_breaks_one_element_per_line_with_a_trailing_comma() {
         src,
         "fun f() {\n    compute(\n        first_value_here,\n        second_value_here,\n        third_value_here,\n        fourth_value_here,\n        fifth_value_here,\n    );\n}\n",
     );
-    // A short list loses its trailing comma.
-    check("fun f(){g(1,2,);}", "fun f() {\n    g(1, 2);\n}\n");
+    // A short list keeps a trailing comma, and so stays broken.
+    check(
+        "fun f(){g(1,2,);}",
+        "fun f() {\n    g(\n        1,\n        2,\n    );\n}\n",
+    );
     check(
         "fun f(){let p=Point{x:1,y:2};let xs=[1,2];let t=(1,2);}",
         "fun f() {\n    let p = Point { x: 1, y: 2 };\n    let xs = [1, 2];\n    let t = (1, 2);\n}\n",

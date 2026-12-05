@@ -59,9 +59,10 @@ pub(super) fn nest(doc: Doc) -> Doc {
 }
 
 /// `open`, then `items` separated by `,` — on one line when the group
-/// fits, else one per line with a trailing comma — then `close`.
-pub(super) fn list(open: &str, items: Vec<Doc>, close: &str) -> Doc {
-    separated(open, items, close, Doc::SoftLine)
+/// fits, else one per line with a trailing comma — then `close`. A `kept`
+/// list, written with a comma after its last element, is always broken.
+pub(super) fn list(open: &str, items: Vec<Doc>, close: &str, kept: bool) -> Doc {
+    separated(open, items, close, Doc::SoftLine, kept)
 }
 
 /// Marks `doc` (an array or struct literal) as able to hug a call.
@@ -73,11 +74,12 @@ pub(super) fn huggable(doc: Doc) -> Doc {
 /// argument marked [`huggable`] may keep the parentheses on its lines —
 /// `column([` … `])` — when the call doesn't fit and the arguments before
 /// it do, as rustfmt and Prettier lay out a trailing collection.
-pub(super) fn call_args(items: Vec<Doc>) -> Doc {
+/// A `kept` call never hugs: its writer asked for one argument per line.
+pub(super) fn call_args(items: Vec<Doc>, kept: bool) -> Doc {
     let hugs =
         items.last().is_some_and(|d| matches!(d, Doc::Huggable(_))) && !items.iter().any(has_hard);
-    if !hugs {
-        return list("(", items, ")");
+    if kept || !hugs {
+        return list("(", items, ")", kept);
     }
     let count = items.len();
     let mut hugged = vec![text("(")];
@@ -92,7 +94,10 @@ pub(super) fn call_args(items: Vec<Doc>) -> Doc {
         });
     }
     hugged.push(text(")"));
-    Doc::Hug(Box::new(list("(", items, ")")), Box::new(concat(hugged)))
+    Doc::Hug(
+        Box::new(list("(", items, ")", false)),
+        Box::new(concat(hugged)),
+    )
 }
 
 /// `doc` with its outermost group printed broken: the hugged argument.
@@ -111,18 +116,18 @@ fn force_broken(doc: Doc) -> Doc {
 }
 
 /// [`list`] with a space inside the delimiters when flat: `{ a, b }`.
-pub(super) fn spaced(open: &str, items: Vec<Doc>, close: &str) -> Doc {
-    separated(open, items, close, Doc::Line)
+pub(super) fn spaced(open: &str, items: Vec<Doc>, close: &str, kept: bool) -> Doc {
+    separated(open, items, close, Doc::Line, kept)
 }
 
-fn separated(open: &str, items: Vec<Doc>, close: &str, edge: Doc) -> Doc {
+fn separated(open: &str, items: Vec<Doc>, close: &str, edge: Doc, kept: bool) -> Doc {
     if items.is_empty() {
         return text(format!("{open}{close}"));
     }
     // A last element that spans lines (a closure or a block) hugs the
     // delimiters instead of breaking the list: `f(a, fun(x) {` … `})`.
     let count = items.len();
-    if has_hard(&items[count - 1]) && !items[..count - 1].iter().any(has_hard) {
+    if !kept && has_hard(&items[count - 1]) && !items[..count - 1].iter().any(has_hard) {
         let pad = if matches!(edge, Doc::Line) { " " } else { "" };
         let mut parts = vec![text(format!("{open}{pad}"))];
         for (i, item) in items.into_iter().enumerate() {
@@ -143,19 +148,19 @@ fn separated(open: &str, items: Vec<Doc>, close: &str, edge: Doc) -> Doc {
         }
     }
     inner.push(Doc::IfBreak(",", ""));
-    group(concat(vec![
-        text(open),
-        nest(concat(inner)),
-        edge,
-        text(close),
-    ]))
+    let whole = concat(vec![text(open), nest(concat(inner)), edge, text(close)]);
+    match kept {
+        true => Doc::Broken(Box::new(whole)),
+        false => group(whole),
+    }
 }
 
 /// Whether `doc` holds a hard line break anywhere.
 fn has_hard(doc: &Doc) -> bool {
     match doc {
-        Doc::Hard => true,
-        Doc::Nest(d) | Doc::Group(d) | Doc::Broken(d) | Doc::Huggable(d) => has_hard(d),
+        // A list kept broken breaks what holds it, as a hard line does.
+        Doc::Hard | Doc::Broken(_) => true,
+        Doc::Nest(d) | Doc::Group(d) | Doc::Huggable(d) => has_hard(d),
         Doc::Hug(normal, _) => has_hard(normal),
         Doc::Concat(ds) => ds.iter().any(has_hard),
         _ => false,
@@ -304,7 +309,7 @@ mod tests {
     fn call(name: &str, args: &[&str]) -> Doc {
         concat(vec![
             text(name),
-            list("(", args.iter().map(|a| text(*a)).collect(), ")"),
+            list("(", args.iter().map(|a| text(*a)).collect(), ")", false),
         ])
     }
 
@@ -344,7 +349,10 @@ mod tests {
             Doc::Hard,
             text("}"),
         ]);
-        let doc = concat(vec![text("f"), list("(", vec![text("a"), block], ")")]);
+        let doc = concat(vec![
+            text("f"),
+            list("(", vec![text("a"), block], ")", false),
+        ]);
         assert_eq!(print(&doc, 0), "f(a, {\n    x\n})");
     }
 

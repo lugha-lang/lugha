@@ -197,7 +197,8 @@ impl Printer<'_> {
                 self.ty(&p.ty)
             ))
         }));
-        list("(", items, ")")
+        let kept = self.kept(params.last().map(|p| p.ty.span.end));
+        list("(", items, ")", kept)
     }
 
     /// `: T`, or nothing for `void`.

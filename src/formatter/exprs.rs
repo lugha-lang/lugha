@@ -4,7 +4,7 @@
 
 use super::Printer;
 use super::doc::{Doc, call_args, concat, group, huggable, list, nest, spaced, text};
-use crate::ast::{Arm, BinOp, Block, Expr, ExprKind, SelectArm, SelectKind, UnOp, spawned_call};
+use crate::ast::{BinOp, Block, Expr, ExprKind, UnOp, spawned_call};
 
 /// Binding strength: a closure's `= body` takes everything after it.
 const CLOSURE: u8 = 0;
@@ -62,15 +62,20 @@ impl Printer<'_> {
             ExprKind::Format(call) => {
                 let mut items = vec![self.literal(call.template_span)];
                 items.extend(self.exprs(&call.args));
-                concat(vec![text("format"), list("(", items, ")")])
+                let last = call
+                    .args
+                    .last()
+                    .map_or(call.template_span.end, |a| a.span.end);
+                let kept = self.kept(Some(last));
+                concat(vec![text("format"), list("(", items, ")", kept)])
             }
             ExprKind::Tuple(elements) => {
                 let items = self.exprs(elements);
-                list("(", items, ")")
+                list("(", items, ")", self.kept_exprs(elements))
             }
             ExprKind::Array(elements) => {
                 let items = self.exprs(elements);
-                huggable(list("[", items, "]"))
+                huggable(list("[", items, "]", self.kept_exprs(elements)))
             }
             ExprKind::Pass(mode, place) => {
                 concat(vec![text(format!("{} ", mode.word())), self.expr(place)])
@@ -103,8 +108,9 @@ impl Printer<'_> {
             }
             ExprKind::Call(callee, args) => {
                 let callee = self.operand(callee, POSTFIX);
+                let kept = self.kept_exprs(args);
                 let args = self.exprs(args);
-                concat(vec![callee, call_args(args)])
+                concat(vec![callee, call_args(args, kept)])
             }
             // `a[(x, y)]` is written `a[x, y]`: the comma builds the tuple.
             ExprKind::Index(base, _, index) => {
@@ -112,7 +118,8 @@ impl Printer<'_> {
                 match &index.kind {
                     ExprKind::Tuple(elements) if elements.len() >= 2 => {
                         let items = self.exprs(elements);
-                        concat(vec![base, list("[", items, "]")])
+                        let kept = self.kept_exprs(elements);
+                        concat(vec![base, list("[", items, "]", kept)])
                     }
                     _ => {
                         let index = self.allowing(|p| p.expr(index));
@@ -132,6 +139,16 @@ impl Printer<'_> {
                 };
                 name.push_str(&self.ident(&lit.name));
                 name.push_str(&self.type_args(e));
+                // The last element as written: `..base`, an entry or item, a field.
+                let last = match (&lit.base, &lit.collection) {
+                    (Some(b), _) => Some(b.span.end),
+                    (None, Some(c)) => c
+                        .elements
+                        .last()
+                        .map(|(k, v)| v.as_ref().unwrap_or(k).span.end),
+                    (None, None) => lit.fields.last().map(|(_, v)| v.span.end),
+                };
+                let kept = self.kept(last);
                 let fields: Vec<Doc> = self.allowing(|p| {
                     // The elements as written: fields, entries or items.
                     let mut docs: Vec<Doc> = match &lit.collection {
@@ -165,7 +182,7 @@ impl Printer<'_> {
                     true => text(format!("{name} {{}}")),
                     false => huggable(concat(vec![
                         text(format!("{name} ")),
-                        spaced("{", fields, "}"),
+                        spaced("{", fields, "}", kept),
                     ])),
                 };
                 // In a condition a literal needs parentheses (E0205).
@@ -175,6 +192,11 @@ impl Printer<'_> {
                 }
             }
             ExprKind::Closure(c) => {
+                let last = c.params.last().map(|(name, ty)| match ty {
+                    Some(t) => t.span.end,
+                    None => name.span.end,
+                });
+                let kept = self.kept(last);
                 let params: Vec<Doc> = c
                     .params
                     .iter()
@@ -185,7 +207,7 @@ impl Printer<'_> {
                     .collect();
                 let head = concat(vec![
                     text("fun"),
-                    list("(", params, ")"),
+                    list("(", params, ")", kept),
                     text(self.ret(&c.ret)),
                 ]);
                 concat(vec![head, self.body(&c.body)])
@@ -415,88 +437,5 @@ impl Printer<'_> {
             }
             _ => concat(vec![text(" "), self.block(body, 0)]),
         }
-    }
-
-    /// `match s { arms }`, one arm per line; a comma after each arm but
-    /// one whose body is a block — unless the next arm starts with `(` or
-    /// `-`, which would continue the block as a call or a subtraction
-    /// (`{ 1 } (a, _)`), so the output wouldn't parse back.
-    fn matching(&mut self, whole: &Expr, scrutinee: &Expr, arms: &[Arm]) -> Doc {
-        let head = concat(vec![text("match "), self.cond(scrutinee), text(" ")]);
-        let open = self.after_brace(scrutinee.span.end, whole.span.end);
-        let inner = crate::span::Span::new(open, whole.span.end - 1);
-        let seps: Vec<&'static str> = arms
-            .iter()
-            .enumerate()
-            .map(|(i, a)| {
-                let continues = arms
-                    .get(i + 1)
-                    .map(|next| self.pattern(&next.pattern))
-                    .is_some_and(|p| p.starts_with(['(', '-']));
-                match a.body.kind {
-                    ExprKind::Block(_) if !continues => "",
-                    _ => ",",
-                }
-            })
-            .collect();
-        let arms = self.allowing(|p| {
-            p.sequence(
-                inner,
-                arms,
-                |_, a| a.span,
-                |a| {
-                    let i = arms
-                        .iter()
-                        .position(|x| std::ptr::eq(x, a))
-                        .expect("an arm of this match");
-                    seps[i]
-                },
-                |p, a| p.arm(a),
-            )
-        });
-        concat(vec![head, self.braced(arms)])
-    }
-
-    fn arm(&mut self, a: &Arm) -> Doc {
-        let mut parts = vec![text(self.pattern(&a.pattern))];
-        if let Some(guard) = &a.guard {
-            parts.push(text(" if "));
-            parts.push(self.cond(guard));
-        }
-        parts.push(text(" => "));
-        parts.push(self.expr(&a.body));
-        concat(parts)
-    }
-
-    /// `select { arms }`, one arm per line, commas as in `match`.
-    fn selecting(&mut self, whole: &Expr, arms: &[SelectArm]) -> Doc {
-        let open = self.after_brace(whole.span.start, whole.span.end);
-        let inner = crate::span::Span::new(open, whole.span.end - 1);
-        let arms = self.allowing(|p| {
-            p.sequence(
-                inner,
-                arms,
-                |_, a| a.span,
-                |a| match a.body.kind {
-                    ExprKind::Block(_) => "",
-                    _ => ",",
-                },
-                |p, a| p.select_arm(a),
-            )
-        });
-        concat(vec![text("select "), self.braced(arms)])
-    }
-
-    fn select_arm(&mut self, a: &SelectArm) -> Doc {
-        let head = match &a.kind {
-            SelectKind::Recv { binding, call } => concat(vec![
-                text(format!("{} = ", self.ident(binding))),
-                self.expr(call),
-            ]),
-            SelectKind::Send(call) => self.expr(call),
-            SelectKind::After(ms) => concat(vec![text("after("), self.expr(ms), text(")")]),
-            SelectKind::Default(_) => text("default"),
-        };
-        concat(vec![head, text(" => "), self.expr(&a.body)])
     }
 }

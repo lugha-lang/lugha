@@ -28,8 +28,9 @@ Hello from Lugha!
 3. For an error code you don't know, run `lughac explain E0401`: it prints the
    code's page, with an example and the fix.
 4. Run it: `lughac run main.la`, or build it: `lughac build main.la -o main`.
-5. Format it: `lughac fmt main.la`. Test it: `lughac test` runs the
-   `@test` functions.
+5. Format it: `lughac fmt main.la` (a list joins onto one line when it
+   fits; a comma after its last element keeps it one element per line).
+   Test it: `lughac test` runs the `@test` functions.
 
 ```sh
 lughac check main.la

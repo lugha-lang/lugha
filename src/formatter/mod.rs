@@ -9,6 +9,8 @@
 //! it refuse, never change what a program means. Literals and names are
 //! copied from the source, so `0xFF` stays `0xFF`.
 
+mod arms;
+mod commas;
 mod comments;
 mod doc;
 mod exprs;
@@ -19,6 +21,8 @@ mod verify;
 
 #[cfg(test)]
 mod block_tests;
+#[cfg(test)]
+mod comma_tests;
 #[cfg(test)]
 mod struct_tests;
 #[cfg(test)]
