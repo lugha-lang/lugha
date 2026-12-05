@@ -1,0 +1,9 @@
+error[E0201]: expected `..` or `..=`, found `{`
+  --> tests/programs/control/for_of_help/e0201.la:3:23
+  |
+3 |     for name in names {
+  |                       ^
+  |
+  = help: `in` walks a range, `for i in 0..n`; a collection is walked with `of`: `for x of xs`
+
+For more about E0201, run `lughac explain E0201`.

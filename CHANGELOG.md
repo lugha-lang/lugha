@@ -38,6 +38,7 @@ Never deleted. Older entries are never modified.
 
 ### Changed
 - Clearer errors for two common slips. A match arm that leaves, `.None => return 0,`, is still E0201, now with help: `return`, `break` and `continue` are statements, so the arm is a block, `.None => { return 0; }`. JSON and TOML input past a limit names the limit and `parse_with`, which raises it ("a text larger than 1048576 bytes, the `bytes` limit `parse_with` can raise"), and likewise `depth` and `values`.
+- `for x in xs` over a collection is still E0201 ("expected `..` or `..=`"), now with help saying `in` walks a range and a collection is walked with `of`: `for x of xs`.
 - A dependency's `allow = ["ffi"]` is ignored, not refused (milestone 295, PRP-311): a library over a C package (kivuli over lugha-gtk) grants it so its own tests build, and that line no longer stops every program using the library with E0321. Only the program's manifest grants, as before: a program that doesn't grant still gets E0333. Any other `allow` value is still E0321 in every manifest.
 - **Breaking, slightly:** an actor started from a call, `s.spawn(Counter.new(10))`, now runs that call in the actor's task (milestone 306, PRP-322): a panic there fails the actor's scope instead of panicking the spawner, and the spawner no longer waits for it. A field that isn't sendable is no longer E0475 at the declaration; a literal spawned with one, `s.spawn(Cache { hits: Ref.new(0) })`, is E0475 there, its help naming the fix.
 

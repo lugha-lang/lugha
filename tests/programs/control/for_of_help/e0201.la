@@ -1,0 +1,6 @@
+fun main(console: Console) {
+    let names = ["ann", "bo"];
+    for name in names {
+        console.println(name);
+    }
+}

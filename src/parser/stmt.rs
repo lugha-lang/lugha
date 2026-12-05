@@ -266,7 +266,15 @@ impl Parser<'_> {
             } else if self.eat(&TokenKind::DotDot) {
                 false
             } else {
-                return Err(self.expected("`..` or `..=`"));
+                let reported = self.expected("`..` or `..=`");
+                // The likeliest slip is a collection after `in`.
+                if let Some(d) = self.diagnostics.last_mut().filter(|d| d.code == "E0201") {
+                    d.help = Some(
+                        "`in` walks a range, `for i in 0..n`; a collection is walked with `of`: `for x of xs`"
+                            .into(),
+                    );
+                }
+                return Err(reported);
             };
             ForIter::Range {
                 start: first,
@@ -364,6 +372,11 @@ mod tests {
         assert_eq!(errors("fun t() { let x = ); }"), [("E0201", ")")]);
         assert_eq!(errors("fun t() { let x = 1;; }"), [("E0201", ";")]);
         assert_eq!(errors("fun t() { for i in 0 9 { } }"), [("E0201", "9")]);
+        let src = "fun t() { for x in xs { } }";
+        let diags = super::super::test_util::parse_src(src).expect_err("an error");
+        assert_eq!(diags[0].code, "E0201");
+        let help = diags[0].help.clone().unwrap_or_default();
+        assert!(help.contains("`for x of xs`"), "{help}");
     }
 
     #[test]
