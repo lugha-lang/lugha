@@ -288,11 +288,13 @@ impl<'ctx> Lowerer<'ctx> {
     /// The interface value `pair`, read from the place at `address`, with
     /// a box of its own: a box with other holders is copied (through its
     /// table's copy slot), the copy stored back in the place, and the
-    /// place's hold on the old box released.
+    /// place's hold on the old box released. `at` is the source offset of
+    /// the write, for the copy report.
     pub(super) fn rc_own_box(
         &mut self,
         pair: inkwell::values::StructValue<'ctx>,
         (address, ty, element): (PointerValue<'ctx>, &Type, bool),
+        at: usize,
     ) -> inkwell::values::StructValue<'ctx> {
         let (table, boxed) = self.parts(pair);
         let shared = self.rc_shared(boxed);
@@ -302,6 +304,8 @@ impl<'ctx> Lowerer<'ctx> {
             .build_conditional_branch(shared, copy_block, done)
             .expect(POSITIONED);
         self.builder.position_at_end(copy_block);
+        let one = self.context.i64_type().const_int(1, false);
+        self.copy_note(at, one);
         let copy = self.slot(table, 1);
         let ptr = self.context.ptr_type(AddressSpace::default());
         let site = self

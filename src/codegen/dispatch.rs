@@ -105,7 +105,7 @@ impl<'ctx> Lowerer<'ctx> {
             .into_struct_value();
             // A box with other holders is copied
             // before the method writes it.
-            self.rc_own_box(pair, (address, &place_ty, element))
+            self.rc_own_box(pair, (address, &place_ty, element), base.span.start)
         } else {
             early.expect("a `self` receiver was read before the arguments")
         };

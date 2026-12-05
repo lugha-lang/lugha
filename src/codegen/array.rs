@@ -168,7 +168,7 @@ impl<'ctx> Lowerer<'ctx> {
             Some(plan) => {
                 let (slot, _, _) = self.place_commit(iter, plan);
                 // Before the loop, so labelled apart from the writes' tests.
-                self.own_labelled(slot, &array_type, "of.own")
+                self.own_labelled(slot, &array_type, ("of.own", iter.span.start))
             }
             None => {
                 let array = self.get(iter, &array_type)?;

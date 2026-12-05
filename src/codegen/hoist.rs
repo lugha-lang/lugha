@@ -161,7 +161,7 @@ impl<'ctx> Lowerer<'ctx> {
     fn hoist_path(&mut self, path: &Expr) -> Result<(), CodegenError> {
         let skip = self.append("hoist.skip");
         let slot = self.guarded_slot(path, skip)?;
-        self.own_labelled(slot, &self.ty(path), "hoist");
+        self.own_labelled(slot, &self.ty(path), ("hoist", path.span.start));
         self.branch(skip);
         self.builder.position_at_end(skip);
         let root = chain_root(path).expect("checked: a hoisted path is a place");

@@ -202,7 +202,7 @@ impl<'ctx> Lowerer<'ctx> {
         if self.hoisted(path) {
             self.load_pointer(slot)
         } else {
-            self.own(slot, ty)
+            self.own(slot, ty, path.span.start)
         }
     }
 

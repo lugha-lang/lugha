@@ -59,6 +59,11 @@ negative
 - **Parameters are copies,** unless written `mut`: `fun f(mut xs: i64[])`
   changes the caller's variable, and the call says so, `f(mut xs)`, with
   `xs` a `let mut` variable.
+- **Copies are free until written:** `let view = books.records();` shares
+  the array; a write to either side while the other is still used copies
+  it whole. In a loop, end the share before the write
+  (`let n = books.records().len;`). `LUGHA_COPY_REPORT=1 lughac run p.la`
+  lists, at exit, each write that copied and how many items.
 - **Loops:**
   - `for i in 0..n` counts from 0 to n−1 (the end is left out);
     `for i in 1..=n` from 1 to n (the end included).

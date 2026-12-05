@@ -108,6 +108,7 @@ static void rc_report(void) {
 static void lugha_rc_start(void) {
     rc_alloc_start();
     rc_check_start();
+    copy_report_start();
     const char *poison = getenv("LUGHA_RC_POISON");
     rc_poison = poison != NULL && strcmp(poison, "1") == 0;
     const char *report = getenv("LUGHA_RC_REPORT");

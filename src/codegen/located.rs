@@ -57,7 +57,7 @@ impl<'ctx> Lowerer<'ctx> {
 
     /// The place a call at source offset `at` passes to a marked callee:
     /// the current function's own place when it is marked, else `at`'s.
-    fn place(&mut self, at: usize) -> [BasicValueEnum<'ctx>; 3] {
+    pub(super) fn place(&mut self, at: usize) -> [BasicValueEnum<'ctx>; 3] {
         if let Some((function, place)) = self.location
             && Some(function) == self.function
         {

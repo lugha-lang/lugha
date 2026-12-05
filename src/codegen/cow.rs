@@ -15,9 +15,15 @@ use crate::check::Type;
 
 impl<'ctx> Lowerer<'ctx> {
     /// The array in `slot` (an array of type `ty`), made unique first: if it
-    /// is shared, a one-level clone is stored back into `slot`.
-    pub(super) fn own(&mut self, slot: PointerValue<'ctx>, ty: &Type) -> PointerValue<'ctx> {
-        self.own_labelled(slot, ty, "cow")
+    /// is shared, a one-level clone is stored back into `slot`. `at` is the
+    /// source offset of what is written, for the copy report.
+    pub(super) fn own(
+        &mut self,
+        slot: PointerValue<'ctx>,
+        ty: &Type,
+        at: usize,
+    ) -> PointerValue<'ctx> {
+        self.own_labelled(slot, ty, ("cow", at))
     }
 
     /// `own`, its blocks named `<label>.clone` and `<label>.done`.
@@ -25,7 +31,7 @@ impl<'ctx> Lowerer<'ctx> {
         &mut self,
         slot: PointerValue<'ctx>,
         ty: &Type,
-        label: &str,
+        (label, at): (&str, usize),
     ) -> PointerValue<'ctx> {
         let ptr = self.context.ptr_type(Default::default());
         let array = self
@@ -56,6 +62,8 @@ impl<'ctx> Lowerer<'ctx> {
             .set_metadata(weights, kind)
             .expect("a branch takes `prof` metadata");
         self.builder.position_at_end(clone);
+        let items = self.length(array);
+        self.copy_note(at, items);
         let copy = self.clone_array(array, ty);
         self.builder.build_store(slot, copy).expect(POSITIONED);
         // The slot holds the clone now, not the array.
@@ -66,6 +74,23 @@ impl<'ctx> Lowerer<'ctx> {
         let phi = self.builder.build_phi(ptr, "owned").expect(POSITIONED);
         phi.add_incoming(&[(&array, from), (&copy, cloned)]);
         phi.as_basic_value().into_pointer_value()
+    }
+
+    /// Tells the runtime's copy report that a write at source offset `at`
+    /// (its caller's, inside a `@caller_location` function) copied `items`
+    /// items. A module for a host that gives nothing has no report.
+    pub(super) fn copy_note(&mut self, at: usize, items: inkwell::values::IntValue<'ctx>) {
+        if self.target.is_wasm() {
+            return;
+        }
+        let [file, line, col] = self.place(at);
+        let note = self.runtime(
+            "lugha_rt_copy_note",
+            &[Type::String, Type::I64, Type::I64, Type::I64],
+            None,
+        );
+        let args = [file.into(), line.into(), col.into(), items.into()];
+        self.builder.build_call(note, &args, "").expect(POSITIONED);
     }
 
     /// A new array with `array`'s elements: plain elements by one `memcpy`,
