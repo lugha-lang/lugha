@@ -1,0 +1,9 @@
+error[E0201]: expected expression, found `return`
+  --> tests/programs/patterns/leaving_arms/e0201.la:4:18
+  |
+4 |         .None => return 0,
+  |                  ^^^^^^
+  |
+  = help: `return` is a statement; an arm that leaves is a block: `=> { return …; }`
+
+For more about E0201, run `lughac explain E0201`.

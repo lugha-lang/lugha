@@ -82,6 +82,16 @@ impl Parser<'_> {
             let start = self.span().start;
             let block = self.block()?;
             self.mk(start, ExprKind::Block(block))
+        } else if let Some(word) = leaving_word(self.peek()) {
+            // `return`, `break` and `continue` are statements, so an arm that
+            // leaves needs a block around them.
+            let message = format!("expected expression, found `{word}`");
+            let shown = if word == "return" { "return …" } else { word };
+            let help = format!(
+                "`{word}` is a statement; an arm that leaves is a block: `=> {{ {shown}; }}`"
+            );
+            let span = self.span();
+            return Err(self.error(Diagnostic::error("E0201", message, span).with_help(help)));
         } else {
             self.expr()?
         };
@@ -268,6 +278,17 @@ impl Parser<'_> {
     }
 }
 
+/// The keyword of a statement that leaves, which can't be an arm's body
+/// without a block.
+fn leaving_word(kind: &TokenKind) -> Option<&'static str> {
+    match kind {
+        TokenKind::Return => Some("return"),
+        TokenKind::Break => Some("break"),
+        TokenKind::Continue => Some("continue"),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::parser::test_util::{body, errors, expr};
@@ -390,6 +411,21 @@ mod tests {
         for bad in ["==", "== 1", "1..", "'a'..=x", "-'a'"] {
             let src = format!("fun t() {{ match s {{ {bad} => 1 }} }}");
             assert_eq!(errors(&src)[0].0, "E0201", "{bad}");
+        }
+    }
+
+    #[test]
+    fn an_arm_that_leaves_is_told_to_be_a_block() {
+        for (word, shown) in [
+            ("return 0", "{ return …; }"),
+            ("break", "{ break; }"),
+            ("continue", "{ continue; }"),
+        ] {
+            let src = format!("fun t() {{ match x {{ .None => {word}, _ => 1 }} }}");
+            let diags = super::super::test_util::parse_src(&src).expect_err("an error");
+            assert_eq!(diags[0].code, "E0201", "{word}");
+            let help = diags[0].help.clone().unwrap_or_default();
+            assert!(help.contains(shown), "{word}: {help}");
         }
     }
 

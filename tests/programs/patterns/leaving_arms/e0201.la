@@ -1,0 +1,11 @@
+fun first_or_zero(o: Option<i64>): i64 {
+    let n = match o {
+        .Some(v) => v,
+        .None => return 0,
+    };
+    n + 1
+}
+
+fun main(console: Console) {
+    console.println(first_or_zero(Option.Some(1)));
+}

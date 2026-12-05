@@ -231,16 +231,16 @@ fun main(console: Console) {
 "#);
     assert_eq!(
         out,
-        "Limit: a text larger than 1048576 bytes (line 1, column 1)\nok Null\nok Null\n\
-         Limit: nesting deeper than 100 (line 1, column 101)\n\
-         Limit: nesting deeper than 100 (line 1, column 501)\n\
-         Limit: nesting deeper than 100 (line 1, column 101)\n\
+        "Limit: a text larger than 1048576 bytes, the `bytes` limit `parse_with` can raise (line 1, column 1)\nok Null\nok Null\n\
+         Limit: nesting deeper than 100, the `depth` limit `parse_with` can raise (line 1, column 101)\n\
+         Limit: nesting deeper than 100, the `depth` limit `parse_with` can raise (line 1, column 501)\n\
+         Limit: nesting deeper than 100, the `depth` limit `parse_with` can raise (line 1, column 101)\n\
          ok Array([Integer(1), Integer(2), Integer(3), Integer(4)])\n\
-         Limit: more than 5 values (line 1, column 10)\n\
+         Limit: more than 5 values, the `values` limit `parse_with` can raise (line 1, column 10)\n\
          ok Array([Array([Integer(1)])])\n\
-         Limit: nesting deeper than 2 (line 1, column 3)\n\
+         Limit: nesting deeper than 2, the `depth` limit `parse_with` can raise (line 1, column 3)\n\
          ok Array([Integer(1)])\n\
-         Limit: a text larger than 3 bytes (line 1, column 1)\n\
+         Limit: a text larger than 3 bytes, the `bytes` limit `parse_with` can raise (line 1, column 1)\n\
          Overflow: a number too large for f64 (line 1, column 1)\n"
     );
 }

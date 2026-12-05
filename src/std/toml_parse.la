@@ -49,7 +49,7 @@ struct Parser {
 fun parse_document(text: string, limits: Limits): Result<Map<string, Value>, TomlError> {
     let b = text.to_bytes();
     if b.len > limits.bytes {
-        return Err(TomlError { kind: ErrorKind.Limit, detail: "a text larger than {limits.bytes} bytes", line: 1, column: 1 });
+        return Err(TomlError { kind: ErrorKind.Limit, detail: "a text larger than {limits.bytes} bytes, the `bytes` limit `parse_with` can raise", line: 1, column: 1 });
     }
     let root = Flag { own: 0, recursive: 0, kids: Map {} };
     let mut p = Parser {
@@ -122,7 +122,7 @@ impl Parser {
     fun count(mut self, at_byte: i64): Result<(), Oops> {
         self.values += 1;
         if self.values > self.limits.values {
-            return Err(oops(ErrorKind.Limit, "more than {self.limits.values} values", at_byte));
+            return Err(oops(ErrorKind.Limit, "more than {self.limits.values} values, the `values` limit `parse_with` can raise", at_byte));
         }
         Ok(())
     }
@@ -223,7 +223,7 @@ impl Parser {
         }
         if c == 91 || c == 123 {
             if depth >= self.limits.depth {
-                return Err(oops(ErrorKind.Limit, "nesting deeper than {self.limits.depth}", start));
+                return Err(oops(ErrorKind.Limit, "nesting deeper than {self.limits.depth}, the `depth` limit `parse_with` can raise", start));
             }
             return if c == 91 { self.array(depth + 1) } else { self.inline(depth + 1) };
         }

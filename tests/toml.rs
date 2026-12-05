@@ -345,12 +345,12 @@ fun main(console: Console) {{
     ));
     assert_eq!(
         out,
-        "Limit: a text larger than 1048576 bytes (line 1, column 1)\nok\nok\n\
-         Limit: nesting deeper than 100 (line 1, column 105)\n\
-         Limit: nesting deeper than 100 (line 1, column 505)\nok\n\
+        "Limit: a text larger than 1048576 bytes, the `bytes` limit `parse_with` can raise (line 1, column 1)\nok\nok\n\
+         Limit: nesting deeper than 100, the `depth` limit `parse_with` can raise (line 1, column 105)\n\
+         Limit: nesting deeper than 100, the `depth` limit `parse_with` can raise (line 1, column 505)\nok\n\
          Limit: a key with more than 100 parts (line 1, column 201)\n\
-         Limit: nesting deeper than 100 (line 1, column 105)\n\
-         Limit: more than 5 values (line 6, column 5)\n\
+         Limit: nesting deeper than 100, the `depth` limit `parse_with` can raise (line 1, column 105)\n\
+         Limit: more than 5 values, the `values` limit `parse_with` can raise (line 6, column 5)\n\
          Overflow: an integer too large for i64: 9223372036854775808 (line 1, column 5)\n\
          Overflow: an integer too large for i64: -9223372036854775809 (line 1, column 5)\n\
          Overflow: an integer too large for i64 (line 1, column 5)\n\
