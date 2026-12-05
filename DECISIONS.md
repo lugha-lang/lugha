@@ -2477,6 +2477,14 @@ Printing sites and `==` reach a type's own plain `show`/`eq` too (`show_instance
 
 **Not now:** a workspace or one lock for several packages; sparse or partial clones; finding a package by name in a repository; plain `v` tags for a folder entry.
 
+### 243. A workspace is a member list and one lock — milestone 330 (PRP-346)
+
+**Decision:** the user's choice (2026-12-06) to take "workspaces of several packages" off section 11's out-of-scope list, in the research's shape: a `lugha.toml` holding only `[workspace] members = ["packages/core", …]` (folders below it, each with its own `lugha.toml`). Every build governed by a member's manifest reads and writes the one `lugha.lock` beside the workspace's manifest, so each git package has one version and one commit across the workspace. A build that resolves something new keeps the lock's entries it didn't use; a fresh resolve takes the highest tag every member's own requirement on that package accepts. Members share nothing else: each keeps its `[package]`, `[packages]`, version, `lugha.api` and doors, imports only what its own manifest lists, and the `ffi` grant stays with the program's own manifest.
+
+**Why:** rapidkoi's six locks had already drifted (kivuli 0.69.1 and 0.69.2, wasmtime 0.2.0 and 0.2.1), so one app built against two versions of a library depending on the folder it was built from. One lock is what Dart, Gleam's proposal, Cargo, Deno and pnpm settled on; an explicit member list is Dart's and Gleam's. Sharing settings is what made Elixir drop umbrellas, so a workspace shares none.
+
+**Not now:** a workspace manifest that is also a package; settings shared by members (versions, `ffi` grants, stack sizes); commands over every member (`lughac test` or `update` of the whole workspace in one run); the language server or VS Code learning about members; two versions of one package; a `--package` flag or a default entry point.
+
 ## OPEN — Requires human input before implementation
 
 None.
