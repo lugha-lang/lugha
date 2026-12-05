@@ -13,6 +13,7 @@ use super::source::Source;
 use super::update;
 
 pub(super) use super::linking::{build, build_shared, default_output, shared_output};
+use crate::check::facts::Facts;
 use crate::check::{self, Checked};
 use crate::codegen::{self, CodegenError, Cpu, Instruments, OptLevel, Target};
 use crate::diagnostic::{Diagnostic, Severity};
@@ -248,21 +249,7 @@ enum Checking {
 
 /// Checks a parsed program `how` it is to be built.
 fn check_parsed(mut front: Front, how: Checking) -> Result<Front, Failure> {
-    // The prelude's array helpers are checked and compiled with every program.
-    let mut prelude_errors = Vec::new();
-    // Past every file loaded, manifests too: a link diagnostic points
-    // into a `lugha.toml` after the checker ran, and must not land in the prelude.
-    let end = front
-        .source
-        .files
-        .iter()
-        .map(|f| f.base + f.text.len() + 1)
-        .max()
-        .unwrap_or(0);
-    modules::with_prelude_at(&mut front.modules, &mut prelude_errors, end);
-    let prelude = front.modules.last().expect("the prelude was just added");
-    front.source.add("<prelude>", prelude.base, &prelude.text);
-    let start = prelude.base;
+    let (start, prelude_errors) = add_prelude(&mut front);
     let units = units(&front.modules);
     let result = match how {
         Checking::Tests(roots) => check::check_test_roots(&units, roots),
@@ -277,11 +264,59 @@ fn check_parsed(mut front: Front, how: Checking) -> Result<Front, Failure> {
             Ok(front)
         }
         Ok(_) => Err(prelude_failure(&front.source, &prelude_errors)),
-        // A mistake inside the prelude is the compiler's, not the program's.
-        Err(errors) => match errors.iter().find(|d| d.span.start >= start) {
-            Some(_) => Err(prelude_failure(&front.source, &errors)),
-            None => Err(Failure::Program(front.source, errors)),
-        },
+        Err(errors) => Err(check_failure(front.source, errors, start)),
+    }
+}
+
+/// Reads, lexes, parses and checks `path` as `lughac check` loads it, its
+/// tests included, and gives what each of its functions takes, does and
+/// reaches, with the warnings found.
+pub(super) fn facts(path: &Path, mode: Mode) -> Result<(Source, Facts, Vec<Diagnostic>), Failure> {
+    // An unreadable file is reported by the load below.
+    let main = std::fs::read(path).is_ok_and(|text| modules::declares_main(&text));
+    let mut front = if main {
+        parsed(path, mode)?
+    } else {
+        parsed_module(path, mode)?
+    };
+    let (start, prelude_errors) = add_prelude(&mut front);
+    let result = check::check_facts(&units(&front.modules));
+    match result {
+        Ok((facts, warnings)) if prelude_errors.is_empty() => {
+            front.warnings.extend(warnings);
+            Ok((front.source, facts, front.warnings))
+        }
+        Ok(_) => Err(prelude_failure(&front.source, &prelude_errors)),
+        Err(errors) => Err(check_failure(front.source, errors, start)),
+    }
+}
+
+/// Adds the prelude to `front` as its last module: its start, and its own
+/// errors, which are the compiler's.
+fn add_prelude(front: &mut Front) -> (usize, Vec<Diagnostic>) {
+    // The prelude's array helpers are checked and compiled with every program.
+    let mut prelude_errors = Vec::new();
+    // Past every file loaded, manifests too: a link diagnostic points
+    // into a `lugha.toml` after the checker ran, and must not land in the prelude.
+    let end = front
+        .source
+        .files
+        .iter()
+        .map(|f| f.base + f.text.len() + 1)
+        .max()
+        .unwrap_or(0);
+    modules::with_prelude_at(&mut front.modules, &mut prelude_errors, end);
+    let prelude = front.modules.last().expect("the prelude was just added");
+    front.source.add("<prelude>", prelude.base, &prelude.text);
+    (prelude.base, prelude_errors)
+}
+
+/// The failure for a check's `errors`: the program's, unless one lies in
+/// the prelude, starting at `start`, which is a compiler bug.
+fn check_failure(source: Source, errors: Vec<Diagnostic>, start: usize) -> Failure {
+    match errors.iter().find(|d| d.span.start >= start) {
+        Some(_) => prelude_failure(&source, &errors),
+        None => Failure::Program(source, errors),
     }
 }
 

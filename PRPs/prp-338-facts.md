@@ -60,7 +60,7 @@ main   prog.la:11   fun main(console: Console, fs: Fs)
   - **reaches**: each distinct thing the functions it calls (transitively) do, once, with the shortest path, as E0445 and E0515 word theirs: `uses Fs: main calls load, which uses Fs`;
   - **pure** in place of the last three when there is nothing to list.
 - A call to a capability's method ends the walk there (`uses Fs`): what the runtime does behind it isn't the program's. A call into std or the prelude that isn't a capability's method is followed, and shown by its own name in paths (`json.parse`), so a std function that prints or takes `Console` is still seen.
-- `--json`: one document, `{"facts": 1, "functions": [...]}`, each function an object with `name`, `kind`, `file`, `line`, `column`, `signature`, `takes` (strings), `does` and `reaches` (objects with `what` and `line`, and `path` for `reaches`). Field order fixed; strings escaped as `src/driver/json.rs` does.
+- `--json`: one document, `{"facts": 1, "functions": [...]}`, each function an object with `name`, `kind`, `file`, `line`, `column`, `signature`, `takes` (strings), `does` (objects with `what`, `by`, what does it, and `line`) and `reaches` (objects with `what` and `path`, the functions from this one to the one doing it). Field order fixed; strings escaped as `src/driver/json.rs` does.
 - A program with errors: the diagnostics as `check` prints them, exit 1, no facts. Exit 2 for bad usage, as every command.
 - The build path is unchanged: facts are worked out only when `lughac facts` asks.
 

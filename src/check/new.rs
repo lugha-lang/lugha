@@ -82,6 +82,7 @@ impl Checker {
             uses: Vec::new(),
             calls: Vec::new(),
             effects: HashMap::new(),
+            capability_calls: HashMap::new(),
             reads: HashMap::new(),
             body_types: HashMap::new(),
             derives: derive::Derives::default(),

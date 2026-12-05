@@ -47,6 +47,7 @@ impl Checker {
             return None;
         };
         self.callees.insert(call.id, format!("{key}.{}", name.name));
+        self.capability_call(key, name);
         Some(Method {
             receiver: req.receiver,
             params: req.params,

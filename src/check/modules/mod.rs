@@ -6,13 +6,15 @@
 mod entries;
 mod lookup;
 
-pub use entries::{check_hostless, check_modules, check_shared, check_test_roots, check_tests};
+pub use entries::{
+    check_facts, check_hostless, check_modules, check_shared, check_test_roots, check_tests,
+};
 
 use std::collections::HashMap;
 
 use super::{Checked, Checker, Instance, Type, liveness};
 use crate::ast::Program;
-use crate::diagnostic::{Diagnostic, Severity};
+use crate::diagnostic::Diagnostic;
 
 /// One module to check: its path segments (empty for the main file) and its tree.
 #[derive(Debug, Clone, Copy)]
@@ -60,29 +62,8 @@ fn check_with(
     tests: Option<usize>,
     (library, hostless): (bool, bool),
 ) -> Result<(Checked, Vec<Diagnostic>), Vec<Diagnostic>> {
-    let (mut checker, monos, layouts, used) = run_with(units, tests.is_some(), library);
-    // Once every body is typed: what `realtime` callbacks reach, and a
-    // module with no host's exports.
-    let realtime = super::realtime::check(units, &checker);
-    checker.diagnostics.extend(realtime);
-    // Only for a program that is otherwise sound: its calls are known.
-    let sound = !checker
-        .diagnostics
-        .iter()
-        .any(|d| d.severity == Severity::Error);
-    if hostless && sound {
-        let found = super::hostless::check(units, &checker);
-        checker.diagnostics.extend(found);
-    }
-    let elements = super::views::plain_elements(&checker);
-    checker.diagnostics.extend(elements);
-    if checker
-        .diagnostics
-        .iter()
-        .any(|d| d.severity == Severity::Error)
-    {
-        return Err(checker.diagnostics);
-    }
+    let (checker, monos, layouts, used) =
+        entries::sound(units, tests.is_some(), (library, hostless))?;
     let (structs, enums) = checker.tables(&layouts);
     let interfaces = checker.interface_methods();
     // Every expression of a valid program has been visited; `Error` is a safe filler.

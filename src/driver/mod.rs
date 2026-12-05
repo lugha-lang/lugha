@@ -11,6 +11,7 @@ mod c_header;
 mod cli;
 mod emulate;
 mod explain;
+mod facts;
 mod fmt;
 mod given;
 mod guard;
@@ -208,6 +209,16 @@ where
                 out.diagnostics(&front.source, &front.warnings);
                 0
             }),
+        Command::Facts {
+            file,
+            json,
+            offline,
+            ..
+        } => pipeline::facts(file, offline_mode(*offline)).map(|(source, facts, warnings)| {
+            out.diagnostics(&source, &warnings);
+            out.print(&facts::render(&facts, &source, *json));
+            0
+        }),
         Command::Update { file, .. } => update::update(file).map(|(source, warnings, notes)| {
             out.diagnostics(&source, &warnings);
             for note in notes {

@@ -51,6 +51,7 @@ mod eq_ord;
 mod errors;
 mod exports;
 mod expr;
+pub mod facts;
 mod float_bits;
 mod float_ops;
 mod flow;
@@ -170,15 +171,14 @@ pub use held::{HELD, crosses_as_held, is_held};
 pub use iface_tables::{InterfaceMethod, InterfaceShape};
 pub use impls::{ImplEntry, Impls, find as find_impl};
 pub use includes::{Included, MAX_INCLUDE};
-pub use input::RESOURCE;
-pub use input::prelude_helper;
+pub use input::{RESOURCE, prelude_helper};
 pub use instances::{Instance, lazy_key};
 pub use iterators::{ITER, Iteration};
 pub use layouts::UNION_MARK;
 pub use members::{Detail, Member, MemberKind, TypeMembers, type_members, value_members};
 pub use modules::{
-    Origin, Unit, check_hostless, check_modules, check_shared, check_test_roots, check_tests,
-    qualify, symbol,
+    Origin, Unit, check_facts, check_hostless, check_modules, check_shared, check_test_roots,
+    check_tests, qualify, symbol,
 };
 pub use ordering::ORDERING;
 pub use overloads::interface_of as operator_interface;
@@ -421,6 +421,8 @@ pub(super) struct Checker {
     calls: Vec<instances::Use>,
     /// What each body does outside the program, by owner.
     effects: HashMap<String, Vec<purity::Effect>>,
+    /// Each call of a capability's method, by owner: what `lughac facts` shows.
+    capability_calls: HashMap<String, Vec<facts::CapabilityCall>>,
     /// The constants each body reads, by owner.
     reads: HashMap<String, Vec<String>>,
     /// Every `derive` block.

@@ -66,6 +66,20 @@ pub(super) enum Command {
         #[arg(long)]
         offline: bool,
     },
+    /// What each function takes, does and reaches, after a type check
+    Facts {
+        /// Source file
+        file: PathBuf,
+        /// One JSON document, for tools
+        #[arg(long)]
+        json: bool,
+        /// Diagnostic format
+        #[arg(long, value_enum, default_value = "human")]
+        diagnostics: Format,
+        /// Run no `git`: every git package must be locked and cached
+        #[arg(long)]
+        offline: bool,
+    },
     /// Fetch every git package's newest matching tag and rewrite `lugha.lock`
     Update {
         /// Source file
@@ -177,6 +191,7 @@ impl Command {
         match self {
             Command::Build { options, .. } | Command::Run { options, .. } => options.diagnostics,
             Command::Check { diagnostics, .. }
+            | Command::Facts { diagnostics, .. }
             | Command::Update { diagnostics, .. }
             | Command::Fmt { diagnostics, .. }
             | Command::Test { diagnostics, .. } => *diagnostics,
@@ -192,6 +207,7 @@ impl Command {
             Command::Build { file, .. }
             | Command::Run { file, .. }
             | Command::Check { file, .. }
+            | Command::Facts { file, .. }
             | Command::Update { file, .. } => Some(file.display().to_string()),
             Command::Skill(_)
             | Command::Init { .. }

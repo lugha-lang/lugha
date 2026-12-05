@@ -1,9 +1,55 @@
 //! The checker's entry points: a program, a program's tests, and a shared
 //! library's exports.
 
-use super::{Unit, check_with};
-use crate::check::Checked;
-use crate::diagnostic::Diagnostic;
+use super::{Unit, check_with, run_with};
+use crate::check::facts::Facts;
+use crate::check::{Checked, Checker, Instance, Type};
+use crate::diagnostic::{Diagnostic, Severity};
+
+/// What the checker, monomorphization and the type tables give a program.
+type Run = (Checker, Vec<Instance>, Vec<Type>, Vec<Type>);
+
+/// Every check of `units` up to codegen's tables, then the whole-program
+/// ones: what `realtime` callbacks reach and, `hostless`, what a module
+/// with no host's exports reach. `tests` checks the tests too; `library`
+/// checks as a shared library's.
+///
+/// # Errors
+///
+/// Every diagnostic found (errors and warnings) when there is at least one error.
+pub(super) fn sound(
+    units: &[Unit],
+    tests: bool,
+    (library, hostless): (bool, bool),
+) -> Result<Run, Vec<Diagnostic>> {
+    let (mut checker, monos, layouts, used) = run_with(units, tests, library);
+    let realtime = crate::check::realtime::check(units, &checker);
+    checker.diagnostics.extend(realtime);
+    let failed = |c: &Checker| c.diagnostics.iter().any(|d| d.severity == Severity::Error);
+    // Only for a program that is otherwise sound: its calls are known.
+    if hostless && !failed(&checker) {
+        let found = crate::check::hostless::check(units, &checker);
+        checker.diagnostics.extend(found);
+    }
+    let elements = crate::check::views::plain_elements(&checker);
+    checker.diagnostics.extend(elements);
+    if failed(&checker) {
+        return Err(checker.diagnostics);
+    }
+    Ok((checker, monos, layouts, used))
+}
+
+/// Type-checks a program, its tests included, as `lughac facts` does, and
+/// gives what each of its functions takes, does and reaches.
+///
+/// # Errors
+///
+/// As [`check_modules`].
+pub fn check_facts(units: &[Unit]) -> Result<(Facts, Vec<Diagnostic>), Vec<Diagnostic>> {
+    let (checker, ..) = sound(units, true, (false, false))?;
+    let facts = crate::check::facts::collect(units, &checker);
+    Ok((facts, checker.diagnostics))
+}
 
 /// Type-checks a whole program of modules, the main file first.
 ///
