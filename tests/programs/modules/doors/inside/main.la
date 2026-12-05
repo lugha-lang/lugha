@@ -1,0 +1,7 @@
+// A program under geo's own manifest, as in test/ or cmd/, belongs to geo:
+// it imports any of its modules, open or not.
+import geo.hidden;
+
+fun main(console: Console) {
+    console.println(hidden.two());
+}

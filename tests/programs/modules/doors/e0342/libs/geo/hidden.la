@@ -1,0 +1,1 @@
+public fun two(): i64 = 2;

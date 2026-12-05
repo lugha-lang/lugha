@@ -1,0 +1,9 @@
+error[E0342]: `geo.shapes` is internal to package `geo`
+  --> tests/programs/modules/doors/no_entry/main.la:2:8
+  |
+2 | import geo.shapes;
+  |        ^^^^^^^^^^ not one of geo's doors
+  |
+  = help: `geo` has no `lib.la`, so none of its modules is open: give it one in its source folder holding `public import shapes;`
+
+For more about E0342, run `lughac explain E0342`.

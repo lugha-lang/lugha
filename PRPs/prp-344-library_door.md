@@ -21,8 +21,7 @@ error[E0342]: `kivuli.styles` is internal to package `kivuli`
 3 | import kivuli.styles;
   |        ^^^^^^^^^^^^^ not one of kivuli's doors
   |
-  = help: kivuli's lib.la opens: kivuli, kivuli.ui, kivuli.testing
-  = help: to open it, kivuli's lib.la would need `public import styles;`
+  = help: kivuli's doors: kivuli, kivuli.ui, kivuli.testing; to open `styles`, kivuli's `lib.la` needs `public import styles;`
 ```
 
 Inside `kivuli` nothing changes: its own modules, and its `test/`, `examples/` and `cmd/` programs, still import any module.
@@ -82,13 +81,13 @@ Each is fixed by adding lines to a `lib.la`, never by changing an import. In thi
 
 ## TESTS
 
-- [ ] `src/modules/doors.rs` unit tests: a door by its path; the entry; a whole re-export with `as`; a nested module (`public import core.render;`); an internal module is E0342 with the doors in the help; a package without `lib.la`; one-step-only (a door's own re-export isn't a door); a package's own modules and a program under its manifest import anything; `std` untouched.
-- [ ] `tests/programs/modules/doors/`: `doors` (entry, a door, an item re-exported by name: prints), `e0342` (an internal module: `.stderr`, exit 1), `no_entry` (a package without `lib.la`: E0342 with the add-a-lib.la help), `inside` (a package's `test/`-style program importing an internal module: runs).
-- [ ] `tests/api.rs` (or its area file): an internal module's public items aren't listed; closing a door is breaking; opening one is minor.
-- [ ] Existing fixtures and inline packages updated so their tests check what they did before; `tests/explain.rs` covers E0342's page.
+- [x] `src/modules/doors.rs` unit tests: a door by its path; the entry; a whole re-export with `as`; a nested module (`public import core.render;`); an internal module is E0342 with the doors in the help; a package without `lib.la`; one-step-only (a door's own re-export isn't a door); a package's own modules and a program under its manifest import anything; `std` untouched.
+- [x] `tests/programs/modules/doors/`: `doors` (entry, a door, an item re-exported by name: prints), `e0342` (an internal module: `.stderr`, exit 1), `no_entry` (a package without `lib.la`: E0342 with the add-a-lib.la help), `inside` (a package's `test/`-style program importing an internal module: runs).
+- [x] `tests/api.rs` (or its area file): an internal module's public items aren't listed; closing a door is breaking; opening one is minor.
+- [x] Existing fixtures and inline packages updated so their tests check what they did before; `tests/explain.rs` covers E0342's page.
 
 ## ACCEPTANCE
 
-- [ ] The OBJECTIVE's example gives exactly the error shown; adding `public import styles;` to kivuli's `lib.la` makes it compile.
-- [ ] `cargo test --lib modules::` and the touched `--test` files pass; each new program case run by hand matches its files; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean; the branch's CI is green.
-- [ ] Spec (section 6's package layout and imports, the error list, §11 row 328, "Changes since v17"), the skill's modules page and `milestone:`, CHANGELOG (Breaking, with the fix: open the module in `lib.la`) updated.
+- [x] The OBJECTIVE's example gives exactly the error shown; adding `public import styles;` to kivuli's `lib.la` makes it compile.
+- [x] `cargo test --lib modules::` and the touched `--test` files pass; each new program case run by hand matches its files; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean; the branch's CI is green.
+- [x] Spec (section 6's package layout and imports, the error list, §11 row 328, "Changes since v17"), the skill's modules page and `milestone:`, CHANGELOG (Breaking, with the fix: open the module in `lib.la`) updated.

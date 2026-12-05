@@ -1,0 +1,3 @@
+// What other packages may import: `geo`, `geo.shapes` and `two`.
+public import shapes;
+public import hidden { two };

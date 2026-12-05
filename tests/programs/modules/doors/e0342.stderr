@@ -1,0 +1,9 @@
+error[E0342]: `geo.hidden` is internal to package `geo`
+  --> tests/programs/modules/doors/e0342/main.la:2:8
+  |
+2 | import geo.hidden;
+  |        ^^^^^^^^^^ not one of geo's doors
+  |
+  = help: geo's doors: geo, geo.shapes; to open `hidden`, geo's `lib.la` needs `public import hidden;`
+
+For more about E0342, run `lughac explain E0342`.

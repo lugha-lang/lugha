@@ -1,0 +1,9 @@
+// Another package reaches geo through its doors: the entry, a module it
+// re-exports whole, and an item it re-exports by name.
+import geo;
+import geo.shapes;
+
+fun main(console: Console) {
+    console.println(shapes.area(geo.two()));
+    console.println(geo.shapes.area(1));
+}

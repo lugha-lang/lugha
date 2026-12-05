@@ -70,6 +70,7 @@ fn the_entry_has_one_name() {
     let (paths, codes) = paths(&[
         ("main.la", b"import geo.lib.x;\nfun main() {}\n"),
         ("lugha.toml", GEO),
+        ("libs/geo/lib.la", b"public import lib.x;\n"),
         ("libs/geo/lib/x.la", b"fun f() {}\n"),
     ]);
     assert_eq!(codes, []);

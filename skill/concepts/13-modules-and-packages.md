@@ -63,6 +63,17 @@ fun main(console: Console) {
   through a function such as `Range.new(lo, hi)`. This is how a type keeps
   a rule like `lo <= hi`.
 - **Re-exports:** `public import a.b { X };` makes `X` part of this module.
+- **A library's doors:** other packages import only its `src/lib.la`
+  (`import geo;`) and the modules `lib.la` re-exports whole. Every other
+  module is internal, however `public` its items are:
+  ```text
+  // geo/src/lib.la
+  public import shapes;          // opens `import geo.shapes;`
+  public import hidden { two };  // opens `geo.two`, not `geo.hidden`
+  ```
+  A package without `lib.la` opens nothing to other packages. Its own
+  modules and its `test/`, `examples/` and `cmd/` programs import any
+  module. `lughac api` lists only the doors.
 - **The standard library** is imported the same way:
   - `std.json`, `std.http`, `std.tls`, `std.crypto` and `std.toml`;
   - `std.math`, `std.random`, `std.task` and `std.time`.
@@ -140,6 +151,10 @@ fun main() {
     let n = tools.secret();
 }
 ```
+
+- **Importing another package's internal module** is E0342. Use what
+  its `lib.la` opens, or, in your own package, open the module there with
+  `public import name;`: the help gives the line.
 
 - **Two imports with the same last name** clash: E0314. Rename one with
   `as`.

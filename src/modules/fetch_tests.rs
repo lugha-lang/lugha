@@ -77,7 +77,7 @@ fn program(requirement: &str) -> PathBuf {
 
 /// `geo` with tags 1.0.0, 1.2.0 and 2.0.0 (commits 1, 2, 3).
 fn geo() -> HashMap<String, Repo> {
-    let shapes = |n: &'static str| vec![("shapes.la", n)];
+    let shapes = |n: &'static str| vec![("shapes.la", n), ("lib.la", "public import shapes;\n")];
     let mut repo = Repo::new();
     repo.insert(
         "1.0.0",
@@ -200,10 +200,17 @@ fn a_git_package_may_list_git_packages() {
         "2.0.0",
         (
             commit(3),
-            vec![("lugha.toml", manifest), ("shapes.la", shapes)],
+            vec![
+                ("lugha.toml", manifest),
+                ("shapes.la", shapes),
+                ("lib.la", "public import shapes;\n"),
+            ],
         ),
     );
-    let ops = vec![("ops.la", "public fun two(): i64 = 2;\n")];
+    let ops = vec![
+        ("ops.la", "public fun two(): i64 = 2;\n"),
+        ("lib.la", "public import ops;\n"),
+    ];
     repos.insert(
         "file:///repos/mathx".into(),
         Repo::from([("1.0.0", (commit(4), ops))]),

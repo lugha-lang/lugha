@@ -56,6 +56,8 @@ pub(super) struct Packages {
     /// The package the root's manifest names, if any: the main file and
     /// its own modules belong to it for visibility.
     pub(super) own: Option<String>,
+    /// What each package's `lib.la` opens to other packages, once read.
+    pub(super) doors: HashMap<String, super::doors::Doors>,
 }
 
 impl Packages {
@@ -73,6 +75,7 @@ impl Packages {
             versions: HashMap::new(),
             required: Vec::new(),
             own: None,
+            doors: HashMap::new(),
         }
     }
 
@@ -97,7 +100,7 @@ impl Packages {
 
     /// Where `package`'s modules start: the main file's folder for `None`,
     /// else the package's folder and its `source`.
-    fn module_root(&self, package: &Option<String>) -> PathBuf {
+    pub(super) fn module_root(&self, package: &Option<String>) -> PathBuf {
         match package {
             None => self.root.clone(),
             Some(name) => self
@@ -344,7 +347,11 @@ impl Packages {
         if package.is_some() && self.local(read, package, first) {
             return Ok((target, Some(clash(first, at))));
         }
-        Ok((target, None))
+        // A module that doesn't exist is E0312 when it is read, not E0342.
+        let closed = exists(read, &target.file)
+            .then(|| self.closed(read, package, &written, at))
+            .flatten();
+        Ok((target, closed))
     }
 }
 

@@ -1,0 +1,6 @@
+// `hidden` is internal to geo: its lib.la re-exports only `two` from it.
+import geo.hidden;
+
+fun main(console: Console) {
+    console.println(hidden.two());
+}

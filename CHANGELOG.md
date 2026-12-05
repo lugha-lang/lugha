@@ -9,6 +9,7 @@ Never deleted. Older entries are never modified.
 ## [Unreleased]
 
 ### Breaking
+- A package's `lib.la` is its only door (milestone 328, PRP-344): another package imports `N` and the modules `N`'s `lib.la` re-exports whole, and nothing else. With `public import ui;` in kivuli's `lib.la`, `import kivuli.ui;` works but `import kivuli.styles;` is now `error[E0342]: \`kivuli.styles\` is internal to package \`kivuli\``, with help naming kivuli's doors and the line its `lib.la` would need. A package without `lib.la` opens nothing to other packages. A library can now split, move or rename its internal modules without breaking anyone, and `lughac api` lists only the doors, so closing one is breaking and opening one minor. The package's own modules and its `test/`, `examples/` and `cmd/` programs still import any module. **To update:** give each package that others import a `lib.la` with a `public import m;` line for each module they import; no import needs changing.
 - `lughac init`'s program layout puts the program in `cmd/main.la` over shared code in `src/` (milestone 327, PRP-343): `src/lib.la` (`import N;`) re-exports `hello` from `src/greeting.la`, `cmd/main.la` imports the package and prints it, and the test, `test/N_test.la`, imports the package too. A second program is one more file, `cmd/admin.la`, built to `./admin`. Run the new program with `lughac run cmd/main.la`; `src/main.la` and `test/greeting_test.la` are no longer written. `--lib` and existing projects are unchanged.
 
 ### Added

@@ -60,6 +60,7 @@ fn source_and_name_apply_to_listed_packages() {
     let files = [
         ("glow/lugha.toml", GLOW),
         ARRAY,
+        ("glow/src/lib.la", "public import array;\n"),
         ("app/lugha.toml", &listed[..]),
         ("app/main.la", &program[..]),
     ];
@@ -71,6 +72,7 @@ fn source_and_name_apply_to_listed_packages() {
     let files = [
         ("glow/lugha.toml", GLOW),
         ARRAY,
+        ("glow/src/lib.la", "public import array;\n"),
         ("app/lugha.toml", &listed[..]),
         ("app/main.la", &program[..]),
     ];
@@ -117,6 +119,7 @@ fn parent_folder_paths_resolve() {
     let files = [
         ("glow/lugha.toml", "[package]\nversion = \"0.1.0\"\n"),
         ("glow/array.la", ""),
+        ("glow/lib.la", "public import array;\n"),
         ("glow/example/lugha.toml", "[packages]\nglowworm = \"..\"\n"),
         (
             "glow/example/main.la",

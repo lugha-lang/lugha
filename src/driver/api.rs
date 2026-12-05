@@ -147,7 +147,8 @@ fn checked(package: &Package, mode: Mode, out: &mut Output) -> Result<(Api, Vec<
     let mut front = pipeline::parse_loaded(loaded)?;
     let (start, prelude_errors) = pipeline::add_prelude(&mut front);
     match check::check_api(&pipeline::units(&front.modules), &package.name) {
-        Ok((api, warnings)) if prelude_errors.is_empty() => {
+        Ok((mut api, warnings)) if prelude_errors.is_empty() => {
+            api.modules.retain(|m| doors(package).contains(&m.path));
             front.warnings.extend(warnings);
             out.diagnostics(&front.source, &front.warnings);
             let own = front
@@ -160,6 +161,20 @@ fn checked(package: &Package, mode: Mode, out: &mut Output) -> Result<(Api, Vec<
         Ok(_) => Err(pipeline::prelude_failure(&front.source, &prelude_errors)),
         Err(errors) => Err(pipeline::check_failure(front.source, errors, start)),
     }
+}
+
+/// The modules other packages may import, as written in an import: the
+/// entry and each module its `lib.la` re-exports whole; none without one.
+/// A `lib.la` that doesn't parse has already failed the check.
+fn doors(package: &Package) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(package.source.join("lib.la")) else {
+        return Vec::new();
+    };
+    let opened = crate::modules::opened_by(&text).unwrap_or_default();
+    let name = &package.name;
+    std::iter::once(name.clone())
+        .chain(opened.iter().map(|p| format!("{name}.{}", p.join("."))))
+        .collect()
 }
 
 /// `api` as `lugha.api` holds it: the format's line, the package's name and

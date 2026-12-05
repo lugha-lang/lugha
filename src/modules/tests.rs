@@ -196,6 +196,7 @@ fn package_imports_resolve_through_the_manifest() {
             "libs/geo/shapes.la",
             b"import util.x;\nfun area(): i64 = 1;\n",
         ),
+        ("libs/geo/lib.la", b"public import shapes;\n"),
         ("libs/geo/util/x.la", b"fun y(): i64 = 2;\n"),
     ]);
     assert!(loaded.diagnostics.is_empty(), "{:?}", codes(&loaded));
@@ -230,7 +231,9 @@ fn a_packages_own_packages_are_not_transitive() {
             "libs/geo/shapes.la",
             b"import mathx.trig;\nfun area(): i64 = 1;\n",
         ),
+        ("libs/geo/lib.la", b"public import shapes;\n"),
         ("libs/mathx/trig.la", b"fun sin(): i64 = 0;\n"),
+        ("libs/mathx/lib.la", b"public import trig;\n"),
     ]);
     // The root doesn't list `mathx`: its import is a missing local module.
     assert_eq!(codes(&loaded), [("E0312", "mathx.trig".to_string())]);
@@ -266,6 +269,7 @@ fn package_mistakes_are_diagnostics() {
         ),
         ("libs/geo/lugha.toml", b"[packages]\nmathx = \"../m2\"\n"),
         ("libs/geo/shapes.la", b"fun f() {}\n"),
+        ("libs/geo/lib.la", b"public import shapes;\n"),
         ("libs/m1/a.la", b"fun f() {}\n"),
         ("libs/m2/a.la", b"fun f() {}\n"),
     ]);
@@ -293,6 +297,8 @@ fn packages_may_import_each_other() {
         ("pb/lugha.toml", b"[packages]\na = \"../pa\"\n"),
         ("pa/x.la", b"import b.y;\nfun f() {}\n"),
         ("pb/y.la", b"import a.x;\nfun g() {}\n"),
+        ("pa/lib.la", b"public import x;\n"),
+        ("pb/lib.la", b"public import y;\n"),
     ]);
     assert!(loaded.diagnostics.is_empty(), "{:?}", codes(&loaded));
     assert_eq!(paths(&loaded), ["", "a.x", "b.y"]);

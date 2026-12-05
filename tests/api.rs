@@ -263,17 +263,22 @@ fn a_lugha_api_that_is_a_link_is_exit_two() {
 }
 
 #[test]
-fn every_module_of_the_package_is_recorded_in_path_order() {
+fn the_entry_and_its_doors_are_recorded_in_path_order() {
     let dir = package(
         MANIFEST,
         &[
-            ("lib.la", "public fun area(): i64 = 1;\n"),
+            (
+                "lib.la",
+                "public import util;\npublic fun area(): i64 = 1;\n",
+            ),
             ("util.la", "public fun twice(x: i64): i64 = x * 2;\n"),
+            ("hidden.la", "public fun inside(): i64 = 0;\n"),
             ("main.la", "fun main() {}\n"),
         ],
     );
     let out = lughac(&dir.0, &["api"]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    // `hidden` is internal: no other package can import it.
     assert_eq!(
         text(&out.stdout),
         "lugha-api 1
@@ -281,9 +286,31 @@ package geo 1.2.0
 
 module geo
   fun area(): i64
+  re-export module geo.util as util
 
 module geo.util
   fun twice(i64): i64
 "
     );
+}
+
+#[test]
+fn closing_a_door_is_breaking_and_opening_one_minor() {
+    let dir = package(
+        MANIFEST,
+        &[
+            ("lib.la", "public fun area(): i64 = 1;\n"),
+            ("util.la", "public fun twice(x: i64): i64 = x * 2;\n"),
+        ],
+    );
+    let verdict = |lib: &str| {
+        let wrote = lughac(&dir.0, &["api", "--write"]);
+        assert_eq!(wrote.status.code(), Some(0), "{}", text(&wrote.stderr));
+        edit(&dir, lib);
+        text(&lughac(&dir.0, &["api", "--check"]).stdout)
+    };
+    let opened = verdict("public import util;\npublic fun area(): i64 = 1;\n");
+    assert!(opened.contains("verdict: minor"), "{opened}");
+    let closed = verdict("public fun area(): i64 = 1;\n");
+    assert!(closed.contains("verdict: breaking"), "{closed}");
 }

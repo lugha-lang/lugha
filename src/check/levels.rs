@@ -139,6 +139,7 @@ mod tests {
             ("main.la", main.as_str()),
             ("lugha.toml", MANIFEST),
             ("libs/geo/shapes.la", GEO),
+            ("libs/geo/lib.la", "public import shapes;\n"),
         ])
     }
 
@@ -151,6 +152,7 @@ mod tests {
             ("main.la", main),
             ("lugha.toml", MANIFEST),
             ("libs/geo/shapes.la", GEO),
+            ("libs/geo/lib.la", "public import shapes;\n"),
         ]);
     }
 
@@ -189,6 +191,7 @@ mod tests {
             ("main.la", main),
             ("lugha.toml", MANIFEST),
             ("libs/geo/shapes.la", GEO),
+            ("libs/geo/lib.la", "public import shapes;\n"),
         ]);
         assert_eq!(found.iter().map(|(c, _)| *c).collect::<Vec<_>>(), ["E0422"]);
     }

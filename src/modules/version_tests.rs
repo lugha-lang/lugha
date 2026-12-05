@@ -5,11 +5,16 @@ use super::tests::{codes, run};
 
 const MAIN: &[u8] = b"import geo.shapes;\nfun main() {}\n";
 const SHAPES: (&str, &[u8]) = ("libs/geo/shapes.la", b"public fun area(): i64 = 1;\n");
+const LIB: (&str, &[u8]) = ("libs/geo/lib.la", b"public import shapes;\n");
 
 fn check(required: &str, geo_manifest: Option<&str>) -> Vec<(&'static str, String)> {
     let root = format!("[packages]\ngeo = {{ path = \"libs/geo\", version = \"{required}\" }}\n");
-    let mut files: Vec<(&str, &[u8])> =
-        vec![("main.la", MAIN), ("lugha.toml", root.as_bytes()), SHAPES];
+    let mut files: Vec<(&str, &[u8])> = vec![
+        ("main.la", MAIN),
+        ("lugha.toml", root.as_bytes()),
+        SHAPES,
+        LIB,
+    ];
     if let Some(text) = geo_manifest {
         files.push(("libs/geo/lugha.toml", text.as_bytes()));
     }

@@ -1,0 +1,6 @@
+// geo has no lib.la, so none of its modules is open to other packages.
+import geo.shapes;
+
+fun main(console: Console) {
+    console.println(shapes.area(1));
+}

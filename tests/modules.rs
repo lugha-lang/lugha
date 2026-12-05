@@ -244,7 +244,8 @@ fn with_package(manifest: &str) -> Fixture {
         .file(
             "libs/geo/shapes.la",
             "public fun area(r: f64): f64 = 3.0 * r * r;\n",
-        );
+        )
+        .file("libs/geo/lib.la", "public import shapes;\n");
     f
 }
 

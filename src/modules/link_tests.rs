@@ -9,6 +9,7 @@ use super::tests::{codes, run};
 
 const IMPORTS_GEO: &[u8] = b"import geo.shapes;\nfun main() {}\n";
 const SHAPES: (&str, &[u8]) = ("libs/geo/shapes.la", b"public fun area(): i64 = 1;\n");
+const LIB: (&str, &[u8]) = ("libs/geo/lib.la", b"public import shapes;\n");
 
 #[test]
 fn the_programs_table_comes_with_its_folder() {
@@ -38,6 +39,7 @@ fn an_imported_packages_table_follows_the_programs() {
         ("main.la", IMPORTS_GEO),
         ("lugha.toml", root.as_bytes()),
         SHAPES,
+        LIB,
         ("libs/geo/lugha.toml", b"[link]\nlibs = [\"geos\"]\n"),
     ])
     .unwrap_or_else(|e| panic!("{e}"));

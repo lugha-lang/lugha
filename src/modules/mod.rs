@@ -8,6 +8,10 @@
 //! so a `Span` still needs no file id; the driver maps offsets back.
 
 pub mod cache;
+mod doors;
+pub use doors::opened_by;
+#[cfg(test)]
+mod doors_tests;
 #[cfg(test)]
 mod entry_tests;
 pub mod fetch;

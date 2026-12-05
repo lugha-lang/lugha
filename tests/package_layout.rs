@@ -54,6 +54,7 @@ fn library() -> Temp {
     Temp::with(&[
         ("glow/lugha.toml", MANIFEST),
         ("glow/src/array.la", ARRAY),
+        ("glow/src/lib.la", "public import array;\n"),
         ("glow/examples/basics.la", BASICS),
     ])
 }
@@ -203,6 +204,7 @@ fn a_programs_in_test_sees_its_packages_package_level_items() {
     let outside = Temp::with(&[
         ("glow/lugha.toml", MANIFEST),
         ("glow/src/diff.la", diff),
+        ("glow/src/lib.la", "public import diff;\n"),
         ("app/lugha.toml", "[packages]\nglowworm = \"../glow\"\n"),
         (
             "app/main.la",
@@ -224,6 +226,7 @@ fn a_package_file_imports_its_dependencies_from_any_folder() {
         ("kiv/src/live.la", live),
         ("dep/lugha.toml", "[package]\nname = \"dep\"\n"),
         ("dep/raw.la", "public fun one(): i64 = 1;\n"),
+        ("dep/lib.la", "public import raw;\n"),
     ]);
     let kiv = t.0.join("kiv");
     for (cwd, file) in [(kiv.clone(), "src/live.la"), (kiv.join("src"), "live.la")] {

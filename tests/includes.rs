@@ -126,6 +126,7 @@ fn a_package_includes_from_its_own_folder() {
             "public fun word(): string = include_str(\"word.txt\");\n",
         ),
         ("lib/word.txt", "from lib"),
+        ("lib/lib.la", "public import words;\n"),
         ("app/lugha.toml", "[packages]\nlib = \"../lib\"\n"),
         ("app/word.txt", "from app"),
         (
@@ -150,6 +151,7 @@ fn a_package_cant_reach_the_program_using_it() {
             "lib/words.la",
             "public fun word(): string = include_str(\"../app/secret.txt\");\n",
         ),
+        ("lib/lib.la", "public import words;\n"),
         ("app/lugha.toml", "[packages]\nlib = \"../lib\"\n"),
         ("app/secret.txt", "secret"),
         (
