@@ -76,7 +76,7 @@ fn a_program_is_created_checked_and_run() {
          created oyster/cmd/main.la\n\
          created oyster/test/oyster_test.la\n\
          created oyster/.gitignore\n\
-         run it with: lughac run oyster/cmd/main.la\n\
+         run it with: cd oyster && lughac run\n\
          test it with: lughac test oyster\n\
          tip: lughac skill --install teaches Claude Code Lugha\n"
     );
@@ -95,6 +95,18 @@ fn a_program_is_created_checked_and_run() {
     assert!(
         manifest.contains("[package]\nname = \"oyster\"\nversion = \"0.1.0\"\nsource = \"src\"\n"),
         "{manifest}"
+    );
+    assert!(
+        manifest.ends_with("\n[programs]\nmain = \"cmd/main.la\"\n"),
+        "{manifest}"
+    );
+    // From inside the package, `lughac run` needs no file.
+    let plain = lughac(&t.0.join("oyster"), &t.0, &["run"]);
+    assert_eq!(
+        text(&plain.stdout),
+        "Hello, world, from oyster!\n",
+        "{}",
+        text(&plain.stderr)
     );
     let check = lughac(&t.0, &t.0, &["check", "oyster/cmd/main.la"]);
     assert_eq!(check.status.code(), Some(0), "{}", text(&check.stderr));
@@ -123,17 +135,22 @@ fn a_second_program_is_one_more_file_in_cmd() {
         "import notes;\n\nfun main(console: Console) {\n    console.println(notes.hello(\"admin\"));\n}\n",
     )
     .unwrap();
-    let run = lughac(&dir, &t.0, &["run", "cmd/admin.la"]);
+    let manifest = std::fs::read_to_string(dir.join("lugha.toml")).unwrap();
+    std::fs::write(
+        dir.join("lugha.toml"),
+        format!("{manifest}admin = \"cmd/admin.la\"\n"),
+    )
+    .unwrap();
+    let run = lughac(&dir, &t.0, &["run", "admin"]);
     assert_eq!(
         text(&run.stdout),
         "Hello, admin, from notes!\n",
         "{}",
         text(&run.stderr)
     );
-    // Each program builds to its file's name; the first is the one
-    // `.gitignore` names.
-    for (file, exe) in [("cmd/main.la", "main"), ("cmd/admin.la", "admin")] {
-        let built = lughac(&dir, &t.0, &["build", file]);
+    // Each program builds to its name; the first is the one `.gitignore` names.
+    for exe in ["main", "admin"] {
+        let built = lughac(&dir, &t.0, &["build", exe]);
         assert_eq!(built.status.code(), Some(0), "{}", text(&built.stderr));
         let named = if cfg!(windows) {
             format!("{exe}.exe")
@@ -230,7 +247,7 @@ fn the_current_folder_gives_the_name() {
          created cmd/main.la\n\
          created test/glowworm_test.la\n\
          created .gitignore\n\
-         run it with: lughac run cmd/main.la\n\
+         run it with: lughac run\n\
          test it with: lughac test\n\
          tip: lughac skill --install teaches Claude Code Lugha\n"
     );
@@ -353,7 +370,7 @@ fn existing_files_are_kept_byte_for_byte() {
          kept    tool/cmd/main.la (already exists)\n\
          kept    tool/test/tool_test.la (already exists)\n\
          kept    tool/.gitignore (already exists)\n\
-         run it with: lughac run tool/cmd/main.la\n\
+         run it with: cd tool && lughac run\n\
          test it with: lughac test tool\n\
          tip: lughac skill --install teaches Claude Code Lugha\n"
     );

@@ -8,6 +8,7 @@
 use super::inline::{self, Place};
 use super::link_table::LinkTable;
 use super::package_table::PackageTable;
+use super::program_table::ProgramTable;
 use super::version::Requirement;
 use crate::diagnostic::Diagnostic;
 use crate::span::Span;
@@ -46,6 +47,8 @@ pub struct Manifest {
     pub package: PackageTable,
     /// The `[link]` table.
     pub link: LinkTable,
+    /// The `[programs]` table.
+    pub programs: ProgramTable,
 }
 
 /// Which table the lines belong to.
@@ -55,6 +58,7 @@ enum Table {
     Packages,
     Package,
     Link,
+    Programs,
 }
 
 /// The manifest `text`, which starts at offset `base`, and an E0321 for
@@ -63,6 +67,7 @@ pub fn parse(text: &str, base: usize) -> (Manifest, Vec<Diagnostic>) {
     let (mut entries, mut errors): (Vec<Entry>, Vec<Diagnostic>) = (Vec::new(), Vec::new());
     let mut package = PackageTable::default();
     let mut link = LinkTable::default();
+    let mut programs = ProgramTable::default();
     let (mut table, mut seen) = (Table::None, Vec::new());
     let mut start = 0;
     for raw in text.split_inclusive('\n') {
@@ -79,6 +84,7 @@ pub fn parse(text: &str, base: usize) -> (Manifest, Vec<Diagnostic>) {
             "[packages]" => Some(Table::Packages),
             "[package]" => Some(Table::Package),
             "[link]" => Some(Table::Link),
+            "[programs]" => Some(Table::Programs),
             _ => None,
         };
         if code == "[workspace]" {
@@ -98,6 +104,12 @@ pub fn parse(text: &str, base: usize) -> (Manifest, Vec<Diagnostic>) {
         }
         if table == Table::Package {
             if let Err(why) = package.line(code) {
+                errors.push(malformed(why, span));
+            }
+            continue;
+        }
+        if table == Table::Programs {
+            if let Err(why) = programs.line(code, span) {
                 errors.push(malformed(why, span));
             }
             continue;
@@ -140,6 +152,7 @@ pub fn parse(text: &str, base: usize) -> (Manifest, Vec<Diagnostic>) {
         entries,
         package,
         link,
+        programs,
     };
     (manifest, errors)
 }

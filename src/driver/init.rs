@@ -76,7 +76,13 @@ fn create(request: &Request, stdout: &mut dyn Write) -> Result<(), InitError> {
     // program's code lives there too, shared by its programs in `cmd/`:
     // a test can't import the file holding `main` (E0304), and a second
     // program is one more file beside the first.
-    let mut files = vec![("lugha.toml".to_string(), manifest(&name))];
+    let mut text = manifest(&name);
+    if !request.lib {
+        // The program `lughac run` takes without a file; a second one is a
+        // line below it.
+        text.push_str("\n[programs]\nmain = \"cmd/main.la\"\n");
+    }
+    let mut files = vec![("lugha.toml".to_string(), text)];
     if request.lib {
         files.push(("src/lib.la".to_string(), library(&name)));
         files.push(("examples/hello.la".to_string(), example(&name)));
@@ -129,13 +135,17 @@ fn create(request: &Request, stdout: &mut dyn Write) -> Result<(), InitError> {
         // `driver::run`'s writer keeps a failed write and exits 2; the files stay written.
         let _ = writeln!(stdout, "{line}");
     }
-    let (what, file) = if request.lib {
-        ("run the example with", under("examples/hello.la"))
-    } else {
-        ("run it with", under("cmd/main.la"))
-    };
     // `driver::run`'s writer keeps a failed write here too.
-    let _ = writeln!(stdout, "{what}: lughac run {}", file.display());
+    let _ = match (request.lib, request.folder) {
+        (true, _) => writeln!(
+            stdout,
+            "run the example with: lughac run {}",
+            under("examples/hello.la").display()
+        ),
+        // `lughac run` finds the program from inside the package.
+        (false, Some(f)) => writeln!(stdout, "run it with: cd {} && lughac run", f.display()),
+        (false, None) => writeln!(stdout, "run it with: lughac run"),
+    };
     let _ = match request.folder {
         Some(f) => writeln!(stdout, "test it with: lughac test {}", f.display()),
         None => writeln!(stdout, "test it with: lughac test"),
@@ -215,7 +225,7 @@ fn manifest(name: &str) -> String {
 
 fn program(name: &str) -> String {
     format!(
-        "// {name}: a Lugha program. Run it with `lughac run cmd/main.la`.\n\
+        "// {name}: a Lugha program. Run it with `lughac run`.\n\
          import {name};\n\
          \n\
          fun main(console: Console) {{\n    console.println({name}.hello(\"world\"));\n}}\n"

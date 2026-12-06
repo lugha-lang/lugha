@@ -29,6 +29,7 @@ pub mod package_table;
 mod packages;
 mod parse;
 pub(crate) mod paths;
+pub mod program_table;
 mod resolve;
 #[cfg(test)]
 mod roots_tests;

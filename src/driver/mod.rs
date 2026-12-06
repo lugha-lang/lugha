@@ -27,6 +27,7 @@ mod json;
 mod linking;
 mod lsp;
 mod pipeline;
+mod programs;
 mod render;
 mod skill;
 mod skill_install;
@@ -116,174 +117,194 @@ where
         let _ = write!(stderr, "{}", error.render());
         return 2;
     }
+    let mut cli = cli;
+    let refused = match programs::settle(&mut cli.command) {
+        Ok(()) => None,
+        Err(programs::Refusal::Program(failure)) => Some(failure),
+        Err(programs::Refusal::Usage(message)) => {
+            let error = <Cli as clap::CommandFactory>::command()
+                .error(clap::error::ErrorKind::MissingRequiredArgument, message);
+            // Nowhere better to report it; the exit code still says so.
+            let _ = write!(stderr, "{}", error.render());
+            return 2;
+        }
+    };
     let format = cli.command.format();
     let mut out = Output {
         stdout,
         stderr,
         format,
     };
-    let result = match &cli.command {
-        Command::Build {
-            file,
-            output,
-            emit,
-            target,
-            shared,
-            jni,
-            jni_lang,
-            options,
-        } => {
-            let target = target.map_or(Target::native(), Into::into);
-            // A musl build is static: there is no shared library to make.
-            // A WebAssembly module is a library: there is no executable.
-            let refused = if *shared && target.triple().ends_with("-musl") {
-                Some("`--shared` needs a target with shared libraries: musl builds are static")
-            } else if !*shared && emit.is_none() && target.is_wasm() {
-                Some(
-                    "a build for wasm32-unknown-unknown makes a module of the functions its host calls: add `--shared`",
-                )
-            } else if jni.is_some() && target.is_wasm() {
-                Some("`--jni` makes a library Java loads, which a WebAssembly module isn't")
-            } else {
-                None
-            };
-            if let Some(message) = refused {
-                let error = <Cli as clap::CommandFactory>::command()
-                    .error(clap::error::ErrorKind::ArgumentConflict, message);
-                // Nowhere better to report it; the exit code still says so.
-                let _ = write!(out.stderr, "{}", error.render());
-                return 2;
-            }
-            let code = (
-                options.opt,
-                options.cpu(),
+    let result = match refused {
+        Some(failure) => Err(failure),
+        None => match &cli.command {
+            Command::Build {
+                file,
+                output,
+                emit,
                 target,
-                cli::instruments_from_env(),
-            );
-            // A class Java can hold, `com.example.Words`.
-            if let Some(class) = jni.as_deref().filter(|c| !jni::valid_class(c)) {
-                let message = format!(
-                    "`--jni {class}` needs a class name Java can hold: identifiers joined by `.`, as `com.example.Words`"
-                );
-                let error = <Cli as clap::CommandFactory>::command()
-                    .error(clap::error::ErrorKind::InvalidValue, message);
-                // Nowhere better to report it; the exit code still says so.
-                let _ = write!(out.stderr, "{}", error.render());
-                return 2;
-            }
-            let lang = match jni_lang {
-                Some(cli::JniLang::Java) => jni::Lang::Java,
-                _ => jni::Lang::Kotlin,
-            };
-            build::build(
-                &mut out,
-                (file, *shared, jni.as_deref().map(|c| (c, lang))),
-                output.as_deref(),
-                *emit,
-                (code, options.mode()),
-            )
-        }
-        Command::Run {
-            file,
-            target,
-            options,
-            args,
-        } => {
-            let target = target.map_or(Target::native(), Into::into);
-            // Before building: a missing emulator is found in a moment.
-            match emulate::runner(target) {
-                Err(message) => {
-                    out.error(&message);
-                    Ok(2)
+                shared,
+                jni,
+                jni_lang,
+                options,
+                ..
+            } => {
+                let target = target.map_or(Target::native(), Into::into);
+                // A musl build is static: there is no shared library to make.
+                // A WebAssembly module is a library: there is no executable.
+                let refused = if *shared && target.triple().ends_with("-musl") {
+                    Some("`--shared` needs a target with shared libraries: musl builds are static")
+                } else if !*shared && emit.is_none() && target.is_wasm() {
+                    Some(
+                        "a build for wasm32-unknown-unknown makes a module of the functions its host calls: add `--shared`",
+                    )
+                } else if jni.is_some() && target.is_wasm() {
+                    Some("`--jni` makes a library Java loads, which a WebAssembly module isn't")
+                } else {
+                    None
+                };
+                if let Some(message) = refused {
+                    let error = <Cli as clap::CommandFactory>::command()
+                        .error(clap::error::ErrorKind::ArgumentConflict, message);
+                    // Nowhere better to report it; the exit code still says so.
+                    let _ = write!(out.stderr, "{}", error.render());
+                    return 2;
                 }
-                Ok(runner) => pipeline::front(file, options.mode()).and_then(|front| {
-                    out.diagnostics(&front.source, &front.warnings);
-                    let code = (
-                        options.opt,
-                        options.cpu(),
-                        target,
-                        cli::instruments_from_env(),
+                let code = (
+                    options.opt,
+                    options.cpu(),
+                    target,
+                    cli::instruments_from_env(),
+                );
+                // A class Java can hold, `com.example.Words`.
+                if let Some(class) = jni.as_deref().filter(|c| !jni::valid_class(c)) {
+                    let message = format!(
+                        "`--jni {class}` needs a class name Java can hold: identifiers joined by `.`, as `com.example.Words`"
                     );
-                    pipeline::run(&front, code, &runner, args)
-                }),
+                    let error = <Cli as clap::CommandFactory>::command()
+                        .error(clap::error::ErrorKind::InvalidValue, message);
+                    // Nowhere better to report it; the exit code still says so.
+                    let _ = write!(out.stderr, "{}", error.render());
+                    return 2;
+                }
+                let lang = match jni_lang {
+                    Some(cli::JniLang::Java) => jni::Lang::Java,
+                    _ => jni::Lang::Kotlin,
+                };
+                build::build(
+                    &mut out,
+                    (file, *shared, jni.as_deref().map(|c| (c, lang))),
+                    output.as_deref(),
+                    *emit,
+                    (code, options.mode()),
+                )
             }
-        }
-        Command::Check { file, offline, .. } => pipeline::front_check(file, offline_mode(*offline))
-            .map(|front| {
-                out.diagnostics(&front.source, &front.warnings);
+            Command::Run {
+                file,
+                target,
+                options,
+                args,
+                ..
+            } => {
+                let target = target.map_or(Target::native(), Into::into);
+                // Before building: a missing emulator is found in a moment.
+                match emulate::runner(target) {
+                    Err(message) => {
+                        out.error(&message);
+                        Ok(2)
+                    }
+                    Ok(runner) => pipeline::front(file, options.mode()).and_then(|front| {
+                        out.diagnostics(&front.source, &front.warnings);
+                        let code = (
+                            options.opt,
+                            options.cpu(),
+                            target,
+                            cli::instruments_from_env(),
+                        );
+                        pipeline::run(&front, code, &runner, args)
+                    }),
+                }
+            }
+            Command::Check { file, offline, .. } => {
+                pipeline::front_check(file, offline_mode(*offline)).map(|front| {
+                    out.diagnostics(&front.source, &front.warnings);
+                    0
+                })
+            }
+            Command::Facts {
+                file,
+                json,
+                offline,
+                ..
+            } => pipeline::facts(file, offline_mode(*offline)).map(|(source, facts, warnings)| {
+                out.diagnostics(&source, &warnings);
+                out.print(&facts::render(&facts, &source, *json));
                 0
             }),
-        Command::Facts {
-            file,
-            json,
-            offline,
-            ..
-        } => pipeline::facts(file, offline_mode(*offline)).map(|(source, facts, warnings)| {
-            out.diagnostics(&source, &warnings);
-            out.print(&facts::render(&facts, &source, *json));
-            0
-        }),
-        Command::Api {
-            path,
-            write,
-            check,
-            offline,
-            ..
-        } => {
-            let action = match (write, check) {
-                (true, _) => api::Action::Write,
-                (_, true) => api::Action::Check,
-                _ => api::Action::Print,
-            };
-            api::api(path.as_deref(), action, offline_mode(*offline), &mut out)
-        }
-        Command::Update { file, .. } => update::update(file).map(|(source, warnings, notes)| {
-            out.diagnostics(&source, &warnings);
-            for note in notes {
-                out.print(&note);
+            Command::Api {
+                path,
+                write,
+                check,
+                offline,
+                ..
+            } => {
+                let action = match (write, check) {
+                    (true, _) => api::Action::Write,
+                    (_, true) => api::Action::Check,
+                    _ => api::Action::Print,
+                };
+                api::api(path.as_deref(), action, offline_mode(*offline), &mut out)
             }
-            0
-        }),
-        Command::Fmt { paths, check, .. } => Ok(fmt::fmt(paths, *check, &mut out)),
-        Command::Test {
-            paths,
-            filter,
-            exact,
-            integration,
-            timeout,
-            list,
-            json,
-            cpu,
-            target,
-            shuffle,
-            ..
-        } => Ok(test::test(
-            &test::Request {
+            Command::Update { file, .. } => {
+                update::update(file).map(|(source, warnings, notes)| {
+                    out.diagnostics(&source, &warnings);
+                    for note in notes {
+                        out.print(&note);
+                    }
+                    0
+                })
+            }
+            Command::Fmt { paths, check, .. } => Ok(fmt::fmt(paths, *check, &mut out)),
+            Command::Test {
                 paths,
-                filters: filter,
-                exact: *exact,
-                integration: *integration,
-                timeout: std::time::Duration::from_secs(*timeout),
-                list: *list,
-                json: *json,
-                cpu: cpu.map_or(Cpu::default(), Into::into),
-                target: target.map_or(Target::native(), Into::into),
-                shuffle: shuffle.map(|seed| seed.unwrap_or_else(test::draw_seed)),
-            },
-            &mut out,
-        )),
-        Command::Explain { code } => Ok(explain::run(code.as_deref(), out.stdout, out.stderr)),
-        Command::Skill(request) => Ok(skill::run(request, out.stdout, out.stderr)),
-        Command::Lsp => Ok(lsp::serve(out.stderr)),
-        Command::Init { folder, lib, name } => Ok(init::init(
-            &init::Request {
-                folder: folder.as_deref(),
-                lib: *lib,
-                name: name.as_deref(),
-            },
-            out.stdout,
-            out.stderr,
-        )),
+                filter,
+                exact,
+                integration,
+                timeout,
+                list,
+                json,
+                cpu,
+                target,
+                shuffle,
+                ..
+            } => Ok(test::test(
+                &test::Request {
+                    paths,
+                    filters: filter,
+                    exact: *exact,
+                    integration: *integration,
+                    timeout: std::time::Duration::from_secs(*timeout),
+                    list: *list,
+                    json: *json,
+                    cpu: cpu.map_or(Cpu::default(), Into::into),
+                    target: target.map_or(Target::native(), Into::into),
+                    shuffle: shuffle.map(|seed| seed.unwrap_or_else(test::draw_seed)),
+                },
+                &mut out,
+            )),
+            Command::Explain { code } => Ok(explain::run(code.as_deref(), out.stdout, out.stderr)),
+            Command::Skill(request) => Ok(skill::run(request, out.stdout, out.stderr)),
+            Command::Lsp => Ok(lsp::serve(out.stderr)),
+            Command::Init { folder, lib, name } => Ok(init::init(
+                &init::Request {
+                    folder: folder.as_deref(),
+                    lib: *lib,
+                    name: name.as_deref(),
+                },
+                out.stdout,
+                out.stderr,
+            )),
+        },
     };
     match result {
         Ok(code) => code,

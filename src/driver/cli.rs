@@ -19,7 +19,11 @@ pub(super) struct Cli {
 pub(super) enum Command {
     /// Compile and link an executable
     Build {
-        /// Source file
+        /// The program: a `.la` file, or a name from `[programs]` in `lugha.toml` [default: the first listed]
+        #[arg(value_name = "PROGRAM")]
+        program: Option<PathBuf>,
+        /// The main file `program` names, once picked.
+        #[arg(skip)]
         file: PathBuf,
         /// Output path [default: the file name without its extension]
         #[arg(short = 'o', value_name = "OUT")]
@@ -44,7 +48,11 @@ pub(super) enum Command {
     },
     /// Build to a temporary file and run it
     Run {
-        /// Source file
+        /// The program: a `.la` file, or a name from `[programs]` in `lugha.toml` [default: the first listed]
+        #[arg(value_name = "PROGRAM")]
+        program: Option<PathBuf>,
+        /// The main file `program` names, once picked.
+        #[arg(skip)]
         file: PathBuf,
         /// The platform to build for, run under qemu for another CPU [default: this machine]
         #[arg(long, value_enum)]
@@ -57,7 +65,11 @@ pub(super) enum Command {
     },
     /// Lex, parse and type-check only, reporting errors
     Check {
-        /// Source file
+        /// The program: a `.la` file, or a name from `[programs]` in `lugha.toml` [default: the first listed]
+        #[arg(value_name = "PROGRAM")]
+        program: Option<PathBuf>,
+        /// The main file `program` names, once picked.
+        #[arg(skip)]
         file: PathBuf,
         /// Diagnostic format
         #[arg(long, value_enum, default_value = "human")]
@@ -68,7 +80,11 @@ pub(super) enum Command {
     },
     /// What each function takes, does and reaches, after a type check
     Facts {
-        /// Source file
+        /// The program: a `.la` file, or a name from `[programs]` in `lugha.toml` [default: the first listed]
+        #[arg(value_name = "PROGRAM")]
+        program: Option<PathBuf>,
+        /// The main file `program` names, once picked.
+        #[arg(skip)]
         file: PathBuf,
         /// One JSON document, for tools
         #[arg(long)]
@@ -99,7 +115,11 @@ pub(super) enum Command {
     },
     /// Fetch every git package's newest matching tag and rewrite `lugha.lock`
     Update {
-        /// Source file
+        /// The program: a `.la` file, or a name from `[programs]` in `lugha.toml` [default: the first listed]
+        #[arg(value_name = "PROGRAM")]
+        program: Option<PathBuf>,
+        /// The main file `program` names, once picked.
+        #[arg(skip)]
         file: PathBuf,
         /// Diagnostic format
         #[arg(long, value_enum, default_value = "human")]
@@ -219,14 +239,18 @@ impl Command {
         }
     }
 
-    /// The source file the command reads, as given.
+    /// The program the command reads, as given.
     pub(super) fn file(&self) -> Option<String> {
         match self {
-            Command::Build { file, .. }
-            | Command::Run { file, .. }
-            | Command::Check { file, .. }
-            | Command::Facts { file, .. }
-            | Command::Update { file, .. } => Some(file.display().to_string()),
+            Command::Build { program, .. }
+            | Command::Run { program, .. }
+            | Command::Check { program, .. }
+            | Command::Facts { program, .. }
+            | Command::Update { program, .. } => Some(
+                program
+                    .as_ref()
+                    .map_or("the default program".into(), |p| p.display().to_string()),
+            ),
             Command::Skill(_)
             | Command::Init { .. }
             | Command::Lsp

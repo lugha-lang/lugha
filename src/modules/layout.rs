@@ -87,20 +87,40 @@ pub fn module_path(
 /// never read, and at a workspace's manifest, which is no program's.
 /// `root` itself when nothing is found.
 pub(super) fn manifest_folder(root: &Path, read: &mut Read<'_>, env: &LoadEnv) -> PathBuf {
+    match governing(root, read, env) {
+        Governing::Manifest(dir) => dir,
+        Governing::Workspace(_) | Governing::Nothing => root.to_path_buf(),
+    }
+}
+
+/// What the manifest lookup from a folder finds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Governing {
+    /// The folder of the package manifest governing it.
+    Manifest(PathBuf),
+    /// The folder of a workspace's manifest, where the lookup ended.
+    Workspace(PathBuf),
+    /// No manifest within the lookup's bounds.
+    Nothing,
+}
+
+/// The manifest governing files in `root`, found as [`manifest_folder`]
+/// finds it, or the workspace's manifest that ended the lookup.
+pub fn governing(root: &Path, read: &mut Read<'_>, env: &LoadEnv) -> Governing {
     let mut dir = root.to_path_buf();
     loop {
         let file = dir.join(MANIFEST);
-        // A workspace's manifest governs no program: the lookup ends there.
-        if exists(read, &file) && super::workspace::is_workspace_file(read, &file) {
-            return root.to_path_buf();
-        }
         if exists(read, &file) {
-            return dir;
+            // A workspace's manifest governs no program: the lookup ends there.
+            return match super::workspace::is_workspace_file(read, &file) {
+                true => Governing::Workspace(dir),
+                false => Governing::Manifest(dir),
+            };
         }
         let absolute = normalized(&env.cwd.join(&dir));
         let boundary = exists(read, &dir.join(".git")) || env.home.as_deref() == Some(&absolute);
         if boundary || absolute.parent().is_none() {
-            return root.to_path_buf();
+            return Governing::Nothing;
         }
         dir = normalized(&dir.join(".."));
     }

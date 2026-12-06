@@ -33,6 +33,7 @@ lughac fmt
 | `lughac api [folder] [--write \| --check]` | a package's public API, one line per `public` item; `--write` saves it as `lugha.api` beside `lugha.toml`, `--check` (for CI) fails with each change, whether it is breaking or minor, and the version it needs; a library with functions C calls also gets its C signatures and each struct's layout on every target, so a change that breaks C on 32-bit ARM only is named |
 | `lughac run main.la` | builds into a temporary file and runs it; the exit code is the program's |
 | `lughac build main.la [-o out]` | builds an executable, named like the file without `.la` unless `-o` says |
+| `lughac run` / `lughac run admin` | in a package whose `lugha.toml` lists `[programs]`: runs the first one, or the one named; `build`, `check`, `facts` and `update` take a name too, and `lughac build admin` writes `./admin`. An argument ending in `.la` is always a file |
 | `lughac test [paths…]` | builds and runs every `@test` function, each in its own process |
 | `lughac fmt [paths…]` | formats `.la` files in place, in the one style; `--check` writes nothing and exits 1 if a file would change |
 | `lughac explain E0401` | prints the code's page: what it means, an example and the fix; without a code, lists every code |

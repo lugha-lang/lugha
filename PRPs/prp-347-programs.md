@@ -68,13 +68,13 @@ error: `shop` has no program `reports`
 
 ## TESTS
 
-- [ ] `program_table.rs` unit tests: lines parse in order; E0321 for a bad name, an absolute path or `..`, a path not ending in `.la`, a name twice, the table twice.
-- [ ] `programs.rs` unit tests (in-memory files): no argument takes the first; a name takes its path; `x.la` is a file untouched; each usage error with its help (no manifest, no table, unknown name, a workspace's top); a missing file is E0322.
-- [ ] `tests/programs_table.rs`: `lughac run` and `lughac run admin -- arg` from the package's folder and from a subfolder print each program's output; `lughac build admin` writes `./admin`; `lughac check` with no argument; an unknown name exits 2 with the names listed.
-- [ ] `init`'s tests: the program layout's manifest has the table and `lughac run` runs it; `--lib` has none.
+- [x] `program_table.rs` unit tests: lines parse in order; E0321 for a bad name, an absolute path or `..`, a path not ending in `.la`, a name twice, the table twice.
+- [x] `programs.rs` unit tests (in-memory files): no argument takes the first; a name takes its path; `x.la` is a file untouched; each usage error with its help (no manifest, no table, unknown name, a workspace's top); a missing file is E0322.
+- [x] `tests/programs_table.rs`: `lughac run` and `lughac run admin -- arg` from the package's folder and from a subfolder print each program's output; `lughac build admin` writes `./admin`; `lughac check` with no argument; an unknown name exits 2 with the names listed.
+- [x] `init`'s tests: the program layout's manifest has the table and `lughac run` runs it; `--lib` has none.
 
 ## ACCEPTANCE
 
-- [ ] The OBJECTIVE's commands behave as shown.
-- [ ] `cargo test --lib modules::program_table driver::programs driver::init` and `--test programs_table`, `--test init` pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean; the branch's CI is green.
-- [ ] Spec (section 6's manifest, section 9's commands, §11: the default entry point off the out-of-scope list and row 331, "Changes since v17"), the skill's modules and tools pages and `milestone:`, CHANGELOG (Added) updated.
+- [x] The OBJECTIVE's commands behave as shown.
+- [x] `cargo test --lib modules::program_table driver::programs driver::init` and `--test programs_table`, `--test init` pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean; the branch's CI is green.
+- [x] Spec (section 6's manifest, section 9's commands, §11: the default entry point off the out-of-scope list and row 331, "Changes since v17"), the skill's modules and tools pages and `milestone:`, CHANGELOG (Added) updated.
