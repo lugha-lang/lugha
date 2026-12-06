@@ -56,8 +56,23 @@ impl Tree {
     /// repository, a revision `git` doesn't know, or `git` failing.
     pub fn open(folder: &Path, rev: &str) -> Result<Tree, String> {
         check_revision(rev)?;
-        let top = text(&run(folder, &["rev-parse", "--show-toplevel"])?);
-        let top = PathBuf::from(top.trim_end_matches(['\n', '\r']));
+        // The top as `folder` spells it, not as `git` does: git writes
+        // `C:/…` where the folder may be `\\?\C:\…`, or a short or linked
+        // name, and paths under the folder must strip the top's prefix.
+        let prefix = text(&run(folder, &["rev-parse", "--show-prefix"])?);
+        let depth = Path::new(prefix.trim_end_matches(['\n', '\r']))
+            .components()
+            .count();
+        let top = folder
+            .ancestors()
+            .nth(depth)
+            .ok_or_else(|| {
+                format!(
+                    "`git` put `{}` deeper than the repository",
+                    folder.display()
+                )
+            })?
+            .to_path_buf();
         let spec = format!("{rev}^{{commit}}");
         let commit = run(
             folder,
@@ -272,5 +287,50 @@ mod tests {
         assert_eq!(clean(Path::new("a/./b")), Some(PathBuf::from("a/b")));
         assert_eq!(clean(Path::new("a/../b")), None);
         assert!(is_id(A) && !is_id(&A.to_uppercase()) && !is_id("abc"));
+    }
+
+    /// A repository reached through a path spelled otherwise than `git`
+    /// spells its top (here a symlink; on Windows a `\\?\` path, or a
+    /// short name) still reads its files.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_spelled_otherwise_than_git_spells_it_reads_its_files() {
+        use super::Tree;
+        let base = std::env::temp_dir().join(format!("lughac-git-read-{}", std::process::id()));
+        let repo = base.join("repo");
+        std::fs::create_dir_all(repo.join("src")).unwrap();
+        std::fs::write(repo.join("src/a.la"), "fun f() {}\n").unwrap();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
+                .args(args)
+                .current_dir(&repo)
+                .output()
+                .expect("git runs");
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        git(&["init", "-q"]);
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "a"]);
+        let link = base.join("link");
+        std::os::unix::fs::symlink(&repo, &link).unwrap();
+        let tree = Tree::open(&link.join("src"), "HEAD").expect("the revision opens");
+        let read = tree
+            .read(&link.join("src/a.la"))
+            .expect("inside the repository");
+        assert_eq!(read.unwrap(), b"fun f() {}\n");
+        assert_eq!(tree.la_files(&link.join("src")), [link.join("src/a.la")]);
+        std::fs::remove_dir_all(&base).unwrap();
     }
 }

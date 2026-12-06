@@ -121,7 +121,8 @@ fn a_members_old_lock_is_w0111_and_not_read() {
     let loaded = load_at("/w/a/main.la", &files);
     assert_eq!(codes(&loaded), [("W0111", "\"a\"".to_string())]);
     let help = loaded.diagnostics[0].help.as_deref().unwrap_or("");
-    assert!(help.contains("/w/lugha.lock"), "{help}");
+    // Windows writes the path with its own separator.
+    assert!(help.replace('\\', "/").contains("/w/lugha.lock"), "{help}");
 }
 
 #[test]
