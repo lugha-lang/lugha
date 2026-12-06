@@ -2485,6 +2485,14 @@ Printing sites and `==` reach a type's own plain `show`/`eq` too (`show_instance
 
 **Not now:** a workspace manifest that is also a package; settings shared by members (versions, `ffi` grants, stack sizes); commands over every member (`lughac test` or `update` of the whole workspace in one run); the language server or VS Code learning about members; two versions of one package; a `--package` flag or a default entry point.
 
+### 244. A package's programs are named in `lugha.toml` — milestone 331 (PRP-347)
+
+**Decision:** the user's choice (2026-12-06) to take "a default entry point (`lughac run` without a file)" off section 11's out-of-scope list, as a manifest table rather than a folder rule: `[programs]` lists `name = "cmd/name.la"`, and the first listed is the default. `lughac run`, `build`, `check`, `facts` and `update` take an optional program: none means the default, an argument ending in `.la` is a file as today, anything else is a name from the table. The manifest is the one the file lookup finds from the current folder. `lughac init` writes `[programs] main = "cmd/main.la"`.
+
+**Why:** a folder rule (`cmd/*.la`) would make what `lughac run` does depend on which files exist; a table says it in one place, adding a program never changes the default, names give `build` its output name, and the language server can list programs from it. The first entry is the default because its order is visible, with no extra key (the user's call between that and `default = true`).
+
+**Not now:** a workspace manifest naming programs (`lughac run` at a workspace's top); a program's own settings in the table (target, CPU, arguments); the language server or VS Code reading the table; `--shared` libraries named in it.
+
 ## OPEN — Requires human input before implementation
 
 None.

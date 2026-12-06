@@ -1077,6 +1077,7 @@ Derived from Parts 1–5; adds no rules. Section numbers are v17's. New error co
 - A package's `lib.la` is its only door: other packages import `N` and the modules `lib.la` re-exports whole; its other modules are internal (E0342; decision 241).
 - A git entry may name a folder of its repository (`folder = "db"`), versioned by tags `db/vX.Y.Z`; a fetched package's `path` entries stay inside its repository, at the same commit (decision 242).
 - A workspace (no longer out of scope): a `lugha.toml` holding only `[workspace] members = [...]`; every member's builds share one `lugha.lock` beside it, one version of each git package across the workspace (decision 243).
+- A default entry point (no longer out of scope): `[programs]` in `lugha.toml` names a package's programs, `admin = "cmd/admin.la"`, the first the default; `lughac run` runs it and `lughac run admin` another, a file path still working (decision 244).
 
 **§7 Memory model.** Reference counting replaces Boehm; copy-on-write writes in place at count 1; `Weak`, `Pinned`, the cycle collector, memory limits (3.1). Task stacks are pooled lazy reservations without guard pages (4.7).
 
