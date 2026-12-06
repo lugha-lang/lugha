@@ -2493,6 +2493,14 @@ Printing sites and `==` reach a type's own plain `show`/`eq` too (`show_instance
 
 **Not now:** a workspace manifest naming programs (`lughac run` at a workspace's top); a program's own settings in the table (target, CPU, arguments); the language server or VS Code reading the table; `--shared` libraries named in it.
 
+### 245. `lughac diff`: a package's definitions compared across two revisions — milestone 332 (PRP-348)
+
+**Decision:** the user's choice (2026-12-06) to build the semantic diff the compiler-tooling research planned, reading the old version from a git revision of the user's own repository (the user's call over two checked-out folders). `lughac diff OLD [NEW]` compares the package governing the current folder at revision `OLD` with `NEW` (default: the files on disk), definition by definition: added, removed, moved or renamed (same body), signature changed (with `lughac api`'s breaking or minor verdict for public items), body changed, and what it takes, does and reaches gained or lost (from `lughac facts`, with the call path). An argument ending in `/` is a folder instead of a revision. Definitions are matched by module path and name, then by a body hash with locals renamed by position, so a rename or move is exact, never a similarity guess.
+
+**Why:** the research found two things only a compiler can do well, diffing inferred effects across versions and matching definitions by resolved identity, and the facts table (milestone 322) and API diff (milestone 323) already compute what the diff compares. Reading a revision with `git cat-file` needs no checkout of the user's tree and no network.
+
+**Not now:** comparing `[programs]` (files with `main`); "can panic" (every `+` may overflow, so nearly everything can); running either version's tests; size, IR or optimisation diffs; capability locks; `check --since`; a merge driver; a `--check` gate (`lughac api --check` is the gate); the language server.
+
 ## OPEN — Requires human input before implementation
 
 None.
