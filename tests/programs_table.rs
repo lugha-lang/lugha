@@ -92,7 +92,7 @@ fn build_names_the_output_after_the_program() {
     let built = lughac(&t.0, &["build", "admin"]);
     assert!(built.status.success(), "{}", text(&built.stderr));
     let exe = if cfg!(windows) { "admin.exe" } else { "admin" };
-    assert!(t.0.join(exe).is_file());
+    assert!(t.0.join("target/debug").join(exe).is_file());
     for command in ["check", "facts"] {
         let out = lughac(&t.0, &[command]);
         assert!(out.status.success(), "{command}: {}", text(&out.stderr));

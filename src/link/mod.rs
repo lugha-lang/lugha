@@ -17,6 +17,7 @@ pub mod ndk;
 mod object_cache;
 pub mod openssl;
 pub mod pkg_config;
+pub mod reuse;
 pub mod runtime;
 mod runtime_parts;
 mod runtime_symbols;
@@ -32,6 +33,11 @@ use std::path::{Path, PathBuf};
 
 pub use self::errors::{LinkError, foreign_refusals};
 pub use self::inputs::{Plan, PlanError};
+
+/// A 64-bit fingerprint of `bytes` (FNV-1a), as the object cache keys its entries.
+pub fn fingerprint(bytes: &[u8]) -> u64 {
+    object_cache::fnv1a(bytes)
+}
 pub use self::runtime_parts::{RUNTIME_PARTS, RUNTIME_SOURCE};
 pub use self::runtime_symbols::RUNTIME_SYMBOLS;
 pub use self::systems::{
@@ -104,10 +110,7 @@ pub fn link_with(
 ) -> Result<(), LinkError> {
     // Compiled C objects are kept between builds.
     let cache = object_cache::Cache::open(cc);
-    // Position-independent where a shared library may hold them: not
-    // Windows' code, nor a WebAssembly module's, which would import its
-    // memory's layout.
-    let pic = !matches!(system, System::Windows | System::Wasm);
+    let pic = reuse::pic(system);
     let shims = c_files::compile(&plan.c_files, (temp, pic), &cache)?;
     let variant = (plan.tls.is_some(), plan.crypto.is_some());
     let openssl = plan

@@ -22,6 +22,7 @@ mod emulate;
 mod explain;
 mod facts;
 mod fmt;
+mod freshness;
 mod given;
 mod guard;
 mod init;
@@ -34,10 +35,12 @@ mod lsp;
 mod pipeline;
 mod programs;
 mod render;
+mod run;
 mod skill;
 mod skill_install;
 mod source;
 mod stdout;
+mod target_dir;
 mod test;
 mod test_build;
 mod test_cycles;
@@ -144,6 +147,7 @@ where
         Some(failure) => Err(failure),
         None => match &cli.command {
             Command::Build {
+                program,
                 file,
                 output,
                 emit,
@@ -196,15 +200,25 @@ where
                     Some(cli::JniLang::Java) => jni::Lang::Java,
                     _ => jni::Lang::Kotlin,
                 };
+                // Without `-o`, a package's build goes into its target folder.
+                let place = match (output, emit) {
+                    (None, None) => target_dir::place(
+                        (file, program.as_deref()),
+                        (options.opt, target),
+                        *shared,
+                    ),
+                    _ => None,
+                };
                 build::build(
                     &mut out,
                     (file, *shared, jni.as_deref().map(|c| (c, lang))),
-                    output.as_deref(),
+                    (output.as_deref(), place),
                     *emit,
                     (code, options.mode()),
                 )
             }
             Command::Run {
+                program,
                 file,
                 target,
                 options,
@@ -226,7 +240,13 @@ where
                             target,
                             cli::instruments_from_env(),
                         );
-                        pipeline::run(&front, code, &runner, args)
+                        let place = target_dir::place(
+                            (file, program.as_deref()),
+                            (options.opt, target),
+                            false,
+                        )
+                        .map(|out| (file.as_path(), out));
+                        run::run(&front, code, &runner, args, place)
                     }),
                 }
             }
@@ -342,6 +362,13 @@ struct Output<'a> {
 impl Output<'_> {
     fn print(&mut self, text: &str) {
         let _ = self.stdout.write_all(text.as_bytes());
+    }
+
+    /// A line about what lughac did, for people: not in the JSON format.
+    fn note(&mut self, message: &str) {
+        if matches!(self.format, Format::Human) {
+            let _ = writeln!(self.stderr, "{message}");
+        }
     }
 
     /// One of lughac's own errors, not tied to a source.

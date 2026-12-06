@@ -5,8 +5,9 @@
 use std::path::{Path, PathBuf};
 
 use super::pipeline::{
-    Failure, Front, TempDir, checked, codegen_failure, internal, sources, temp_error, units,
+    Failure, Front, checked, codegen_failure, internal, sources, temp_error, units,
 };
+use super::run::TempDir;
 use crate::codegen::{self, Cpu, Instruments, OptLevel, Target};
 use crate::diagnostic::Diagnostic;
 use crate::link;
@@ -27,7 +28,18 @@ pub(super) fn build(
     code: (OptLevel, Cpu, Target, Instruments),
     exe: &Path,
 ) -> Result<(), Failure> {
-    build_with(front, code, exe, None)
+    let plan = plan(front, code.2)?;
+    build_with(front, code, exe, None, plan)
+}
+
+/// [`build`] with the link's `plan` already made.
+pub(super) fn build_planned(
+    front: &Front,
+    code: (OptLevel, Cpu, Target, Instruments),
+    exe: &Path,
+    plan: link::Plan,
+) -> Result<(), Failure> {
+    build_with(front, code, exe, None, plan)
 }
 
 /// [`build`] for `--shared`: the shared library `out`, which C calls
@@ -38,6 +50,18 @@ pub(super) fn build_shared(
     code: (OptLevel, Cpu, Target, Instruments),
     (file, out): (&Path, &Path),
     jni: Option<(&str, super::jni::Lang)>,
+) -> Result<(), Failure> {
+    let plan = plan(front, code.2)?;
+    build_shared_planned(front, code, (file, out), jni, plan)
+}
+
+/// [`build_shared`] with the link's `plan` already made.
+pub(super) fn build_shared_planned(
+    front: &Front,
+    code: (OptLevel, Cpu, Target, Instruments),
+    (file, out): (&Path, &Path),
+    jni: Option<(&str, super::jni::Lang)>,
+    plan: link::Plan,
 ) -> Result<(), Failure> {
     let mut symbols: Vec<String> = front
         .modules
@@ -77,6 +101,7 @@ pub(super) fn build_shared(
         code,
         out,
         Some((symbols, door.as_ref().map(|d| d.glue.clone()))),
+        plan,
     )?;
     if let Some(door) = door {
         let (path, text) = door.source;
@@ -110,13 +135,50 @@ pub(super) fn build_shared(
     })
 }
 
+/// What `front`'s `[link]` tables add to its link for `target`, with
+/// OpenSSL where it is used: `pkg-config` runs here, so its failures come
+/// before codegen's work.
+pub(super) fn plan(front: &Front, target: Target) -> Result<link::Plan, Failure> {
+    let tls = std_import(&front.modules, "tls", &["tls", "http"]);
+    let crypto = std_import(&front.modules, "crypto", &["crypto"]);
+    let openssl = link::foreign_refusals(
+        (target.triple(), target.uses_system_cc()),
+        &front.links,
+        (tls, crypto),
+        &|name| std::env::var_os(name),
+        link::lughac_dir().as_deref(),
+    )
+    .map_err(|refused| Failure::Program(front.source.clone(), refused))?;
+    let mut plan = link::Plan::new(&front.links, &mut link::pkg_config::run)
+        .map_err(|e| Failure::Program(front.source.clone(), vec![e.diagnostic()]))?;
+    (plan.tls, plan.crypto, plan.openssl) = (tls, crypto, openssl);
+    // The target's own library folders, for the tables' `libs`, and header
+    // folders, for their `c` files: before the JNI glue joins the C files,
+    // which needs neither.
+    let folders = |kind, line| {
+        let triple = target.triple();
+        link::target_libs::find(kind, triple, &|name| std::env::var_os(name)).map_err(|bad| {
+            let refused = link::target_libs::bad_folder(kind, &bad, line, triple);
+            Failure::Program(front.source.clone(), vec![refused])
+        })
+    };
+    if let Some(line) = link::Plan::libs_line(&front.links) {
+        plan.search_also(folders(link::target_libs::Kind::Libs, line)?);
+    }
+    if let Some(line) = link::Plan::c_line(&front.links) {
+        plan.include_also(&folders(link::target_libs::Kind::Include, line)?);
+    }
+    Ok(plan)
+}
+
 /// [`build`], or with `shared` (the C names the library shows, and any C
-/// glue to compile into it) a shared library.
+/// glue to compile into it) a shared library, linked as `plan` says.
 fn build_with(
     front: &Front,
     (opt, cpu, target, costs): (OptLevel, Cpu, Target, Instruments),
     exe: &Path,
     shared: Option<(Vec<String>, Option<String>)>,
+    mut plan: link::Plan,
 ) -> Result<(), Failure> {
     // `debug(x)` is for development: an optimized build is a release. Only
     // the main file's package's calls are its to remove; a dependency's
@@ -138,37 +200,8 @@ fn build_with(
             return Err(Failure::Program(front.source.clone(), found));
         }
     }
-    let tls = std_import(&front.modules, "tls", &["tls", "http"]);
-    let crypto = std_import(&front.modules, "crypto", &["crypto"]);
-    let openssl = link::foreign_refusals(
-        (target.triple(), target.uses_system_cc()),
-        &front.links,
-        (tls, crypto),
-        &|name| std::env::var_os(name),
-        link::lughac_dir().as_deref(),
-    )
-    .map_err(|refused| Failure::Program(front.source.clone(), refused))?;
     let cc = link::compiler::Compiler::for_target(target.triple(), target.uses_system_cc())
         .map_err(|e| internal(&front.source, e.to_string()))?;
-    let mut plan = link::Plan::new(&front.links, &mut link::pkg_config::run)
-        .map_err(|e| Failure::Program(front.source.clone(), vec![e.diagnostic()]))?;
-    (plan.tls, plan.crypto, plan.openssl) = (tls, crypto, openssl);
-    // The target's own library folders, for the tables' `libs`, and header
-    // folders, for their `c` files: before the JNI glue joins the C files,
-    // which needs neither.
-    let folders = |kind, line| {
-        let triple = target.triple();
-        link::target_libs::find(kind, triple, &|name| std::env::var_os(name)).map_err(|bad| {
-            let refused = link::target_libs::bad_folder(kind, &bad, line, triple);
-            Failure::Program(front.source.clone(), vec![refused])
-        })
-    };
-    if let Some(line) = link::Plan::libs_line(&front.links) {
-        plan.search_also(folders(link::target_libs::Kind::Libs, line)?);
-    }
-    if let Some(line) = link::Plan::c_line(&front.links) {
-        plan.include_also(&folders(link::target_libs::Kind::Include, line)?);
-    }
     let temp = TempDir::new().map_err(|e| internal(&front.source, temp_error(e)))?;
     if let Some((symbols, glue)) = shared {
         if let Some(glue) = glue {

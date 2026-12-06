@@ -87,7 +87,7 @@ fn create(request: &Request, stdout: &mut dyn Write) -> Result<(), InitError> {
         files.push(("src/lib.la".to_string(), library(&name)));
         files.push(("examples/hello.la".to_string(), example(&name)));
         files.push((format!("test/{name}_test.la"), library_test(&name)));
-        files.push((".gitignore".to_string(), gitignore("hello")));
+        files.push((".gitignore".to_string(), gitignore()));
     } else {
         files.push(("src/lib.la".to_string(), shared(&name)));
         files.push(("src/greeting.la".to_string(), greeting(&name)));
@@ -95,7 +95,7 @@ fn create(request: &Request, stdout: &mut dyn Write) -> Result<(), InitError> {
         // would be a module of that name too (E0320).
         files.push(("cmd/main.la".to_string(), program(&name)));
         files.push((format!("test/{name}_test.la"), program_test(&name)));
-        files.push((".gitignore".to_string(), gitignore("main")));
+        files.push((".gitignore".to_string(), gitignore()));
     }
     // Joined a part at a time, so Windows spells the whole path with `\`.
     let under = |rel: &str| {
@@ -293,10 +293,9 @@ fn example(name: &str) -> String {
     )
 }
 
-/// `lughac build` writes the executable to the current folder, named after
-/// the file it builds.
-fn gitignore(executable: &str) -> String {
-    format!("# Executables from `lughac build`\n/{executable}\n")
+/// What a package's builds make, all in its `target` folder.
+fn gitignore() -> String {
+    "# What `lughac build` and `lughac run` make\n/target/\n".to_string()
 }
 
 #[cfg(test)]

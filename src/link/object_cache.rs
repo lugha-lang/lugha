@@ -95,6 +95,30 @@ impl Cache {
         &self.cc
     }
 
+    /// The compiler's words and its `--version` output: empty when nothing is cached.
+    pub(super) fn compiler(&self) -> &str {
+        &self.compiler
+    }
+
+    /// The fingerprint of the cached object for `source` (of `kind`)
+    /// compiled with `flags`, when the cache has a fresh one, every header
+    /// it read unchanged; `None` when a build would compile it.
+    pub(super) fn cached(&self, kind: &str, source: &[u8], flags: &[OsString]) -> Option<u64> {
+        let objects = self
+            .objects
+            .as_ref()
+            .filter(|_| flags_text(flags).is_some())?;
+        let dir = objects.join(key(&self.compiler, kind, source, flags));
+        let entry = Entry {
+            compiler: self.compiler.clone(),
+            source: source.to_vec(),
+            flags: flags.to_vec(),
+        };
+        entry.hit(&dir, &self.prints)?;
+        let sum = std::fs::read_to_string(dir.join("object")).ok()?;
+        u64::from_str_radix(sum.trim(), 16).ok()
+    }
+
     /// The object for `source` (of `kind`, `"runtime"` or `"c"`) compiled
     /// with `flags`: the cache's when it has a fresh one; else `compile`
     /// builds `temp_object` (given extra arguments for the dependency file),
@@ -263,7 +287,7 @@ fn flags_text(flags: &[OsString]) -> Option<String> {
 }
 
 /// 64-bit FNV-1a.
-pub(super) fn fnv1a(bytes: &[u8]) -> u64 {
+pub(crate) fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf29ce484222325, |h, &b| {
         (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
     })

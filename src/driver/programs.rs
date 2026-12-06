@@ -5,10 +5,8 @@
 use std::path::{Path, PathBuf};
 
 use super::cli::Command;
-use super::linking::default_output;
 use super::pipeline::Failure;
 use super::source::Source;
-use crate::codegen::Target;
 use crate::diagnostic::Diagnostic;
 use crate::modules::Read;
 use crate::modules::fetch::Mode;
@@ -176,30 +174,28 @@ fn shown(path: &Path) -> String {
 }
 
 /// Sets the file of a command that builds a program, picked from its
-/// argument; for `build` of a named program without `-o`, the output is
-/// the program's name.
+/// argument; for `build` and `run` of a program from the table, its
+/// argument becomes the program's name, which names what they build.
 pub(super) fn settle(command: &mut Command) -> Result<(), Refusal> {
     let mut read = |p: &Path| std::fs::read(p);
     let env = super::update::env(Mode::default());
     match command {
-        Command::Build {
-            program,
-            file,
-            output,
-            target,
-            shared,
-            emit,
-            ..
-        } => {
+        Command::Build { program, file, .. } => {
             let (picked, name) = pick(program.as_deref(), &mut read, &env)?;
             *file = picked;
-            if let (Some(name), None, false, None) = (name, output.as_ref(), *shared, emit) {
-                let target = (*target).map_or(Target::native(), Into::into);
-                *output = Some(default_output(Path::new(&format!("{name}.la")), target));
+            // The default program, picked without a name, builds under its name.
+            if let Some(name) = name {
+                *program = Some(PathBuf::from(name));
             }
         }
-        Command::Run { program, file, .. }
-        | Command::Check { program, file, .. }
+        Command::Run { program, file, .. } => {
+            let (picked, name) = pick(program.as_deref(), &mut read, &env)?;
+            *file = picked;
+            if let Some(name) = name {
+                *program = Some(PathBuf::from(name));
+            }
+        }
+        Command::Check { program, file, .. }
         | Command::Facts { program, file, .. }
         | Command::Update { program, file, .. } => {
             *file = pick(program.as_deref(), &mut read, &env)?.0;

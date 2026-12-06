@@ -1,7 +1,7 @@
 //! The `build` command: compiling to an executable, or printing a stage
 //! with `--emit=tokens|ast|ir`, for every module.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::pipeline::{self, Failure, Front};
 use super::source::line_col;
@@ -13,7 +13,7 @@ use crate::parser::sexp;
 pub(super) fn build(
     out: &mut Output,
     (file, shared, jni): (&Path, bool, Option<(&str, super::jni::Lang)>),
-    output: Option<&Path>,
+    (output, place): (Option<&Path>, Option<PathBuf>),
     emit: Option<Emit>,
     (code, mode): ((OptLevel, Cpu, Target, Instruments), Mode),
 ) -> Result<u8, Failure> {
@@ -39,6 +39,12 @@ pub(super) fn build(
         }
         Some(Emit::Ir) => out.print(&pipeline::ir(&front, (code.2, code.3))?),
         Some(Emit::Tokens) => unreachable!("handled above"),
+        None if let Some(place) = place => {
+            let kind = (file, shared, jni);
+            if super::target_dir::build(&front, code, kind, &place)? {
+                out.note(&format!("{} is up to date", place.display()));
+            }
+        }
         None if shared => {
             let library =
                 output.map_or_else(|| pipeline::shared_output(file, code.2), Path::to_path_buf);

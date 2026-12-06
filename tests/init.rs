@@ -148,7 +148,7 @@ fn a_second_program_is_one_more_file_in_cmd() {
         "{}",
         text(&run.stderr)
     );
-    // Each program builds to its name; the first is the one `.gitignore` names.
+    // Each program builds to its name, in the target folder `.gitignore` names.
     for exe in ["main", "admin"] {
         let built = lughac(&dir, &t.0, &["build", exe]);
         assert_eq!(built.status.code(), Some(0), "{}", text(&built.stderr));
@@ -157,10 +157,10 @@ fn a_second_program_is_one_more_file_in_cmd() {
         } else {
             exe.to_string()
         };
-        assert!(dir.join(&named).is_file(), "{named}");
+        assert!(dir.join("target/debug").join(&named).is_file(), "{named}");
     }
     let ignored = std::fs::read_to_string(dir.join(".gitignore")).unwrap();
-    assert!(ignored.lines().any(|l| l == "/main"), "{ignored}");
+    assert!(ignored.lines().any(|l| l == "/target/"), "{ignored}");
 }
 
 /// `lughac test` on the new package runs its one test, and `lughac fmt`

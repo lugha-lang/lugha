@@ -26,13 +26,7 @@ pub(super) fn compile(
 ) -> Result<Vec<PathBuf>, LinkError> {
     let mut objects = Vec::new();
     for (n, c) in files.iter().enumerate() {
-        // Position-independent where a shared library may hold it.
-        let flags: Vec<std::ffi::OsString> = c
-            .flags
-            .iter()
-            .cloned()
-            .chain(pic.then(|| "-fPIC".into()))
-            .collect();
+        let flags = flags(c, pic);
         // Numbered, not named after the source: two packages may both have `shim.c`.
         let object = temp.join(format!("c{n}.o"));
         // An unreadable file isn't cached: `cc` then says what is wrong with it.
@@ -45,6 +39,16 @@ pub(super) fn compile(
         objects.push(found);
     }
     Ok(objects)
+}
+
+/// The flags `c` compiles with: its own, and `-fPIC` when `pic`, where a
+/// shared library may hold it.
+pub(super) fn flags(c: &CFile, pic: bool) -> Vec<std::ffi::OsString> {
+    c.flags
+        .iter()
+        .cloned()
+        .chain(pic.then(|| "-fPIC".into()))
+        .collect()
 }
 
 /// `cc -c` of `c` with `flags` (its own, and `-fPIC` where wanted) into
