@@ -125,7 +125,8 @@ fun main(console: Console) {
   admin = "cmd/admin.la"   # lughac run admin; lughac build admin
   ```
   Don't name a program's file after the package: beside it, that name is
-  a module (E0320).
+  a module (E0320). Builds go in the package's `target/` folder
+  (`target/debug/admin`), which `lughac init`'s `.gitignore` leaves out.
 - **Tests:** a function marked `@test` is a test; `lughac test` runs each
   in its own process. `assert(cond)`, `assert_eq(a, b)` and `assert_ne(a, b)`
   check, and a panic fails the test.

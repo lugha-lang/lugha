@@ -2501,6 +2501,14 @@ Printing sites and `==` reach a type's own plain `show`/`eq` too (`show_instance
 
 **Not now:** comparing `[programs]` (files with `main`); "can panic" (every `+` may overflow, so nearly everything can); running either version's tests; size, IR or optimisation diffs; capability locks; `check --since`; a merge driver; a `--check` gate (`lughac api --check` is the gate); the language server.
 
+### 246. A package builds into `target/`, reusing an unchanged build — milestone 333 (PRP-349)
+
+**Decision:** the user's choices (2026-12-06): a package's `build` and `run` write to `target/debug/<name>` for `-O0` and `target/release/<name>` for `-O2` (cargo's split), under `target/<triple>/` for a target other than the machine lughac runs on; and `run` reuses a build whose inputs didn't change. A fingerprint file per output, `target/<profile>/.fingerprint/<name>`, lists each input with its own hash: lughac's executable by path, size and time, the flags, every source the front end loaded (manifests, lock and prelude included), the build-time variables, the C compiler's `--version`, each `[link]` C file's object in the object cache (a hit needs every header it read unchanged) and the link's arguments. It is taken after the front end, so warnings show on every run. A file in a package builds there too, by its stem; `-o` and lone files are as before. Outputs are built in a private folder and moved into place, the fingerprint forgotten first and kept last.
+
+**Why:** builds beside the sources clutter them and can't hold debug and release at once; recompiling an unchanged program on every `lughac run` costs codegen, LLVM and linking (≈ 160 ms at `-O0`, ≈ 770 ms at `-O2` for wordfreq). Reading the object cache's entries makes `[link]` headers inputs with no second record of them; the executable's time stands for lughac's contents, prelude and std inside it, without hashing 100 MB per run.
+
+**Not now:** `lughac clean` or `--release` (deleting `target/` and `-O2` do it); `lughac test` or `--emit` using `target/`; caching compiled functions or modules within a build; a workspace-wide `target/`; tracking system libraries a `[link]` table names.
+
 ## OPEN — Requires human input before implementation
 
 None.

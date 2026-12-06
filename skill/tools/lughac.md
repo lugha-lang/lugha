@@ -34,7 +34,8 @@ lughac fmt
 | `lughac diff v0.3.0` / `lughac diff main HEAD` | what changed in a package between two git revisions (or folders ending in `/`), one line per definition: `changed` (signature or body), `added`, `removed`, `moved`, `renamed`, with the API verdict and the effects a function gained or lost (`now uses Net: …`); renamed locals, layout and comments don't count; `--json` for tools; nothing is checked out |
 | `lughac run main.la` | builds into a temporary file and runs it; the exit code is the program's |
 | `lughac build main.la [-o out]` | builds an executable, named like the file without `.la` unless `-o` says |
-| `lughac run` / `lughac run admin` | in a package whose `lugha.toml` lists `[programs]`: runs the first one, or the one named; `build`, `check`, `facts` and `update` take a name too, and `lughac build admin` writes `./admin`. An argument ending in `.la` is always a file |
+| `lughac run` / `lughac run admin` | in a package whose `lugha.toml` lists `[programs]`: runs the first one, or the one named; `build`, `check`, `facts` and `update` take a name too. An argument ending in `.la` is always a file |
+| `lughac build` in a package | writes `target/debug/<name>` (`-O2`: `target/release/<name>`; another machine's under `target/<triple>/`), never beside the sources; when nothing it reads changed, it prints `… is up to date`, and `lughac run` starts the last build without compiling. `-o` writes where it says. Delete `target/` to build afresh |
 | `lughac test [paths…]` | builds and runs every `@test` function, each in its own process |
 | `lughac fmt [paths…]` | formats `.la` files in place, in the one style; `--check` writes nothing and exits 1 if a file would change |
 | `lughac explain E0401` | prints the code's page: what it means, an example and the fix; without a code, lists every code |
