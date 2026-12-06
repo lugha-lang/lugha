@@ -180,7 +180,7 @@ fn doors(package: &Package) -> Vec<String> {
 /// `api` as `lugha.api` holds it: the format's line, the package's name and
 /// version, then each module with items and the `abi c` section's `abi`
 /// lines, if any, each indented.
-fn render(api: &Api, abi: &[String], name: &str, version: Version) -> String {
+pub(super) fn render(api: &Api, abi: &[String], name: &str, version: Version) -> String {
     let mut text = format!("{HEADER}\npackage {name} {version}\n");
     for module in api.modules.iter().filter(|m| !m.items.is_empty()) {
         text.push_str(&format!("\nmodule {}\n", module.path));

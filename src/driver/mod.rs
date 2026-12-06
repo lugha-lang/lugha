@@ -13,6 +13,11 @@ mod build;
 mod c_header;
 mod c_header_asserts;
 mod cli;
+mod cli_values;
+mod diff;
+mod diff_compare;
+mod diff_identity;
+mod diff_render;
 mod emulate;
 mod explain;
 mod facts;
@@ -255,6 +260,13 @@ where
                 };
                 api::api(path.as_deref(), action, offline_mode(*offline), &mut out)
             }
+            Command::Diff {
+                old,
+                new,
+                json,
+                offline,
+                ..
+            } => diff::diff(old, new.as_deref(), *json, offline_mode(*offline), &mut out),
             Command::Update { file, .. } => {
                 update::update(file).map(|(source, warnings, notes)| {
                     out.diagnostics(&source, &warnings);

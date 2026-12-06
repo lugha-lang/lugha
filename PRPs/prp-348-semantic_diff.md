@@ -84,13 +84,22 @@ Reformatting, comments and renaming locals change nothing: such a definition isn
 
 ## TESTS
 
-- [ ] `identity.rs` unit tests: equal hashes after renaming a parameter or local, reformatting, editing a comment; a changed literal, operator or callee changes the body hash; a changed parameter type, bound, field or visibility changes the signature hash and not the body hash; a reference to a moved definition hashes by its new path.
-- [ ] `diff.rs` unit tests over two in-memory packages: added, removed, moved, renamed, signature with breaking and minor verdicts, body; a pair of equal bodies doesn't pair; an effect gained with its path and one lost; the summary's verdict; no change gives an empty report.
-- [ ] `git_read.rs` unit tests: `ls-tree -z` parsing (a symlink, a submodule, a `..` path dropped); a revision's refusals; the read callback's folder, file and not-found answers.
-- [ ] `tests/diff.rs` (real `git`): a repository tagged `v0.1.0`, then edited (a move, a body change gaining `Fs`, a field added); `lughac diff v0.1.0` from the package folder prints the expected lines; `--json` parses; `lughac diff v0.1.0 HEAD` the same after a commit; an unknown revision exits 2; an old revision that doesn't check exits 1 naming it; the working tree is unchanged afterwards (`git status --porcelain` empty).
+- [x] `identity.rs` unit tests: equal hashes after renaming a parameter or local, reformatting, editing a comment; a changed literal, operator or callee changes the body hash; a changed parameter type, bound, field or visibility changes the signature hash and not the body hash; a reference to a moved definition hashes by its new path.
+- [x] `diff.rs` unit tests over two in-memory packages: added, removed, moved, renamed, signature with breaking and minor verdicts, body; a pair of equal bodies doesn't pair; an effect gained with its path and one lost; the summary's verdict; no change gives an empty report.
+- [x] `git_read.rs` unit tests: `ls-tree -z` parsing (a symlink, a submodule, a `..` path dropped); a revision's refusals; the read callback's folder, file and not-found answers.
+- [x] `tests/diff.rs` (real `git`): a repository tagged `v0.1.0`, then edited (a move, a body change gaining `Fs`, a field added); `lughac diff v0.1.0` from the package folder prints the expected lines; `--json` parses; `lughac diff v0.1.0 HEAD` the same after a commit; an unknown revision exits 2; an old revision that doesn't check exits 1 naming it; the working tree is unchanged afterwards (`git status --porcelain` empty).
 
 ## ACCEPTANCE
 
-- [ ] The OBJECTIVE's example, made in a test repository, prints its lines.
-- [ ] `cargo test --lib check::identity driver::diff modules::git_read` and `--test diff` pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean; the branch's CI is green.
-- [ ] Spec (section 9's command table and its page, §11 row 332, "Changes since v17"), the skill's tools page and `milestone:`, CHANGELOG (Added) updated.
+- [x] The OBJECTIVE's example, made in a test repository, prints its lines.
+- [x] `cargo test --lib driver::diff modules::git_read` and `--test diff` pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean; the branch's CI is green.
+- [x] Spec (section 9's command table and its page, §11 row 332, "Changes since v17"), the skill's tools page and `milestone:`, CHANGELOG (Added) updated.
+
+## AS BUILT
+
+- **Identity lives in `src/driver/diff_identity.rs`, not `src/check/identity.rs`:** each definition's signature and body are its lexer tokens, with each name written as what `check_partial` resolved it to (a local as `$n`, numbered by its declaration; another definition as its key; itself as `$self`). No AST walker, and the checker is unchanged. Tests in `diff_identity_tests.rs` and `diff_compare_tests.rs` (the comparison, `src/driver/diff_compare.rs`).
+- **Verdicts on the lines:** each line carries the verdict of the `api_diff` changes naming its definition (`fun; breaking`; a changed signature with its reason). API changes no line carries (impls, re-exports) follow under `also in the API`.
+- **The location** is its own column, after the name, so a long reason doesn't push it off the screen.
+- **JSON:** `old`/`new` hold `rev`, `commit`, `label`, `version`; each change `kind`, `name`, `to`, `what`, `change`, `verdict`, `api` (the reasons), `effects` (`change`: `gained` or `lost`, `text`: the sentence with its path), `file`, `line`; then `api` and `summary` (the counts and the verdict).
+- **`cli.rs` split** (at the 500-line limit, approved): the option values (`Format`, `CpuLevel`, `TargetArg`, `JniLang`, `Emit`, `opt_level`) moved to `src/driver/cli_values.rs`, re-exported.
+- **Tests:** `tests/diff.rs` also covers a folder side and running outside a package.

@@ -17,6 +17,7 @@ mod entry_tests;
 pub mod fetch;
 pub mod ffi;
 pub mod git;
+pub mod git_read;
 pub mod impls;
 mod inline;
 pub mod layout;

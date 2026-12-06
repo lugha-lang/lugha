@@ -56,7 +56,7 @@ fn signature(source: &Source, span: Span) -> String {
 
 /// "`main` calls `load`, which uses Dir" without the quotes, shortened past
 /// [`SHOWN`] functions.
-fn path_words(reach: &Reach) -> String {
+pub(super) fn path_words(reach: &Reach) -> String {
     let mut names = reach.path.clone();
     if names.len() > SHOWN {
         let last = names.pop().unwrap_or_default();
