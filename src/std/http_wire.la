@@ -57,7 +57,12 @@ impl Reader {
                 }
                 i += 1;
             }
-            if self.buf.len - self.pos > max {
+            // A CR at the end may be the start of the line's CRLF, whose LF
+            // is still on its way: it isn't part of the line, so it doesn't
+            // count against `max`.
+            let pending = self.buf.len - self.pos;
+            let held_cr = if pending > 0 && self.buf[self.buf.len - 1] == 13 { 1 } else { 0 };
+            if pending - held_cr > max {
                 return Err(Fail.Status(too_long));
             }
             // `fill` may drop the bytes before `pos`: resume where scanning stopped.

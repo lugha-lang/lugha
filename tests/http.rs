@@ -241,6 +241,51 @@ fun main(console: Console, net: Net) {{
     );
 }
 
+#[test]
+fn a_chunked_body_is_read_however_its_line_ends_arrive() {
+    // A chunk's closing CRLF, and a chunk size's, split between two
+    // writes: the client sees a lone CR first, as it does when TLS records
+    // end there.
+    let raw = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = raw.local_addr().unwrap().port();
+    let serving = std::thread::spawn(move || {
+        let (mut s, _) = raw.accept().unwrap();
+        s.set_nodelay(true).unwrap();
+        read_request(&mut s);
+        let pieces: [&[u8]; 5] = [
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nwiki\r",
+            b"\n5\r",
+            b"\npedia\r",
+            b"\n0\r\n\r",
+            b"\n",
+        ];
+        for piece in pieces {
+            s.write_all(piece).unwrap();
+            s.flush().unwrap();
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    });
+    let case = Case::new(&format!(
+        "import std.http;
+
+fun main(console: Console, net: Net) {{
+    match http.get(net, \"http://127.0.0.1:{port}/\") {{
+        .Ok(r) => console.println(\"{{r.status}} {{r.text().unwrap()}}\"),
+        .Err(e) => console.println(e),
+    }}
+}}
+"
+    ));
+    let out = case.command().output().unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "200 wikipedia\n",
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serving.join().unwrap();
+}
+
 const JSON_HANDLER: &str = "import std.http;
 import std.json;
 

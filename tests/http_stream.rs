@@ -371,3 +371,27 @@ fun main(console: Console, net: Net) {
     );
     serving.join().unwrap();
 }
+
+#[test]
+fn a_streamed_chunk_is_read_however_its_line_ends_arrive() {
+    // Each chunk's closing CRLF split, so the client sees a lone CR first.
+    let (port, serving) = serve(vec![vec![
+        bytes(CHUNKED),
+        bytes(b"4\r\nwiki\r"),
+        bytes(b"\n5\r\npedia\r"),
+        bytes(b"\n"),
+        bytes(LAST),
+    ]]);
+    let out = run(
+        r#"import std.http;
+
+fun main(console: Console, net: Net) {
+    let mut s = http.open(net, "GET", "http://127.0.0.1:PORT/", Map {}, []).unwrap();
+    console.println(s.text().debug());
+}
+"#,
+        port,
+    );
+    assert_eq!(out, "Ok(\"wikipedia\")\n");
+    serving.join().unwrap();
+}
