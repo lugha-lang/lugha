@@ -2509,6 +2509,14 @@ Printing sites and `==` reach a type's own plain `show`/`eq` too (`show_instance
 
 **Not now:** `lughac clean` or `--release` (deleting `target/` and `-O2` do it); `lughac test` or `--emit` using `target/`; caching compiled functions or modules within a build; a workspace-wide `target/`; tracking system libraries a `[link]` table names.
 
+### 247. An experimental mid-level IR beside codegen — milestone 334 (PRP-350)
+
+**Decision:** the user's choice (2026-12-14): a MIR (`src/mir/`, a control-flow graph of basic blocks per function) is built beside codegen, never on the build path. It reads the same AST and `Checked` codegen reads, takes every type and callee from the checker, and feeds only `--emit=mir` and an interpreter the tests compare with compiled programs. Decision 14 stands: codegen's input is unchanged. It lowers `main` and what it reaches; anything else is `unsupported in MIR: <construct>` with its place, exit 2 (a limitation of lughac, not a mistake in the program, so no E-code). Printing is the interpreter's own until interfaces and strings lower. Panics compare by exit code until unwinding lowers.
+
+**Why:** an IR is worth learning from before anything depends on it: Rust ran MIR beside the old path and compared outputs. On today's benchmarks counting is at most 8% of run time, so performance doesn't justify putting it on the build path yet.
+
+**Not now:** MIR→LLVM (after structs, counting and unwinding lower); `for`, structs, enums, arrays, strings, counting, `defer`, closures, generics, floats and tasks, each a later step.
+
 ## OPEN — Requires human input before implementation
 
 None.

@@ -66,7 +66,13 @@ Done: portable x86-64 binaries (`--cpu`), `$LUGHA_CC`, Linux on ARM64 with AAPCS
 
 ## Compiler internals
 
-- [ ] **MIR playground** (`docs/research/mir.md` §5): an experimental stage beside codegen, `--emit=mir` and an interpreter checked against compiled programs; not needed for performance yet (§4). Integers and control flow first.
+- [ ] **MIR, next steps** (`docs/research/mir.md` §5; integers and control flow done, milestone 334). `tests/mir.rs` prints how many cases lower and the commonest gaps (struct literals, arrays, strings, `let … else`, `for` lead). In order:
+  - [ ] `for` over a range, and `as` between integers (cheap; many cases use them).
+  - [ ] Structs, enums, `match`, arrays (no counting yet).
+  - [ ] Counting: `retain`/`release`, moves on last use, the verifier's rule that each counted local is released or moved once on every path.
+  - [ ] Panics as unwind edges, `defer`, `?`; compare panic messages on stderr.
+  - [ ] Closures, interfaces, generics after monomorphisation; printing through `Display` instead of the interpreter's own.
+  - [ ] A pass removing retain/release pairs, measured by the interpreter's counts; then MIR→LLVM behind a flag, compared with codegen.
 
 ## Editor support and tools
 
