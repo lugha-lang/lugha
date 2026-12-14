@@ -14,6 +14,24 @@ const I64: IntTy = IntTy {
 };
 
 impl Lowerer<'_> {
+    /// About how many bytes a value of `ty` takes in a frame.
+    pub(super) fn bytes(&self, ty: &Ty) -> u64 {
+        match ty {
+            Ty::Struct(name) => self.checked.structs.get(name).map_or(8, |fields| {
+                fields.iter().map(|(_, t)| checked_bytes(t, 0)).sum()
+            }),
+            Ty::Int(int) => u64::from(int.bits / 8),
+            Ty::Float(super::FloatTy::F32) => 4,
+            Ty::Float(super::FloatTy::F64) => 8,
+            Ty::Bool => 1,
+            Ty::Unit => 0,
+            Ty::Str => 16,
+            Ty::Console | Ty::Array(_) => 8,
+            Ty::Enum(_) => 16,
+            Ty::Option(inner) => 8 + self.bytes(inner),
+        }
+    }
+
     /// `T { f: v, … }` or `T { f: v, ..base }`: the written fields in
     /// order, then `base`, as compiled code evaluates them.
     pub fn struct_literal(&mut self, expr: &Expr, lit: &StructLiteral) -> Value {
@@ -159,7 +177,7 @@ impl Lowerer<'_> {
         let base_ty = self.checked_ty(base);
         match base_ty {
             Type::Unit => return self.construct(expr, &field.name, &[]),
-            Type::Array(_) if field.name == "len" => {
+            Type::Array(_) | Type::String if field.name == "len" => {
                 let Some(op) = self.expr(base)? else {
                     return Ok(None);
                 };
@@ -235,7 +253,7 @@ impl Lowerer<'_> {
     fn indexable(&self, expr: &Expr, base: &Expr) -> Result<(), Unsupported> {
         let through = self.checked.through_index.contains(&expr.id);
         match self.checked_ty(base) {
-            Type::Array(_) if !through => Ok(()),
+            Type::Array(_) | Type::String if !through => Ok(()),
             other => Err(unsupported(&format!("indexing a `{other}`"), expr.span)),
         }
     }
@@ -277,4 +295,18 @@ fn field_index(fields: &[(String, Type)], name: &str, at: &Ident) -> Result<u32,
         .position(|(n, _)| n == name)
         .map(|i| i as u32)
         .ok_or_else(|| unsupported(&format!("the field `{name}`"), at.span))
+}
+
+/// About how many bytes a field of checked type `ty` takes: a nested
+/// struct, an array or anything else counted as a pointer's 8.
+fn checked_bytes(ty: &Type, depth: u32) -> u64 {
+    match ty {
+        Type::I8 | Type::U8 | Type::Bool => 1,
+        Type::I16 | Type::U16 => 2,
+        Type::I32 | Type::U32 | Type::F32 | Type::Char => 4,
+        Type::Unit => 0,
+        Type::String | Type::Enum(..) => 16,
+        Type::Option(inner) if depth < 4 => 8 + checked_bytes(inner, depth + 1),
+        _ => 8,
+    }
 }

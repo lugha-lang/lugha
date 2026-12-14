@@ -233,3 +233,48 @@ fn a_long_list_is_built_and_let_go_of_without_recursing() {
                for i in 0..300000 { l = List.Cons(i, l); } console.println(\"built\"); }";
     assert_eq!(prints(src), "built\n");
 }
+
+#[test]
+fn strings_join_measure_index_and_compare() {
+    let src = "fun main(console: Console) { let mut s = \"ab\" + \"c\"; s += \"d\"; \
+               console.println(s); console.println(s.len); console.println(s[1]); \
+               console.println(\"ab\" < \"abc\"); console.println(\"b\" > \"abc\"); \
+               console.println(s == \"abcd\"); console.println(s != \"abcd\"); }";
+    assert_eq!(prints(src), "abcd\n4\n98\ntrue\ntrue\ntrue\nfalse\n");
+    let past = "fun main(console: Console) { let s = \"ab\"; let i = 2; console.println(s[i]); }";
+    assert_eq!(ran(past), (String::new(), 101));
+}
+
+#[test]
+fn interpolation_joins_numbers_bools_floats_and_strings() {
+    let src = "fun main(console: Console) { let n = 3; let x = 1.5; let s = \"hi\"; \
+               console.println(\"{s}: {n} {x} {n > 2} {{}}\"); console.println(\"\"); }";
+    assert_eq!(prints(src), "hi: 3 1.5 true {}\n\n");
+}
+
+#[test]
+fn floats_follow_ieee_and_print_as_compiled() {
+    let src = "fun main(console: Console) { let z = 0.0; let nan = z / z; \
+               console.println(1.0 / z); console.println(-1.0 / z); console.println(nan); \
+               console.println(nan != nan); console.println(nan < 1.0); \
+               console.println(0.1 + 0.2); console.println(7.5 % 2.0); console.println(-z); \
+               console.println(1.0e16); console.println(0.00001); console.println(2.5e-7); \
+               let f: f32 = 0.1; console.println(f); console.println(f * 3.0); }";
+    assert_eq!(
+        prints(src),
+        "inf\n-inf\nNaN\ntrue\nfalse\n0.30000000000000004\n1.5\n-0.0\n1.0e16\n0.00001\n2.5e-7\n0.1\n0.3\n"
+    );
+}
+
+#[test]
+fn strings_and_floats_live_in_data_and_patterns() {
+    let src = "struct Item { name: string, price: f64 }\n\
+               fun label(i: Item): string = match i.name { \"tea\" => \"hot\", _ => \"cold\" };\n\
+               fun main(console: Console) { \
+               let items = [Item { name: \"tea\", price: 2.5 }, Item { name: \"juice\", price: 1.25 }]; \
+               let mut total = 0.0; let mut names = \"\"; \
+               for i of items { total += i.price; names += i.name; } \
+               console.println(\"{names} {names.len} {total} {label(items[1])}\"); \
+               console.println(\"ab\" < \"abc\"); }";
+    assert_eq!(prints(src), "teajuice 8 3.75 cold\ntrue\n");
+}

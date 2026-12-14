@@ -130,7 +130,13 @@ impl Lowerer<'_> {
             None => Rvalue::Use(value),
             Some(op) => {
                 let ty = self.value_ty(place)?;
-                Rvalue::Binary(op, ty, Operand::Place(target.clone()), value)
+                let current = Operand::Place(target.clone());
+                if ty == Ty::Str {
+                    // `s += t` is `s = s + t`.
+                    Rvalue::Concat(current, value)
+                } else {
+                    Rvalue::Binary(op, ty, current, value)
+                }
             }
         };
         self.assign(target, rvalue);

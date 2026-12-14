@@ -42,6 +42,15 @@ pub fn lower(units: &[Unit], checked: &Checked) -> Result<Vec<Body>, Unsupported
         let decl = funs[&key];
         let mut lowerer = Lowerer::new(checked, &funs);
         let body = lowerer.function(&key, decl)?;
+        // The interpreter hands `main` a `Console` and nothing else.
+        if key == "main"
+            && let Some(p) = (0..decl.params.len()).find(|&i| body.locals[i + 1].ty != Ty::Console)
+        {
+            return Err(unsupported(
+                "`main` taking the program's arguments",
+                decl.params[p].name.span,
+            ));
+        }
         for called in lowerer.called {
             if !seen.contains(&called) {
                 seen.push(called.clone());
@@ -134,22 +143,6 @@ impl<'a> Lowerer<'a> {
             blocks: self.finish(),
             frame_bytes,
         })
-    }
-
-    /// About how many bytes a value of `ty` takes in a frame.
-    fn bytes(&self, ty: &Ty) -> u64 {
-        match ty {
-            Ty::Struct(name) => self.checked.structs.get(name).map_or(8, |fields| {
-                fields.iter().map(|(_, t)| checked_bytes(t, 0)).sum()
-            }),
-            Ty::Int(int) => u64::from(int.bits / 8),
-            Ty::Bool => 1,
-            Ty::Unit => 0,
-            Ty::Str => 16,
-            Ty::Console | Ty::Array(_) => 8,
-            Ty::Enum(_) => 16,
-            Ty::Option(inner) => 8 + self.bytes(inner),
-        }
     }
 
     /// The blocks reachable from `bb0`, renumbered in order.
@@ -388,6 +381,9 @@ pub(super) fn convert(ty: &Type, span: Span) -> Result<Option<Ty>, Unsupported> 
         Type::U16 => int(16, false),
         Type::U32 => int(32, false),
         Type::U64 => int(64, false),
+        Type::F32 => Ok(Some(Ty::Float(super::FloatTy::F32))),
+        Type::F64 => Ok(Some(Ty::Float(super::FloatTy::F64))),
+        Type::String => Ok(Some(Ty::Str)),
         Type::Bool => Ok(Some(Ty::Bool)),
         Type::Unit => Ok(Some(Ty::Unit)),
         Type::Never => Ok(None),
@@ -403,20 +399,6 @@ pub(super) fn convert(ty: &Type, span: Span) -> Result<Option<Ty>, Unsupported> 
 /// `ty` as a MIR type, which must have values.
 fn value(ty: &Type, span: Span) -> Result<Ty, Unsupported> {
     convert(ty, span)?.ok_or_else(|| unsupported("a value that never exists", span))
-}
-
-/// About how many bytes a field of checked type `ty` takes: a nested
-/// struct, an array or anything else counted as a pointer's 8.
-fn checked_bytes(ty: &Type, depth: u32) -> u64 {
-    match ty {
-        Type::I8 | Type::U8 | Type::Bool => 1,
-        Type::I16 | Type::U16 => 2,
-        Type::I32 | Type::U32 | Type::F32 | Type::Char => 4,
-        Type::Unit => 0,
-        Type::String | Type::Enum(..) => 16,
-        Type::Option(inner) if depth < 4 => 8 + checked_bytes(inner, depth + 1),
-        _ => 8,
-    }
 }
 
 /// The prelude's `Console`.
@@ -449,7 +431,7 @@ mod tests {
     }
 
     #[test]
-    fn equality_on_structs_a_method_and_a_string_pattern_are_unsupported() {
+    fn struct_equality_methods_chars_and_format_specs_are_unsupported() {
         let cases = [
             (
                 "struct P { x: i64 } with Eq\nfun main(console: Console) { let same = P { x: 1 } == P { x: 1 }; }",
@@ -463,12 +445,19 @@ mod tests {
                 "a method call",
             ),
             (
-                "fun main(console: Console) { let n = match 1 { 0 => 1, _ => 2 }; \
-                 let s = match true { true => 1, false => 0 }; let t = (n, s); \
-                 let (a, b) = t; console.println(a + b); \
-                 let m = match \"x\" { \"x\" => 1, _ => 2 }; }",
-                "\"x\"",
-                "a string",
+                "fun main(console: Console) { let c = 'x'; }",
+                "'x'",
+                "a char literal",
+            ),
+            (
+                "fun main(console: Console) { let x = 2.5; console.println(\"{x:.1}\"); }",
+                ":.1",
+                "a format spec",
+            ),
+            (
+                "fun main(console: Console) { let x = 2.5; let n = x.round<i64>(); }",
+                "x.round<i64>()",
+                "a method call",
             ),
         ];
         for (src, at, what) in cases {
@@ -484,7 +473,7 @@ mod tests {
     #[test]
     fn main_taking_the_arguments_is_unsupported() {
         let e = lowered("fun main(args: string[]) {}").unwrap_err();
-        assert_eq!(e.what, "a value of type `string`");
+        assert_eq!(e.what, "`main` taking the program's arguments");
     }
 
     #[test]

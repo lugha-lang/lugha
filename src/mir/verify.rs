@@ -145,8 +145,12 @@ fn assigned_before_read(body: &Body) -> Result<(), Invalid> {
 /// The locals an rvalue reads.
 fn reads(rvalue: &Rvalue) -> Vec<Local> {
     match rvalue {
-        Rvalue::Use(a) | Rvalue::Unary(_, _, a) | Rvalue::Cast(a, _) => locals(a).collect(),
-        Rvalue::Binary(_, _, a, b) | Rvalue::Repeat(a, b) => locals(a).chain(locals(b)).collect(),
+        Rvalue::Use(a) | Rvalue::Unary(_, _, a) | Rvalue::Cast(a, _) | Rvalue::Text(a, _) => {
+            locals(a).collect()
+        }
+        Rvalue::Binary(_, _, a, b) | Rvalue::Repeat(a, b) | Rvalue::Concat(a, b) => {
+            locals(a).chain(locals(b)).collect()
+        }
         Rvalue::Aggregate(_, ops) => ops.iter().flat_map(locals).collect(),
         Rvalue::Len(place) => place_reads(place).collect(),
     }

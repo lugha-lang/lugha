@@ -35,8 +35,11 @@ pub(super) enum Value {
     Unset,
     Int(i128),
     Bool(bool),
+    /// A float of the given type; an `f32` is kept rounded to `f32`.
+    Float(f64, super::FloatTy),
     Unit,
-    Str(String),
+    /// A string, shared as compiled code shares it.
+    Str(Rc<str>),
     Console,
     /// A struct's fields, a tuple's elements or an array's items, in
     /// order. Shared until written (copy on write), so a copy costs nothing,
@@ -206,8 +209,9 @@ fn print(out: &mut dyn Write, value: &Value, newline: bool) {
     let text = match value {
         Value::Int(n) => n.to_string(),
         Value::Bool(b) => b.to_string(),
-        Value::Str(s) => s.clone(),
-        other => unreachable!("lowering prints only integers, bools and literals, not {other:?}"),
+        Value::Str(s) => s.to_string(),
+        Value::Float(x, ty) => super::interp_text::float_text(*x, *ty),
+        other => unreachable!("lowering prints only numbers, bools and strings, not {other:?}"),
     };
     // The output is the tests' buffer: a failed write shows as a mismatch.
     let _ = if newline {

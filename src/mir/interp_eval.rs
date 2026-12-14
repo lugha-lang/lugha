@@ -2,10 +2,12 @@
 //! out of bounds panics, as compiled code does) and computing rvalues
 //! (arithmetic panics where compiled code panics).
 
+use std::cmp::Ordering;
 use std::rc::Rc;
 
 use super::interp::{Frame, Stop, Value};
-use super::{BinOp, Const, IntTy, Operand, Place, Projection, Rvalue, Ty, UnOp};
+use super::interp_text::float_text;
+use super::{BinOp, Const, FloatTy, IntTy, Operand, Place, Projection, Rvalue, Ty, UnOp};
 
 /// An operand's value.
 pub(super) fn read(frame: &Frame, operand: &Operand) -> Result<Value, Stop> {
@@ -15,7 +17,8 @@ pub(super) fn read(frame: &Frame, operand: &Operand) -> Result<Value, Stop> {
             Const::Int(n, _) => Value::Int(*n),
             Const::Bool(b) => Value::Bool(*b),
             Const::Unit => Value::Unit,
-            Const::Str(s) => Value::Str(s.clone()),
+            Const::Str(s) => Value::Str(Rc::from(s.as_str())),
+            Const::Float(x, ty) => Value::Float(*x, *ty),
         }),
     }
 }
@@ -29,6 +32,11 @@ pub(super) fn read_place(frame: &Frame, place: &Place) -> Result<Value, Stop> {
             (Projection::Index(at), Value::Parts(items)) => {
                 let i = element(frame, *at, items.len())?;
                 &items[i]
+            }
+            // A string's byte, the last step: nothing projects into a `u8`.
+            (Projection::Index(at), Value::Str(text)) => {
+                let i = element(frame, *at, text.len())?;
+                return Ok(Value::Int(i128::from(text.as_bytes()[i])));
             }
             (Projection::Payload { index, .. }, Value::Variant(_, payloads)) => {
                 &payloads[*index as usize]
@@ -104,12 +112,11 @@ pub(super) fn evaluate(frame: &Frame, rvalue: &Rvalue) -> Result<Value, Stop> {
             Value::Bool(b) => Ok(Value::Bool(!b)),
             other => Err(Stop::Bug(format!("`!` on {other:?}"))),
         },
-        Rvalue::Unary(UnOp::Neg, ty, a) => {
-            let Value::Int(n) = read(frame, a)? else {
-                return Err(Stop::Bug("`-` on a non-integer".into()));
-            };
-            fit(-n, int(ty)?).ok_or_else(overflow)
-        }
+        Rvalue::Unary(UnOp::Neg, ty, a) => match read(frame, a)? {
+            Value::Float(x, float) => Ok(Value::Float(-x, float)),
+            Value::Int(n) => fit(-n, int(ty)?).ok_or_else(overflow),
+            other => Err(Stop::Bug(format!("`-` on {other:?}"))),
+        },
         Rvalue::Binary(op, ty, a, b) => binary(*op, ty, read(frame, a)?, read(frame, b)?),
         Rvalue::Aggregate(kind, ops) => {
             let parts = ops
@@ -131,8 +138,19 @@ pub(super) fn evaluate(frame: &Frame, rvalue: &Rvalue) -> Result<Value, Stop> {
                 other => Err(Stop::Bug(format!("a count of {other:?}"))),
             }
         }
+        Rvalue::Concat(a, b) => match (&read(frame, a)?, &read(frame, b)?) {
+            (Value::Str(a), Value::Str(b)) => Ok(Value::Str(Rc::from(format!("{a}{b}")))),
+            (a, b) => Err(Stop::Bug(format!("`concat` of {a:?} and {b:?}"))),
+        },
+        Rvalue::Text(a, _) => Ok(Value::Str(Rc::from(match read(frame, a)? {
+            Value::Int(n) => n.to_string(),
+            Value::Bool(b) => b.to_string(),
+            Value::Float(x, ty) => float_text(x, ty),
+            other => return Err(Stop::Bug(format!("`text` of {other:?}"))),
+        }))),
         Rvalue::Len(place) => match &read_place(frame, place)? {
             Value::Parts(items) => Ok(Value::Int(items.len() as i128)),
+            Value::Str(text) => Ok(Value::Int(text.len() as i128)),
             other => Err(Stop::Bug(format!("`len` of {other:?}"))),
         },
     }
@@ -147,6 +165,13 @@ fn binary(op: BinOp, ty: &Ty, x: Value, y: Value) -> Result<Value, Stop> {
             BinOp::Ne => Ok(Value::Bool(x != y)),
             _ => Err(Stop::Bug(format!("{op:?} on bools"))),
         };
+    }
+    match (&x, &y) {
+        (Value::Float(x, float), Value::Float(y, _)) => {
+            return Ok(float_binary(op, *x, *y, *float));
+        }
+        (Value::Str(x), Value::Str(y)) => return compare(op, x.as_bytes().cmp(y.as_bytes())),
+        _ => {}
     }
     let (Value::Int(x), Value::Int(y)) = (&x, &y) else {
         return Err(Stop::Bug(format!("{op:?} on {x:?} and {y:?}")));
@@ -175,6 +200,43 @@ fn binary(op: BinOp, ty: &Ty, x: Value, y: Value) -> Result<Value, Stop> {
         BinOp::Ge => return Ok(Value::Bool(x >= y)),
     };
     fit(result, ty).ok_or_else(overflow)
+}
+
+/// `x op y` on floats of type `ty`, by IEEE 754: nothing panics, and an
+/// `f32` result is rounded to `f32` (exact, since an `f64` holds every
+/// `f32` operation's result before rounding).
+fn float_binary(op: BinOp, x: f64, y: f64, ty: FloatTy) -> Value {
+    let result = match op {
+        BinOp::Add => x + y,
+        BinOp::Sub => x - y,
+        BinOp::Mul => x * y,
+        BinOp::Div => x / y,
+        // Rust's `%` on floats is C's `fmod`, as LLVM's `frem` is.
+        BinOp::Rem => x % y,
+        BinOp::Eq => return Value::Bool(x == y),
+        BinOp::Ne => return Value::Bool(x != y),
+        BinOp::Lt => return Value::Bool(x < y),
+        BinOp::Le => return Value::Bool(x <= y),
+        BinOp::Gt => return Value::Bool(x > y),
+        BinOp::Ge => return Value::Bool(x >= y),
+    };
+    match ty {
+        FloatTy::F32 => Value::Float(f64::from(result as f32), ty),
+        FloatTy::F64 => Value::Float(result, ty),
+    }
+}
+
+/// A comparison's result from the order of its two sides.
+fn compare(op: BinOp, order: Ordering) -> Result<Value, Stop> {
+    Ok(Value::Bool(match op {
+        BinOp::Eq => order.is_eq(),
+        BinOp::Ne => order.is_ne(),
+        BinOp::Lt => order.is_lt(),
+        BinOp::Le => order.is_le(),
+        BinOp::Gt => order.is_gt(),
+        BinOp::Ge => order.is_ge(),
+        other => return Err(Stop::Bug(format!("{other:?} on strings"))),
+    }))
 }
 
 /// The integer type arithmetic is done in.

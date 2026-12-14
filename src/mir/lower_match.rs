@@ -289,7 +289,10 @@ impl Lowerer<'_> {
                 }
                 self.enter(matched);
             }
-            PatternKind::Str(_) => return Err(unsupported("a string pattern", span)),
+            PatternKind::Str(text) => {
+                let text = Const::Str(text.clone());
+                self.compare(BinOp::Eq, place, text, Ty::Str, fail);
+            }
             PatternKind::Char(_) => return Err(unsupported("a char pattern", span)),
             PatternKind::Type(..) => return Err(unsupported("a type pattern", span)),
             PatternKind::Const(_) => return Err(unsupported("a constant pattern", span)),

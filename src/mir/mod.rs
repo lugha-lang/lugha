@@ -8,11 +8,13 @@
 
 mod interp;
 mod interp_eval;
+mod interp_text;
 mod lower;
 mod lower_control;
 mod lower_data;
 mod lower_expr;
 mod lower_match;
+mod lower_text;
 mod print;
 mod verify;
 
@@ -68,7 +70,8 @@ pub enum Ty {
     Int(IntTy),
     Bool,
     Unit,
-    /// A string literal, only ever printed.
+    Float(FloatTy),
+    /// `string`: immutable UTF-8 bytes.
     Str,
     /// `main`'s `Console`.
     Console,
@@ -79,6 +82,23 @@ pub enum Ty {
     /// `Option<T>`: `None` is variant 0, `Some` variant 1.
     Option(Box<Ty>),
     Array(Box<Ty>),
+}
+
+/// A float type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FloatTy {
+    F32,
+    F64,
+}
+
+impl FloatTy {
+    /// The type as Lugha writes it: `f32` or `f64`.
+    pub fn name(self) -> &'static str {
+        match self {
+            FloatTy::F32 => "f32",
+            FloatTy::F64 => "f64",
+        }
+    }
 }
 
 /// An integer type: its width in bits and whether it is signed.
@@ -164,8 +184,10 @@ impl Place {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Rvalue {
     Use(Operand),
-    /// Arithmetic panics on overflow and division by zero, as compiled
-    /// code does; comparisons give a `bool`. The type is the operands'.
+    /// Integer arithmetic panics on overflow and division by zero, as
+    /// compiled code does, and float arithmetic follows IEEE 754;
+    /// comparisons give a `bool`, strings compared byte by byte. The type is
+    /// the operands'.
     Binary(BinOp, Ty, Operand, Operand),
     /// The type is the operand's.
     Unary(UnOp, Ty, Operand),
@@ -176,8 +198,13 @@ pub enum Rvalue {
     Aggregate(Aggregate, Vec<Operand>),
     /// `[value; count]`: a negative count panics.
     Repeat(Operand, Operand),
-    /// An array's length, an `i64`.
+    /// An array's length, or a string's in bytes, an `i64`.
     Len(Place),
+    /// Two strings joined into a new one.
+    Concat(Operand, Operand),
+    /// An integer, `bool` or float of the given type as text, as
+    /// `to_string` gives it.
+    Text(Operand, Ty),
 }
 
 /// What an aggregate builds.
@@ -218,6 +245,8 @@ impl Operand {
 pub enum Const {
     Int(i128, IntTy),
     Bool(bool),
+    /// A float; an `f32`'s value is already rounded to `f32`.
+    Float(f64, FloatTy),
     Unit,
     Str(String),
 }
@@ -251,7 +280,8 @@ pub enum Callee {
     /// A function lowered in the same set of bodies, by key.
     Fn(String),
     /// `console.print(x)` (`false`) or `console.println(x)` (`true`) of an
-    /// integer, a `bool` or a literal: the interpreter prints it itself.
+    /// integer, a `bool`, a float or a string: the interpreter prints it
+    /// itself.
     Print { newline: bool },
 }
 

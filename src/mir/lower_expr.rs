@@ -2,6 +2,7 @@
 //! the operand holding its value, or `None` when control left on the way.
 
 use super::lower::{CONSOLE, Lowerer, unsupported};
+use super::lower_text::float;
 use super::{BinOp, Callee, Const, Operand, Rvalue, Terminator, Ty, UnOp, Unsupported};
 use crate::ast::{self, Expr, ExprKind};
 
@@ -14,8 +15,12 @@ impl Lowerer<'_> {
         match &expr.kind {
             ExprKind::Int(n) => match self.ty_of(expr)? {
                 Some(Ty::Int(ty)) => Ok(Some(Operand::Const(Const::Int(i128::from(*n), ty)))),
-                _ => Err(unsupported("a float literal", expr.span)),
+                Some(Ty::Float(ty)) => Ok(Some(Operand::Const(float(*n as f64, ty)))),
+                _ => Err(unsupported("a literal of this type", expr.span)),
             },
+            ExprKind::Float(x) => self.float_literal(expr, *x),
+            ExprKind::Str(text) => Ok(Some(Operand::Const(Const::Str(text.clone())))),
+            ExprKind::Interp(parts, _) => self.interpolation(parts),
             ExprKind::Bool(b) => Ok(Some(Operand::Const(Const::Bool(*b)))),
             ExprKind::Name(name) => self.name(expr, name),
             ExprKind::Unary(op, operand) => self.unary(expr, *op, operand),
@@ -63,10 +68,14 @@ impl Lowerer<'_> {
             ast::UnOp::Not => UnOp::Not,
             ast::UnOp::BitNot => return Err(unsupported("a bit operator", expr.span)),
         };
-        if let (UnOp::Neg, ExprKind::Int(n), Some(Ty::Int(ty))) =
-            (op, &operand.kind, self.ty_of(expr)?)
-        {
-            return Ok(Some(Operand::Const(Const::Int(-i128::from(*n), ty))));
+        match (op, &operand.kind, self.ty_of(expr)?) {
+            (UnOp::Neg, ExprKind::Int(n), Some(Ty::Int(ty))) => {
+                return Ok(Some(Operand::Const(Const::Int(-i128::from(*n), ty))));
+            }
+            (UnOp::Neg, ExprKind::Float(x), Some(Ty::Float(ty))) => {
+                return Ok(Some(Operand::Const(float(-x, ty))));
+            }
+            _ => {}
         }
         let Some(value) = self.expr(operand)? else {
             return Ok(None);
@@ -96,10 +105,10 @@ impl Lowerer<'_> {
         Ok(Some(self.temp(Ty::Int(to), Rvalue::Cast(value, to))))
     }
 
-    /// `lhs op rhs`, both sides integers or `bool`s.
+    /// `lhs op rhs`, both sides integers, `bool`s, floats or strings.
     fn binary(&mut self, expr: &Expr, op: BinOp, lhs: &Expr, rhs: &Expr) -> Value {
         let operand_ty = self.value_ty(lhs)?;
-        if !matches!(operand_ty, Ty::Int(_) | Ty::Bool) {
+        if !matches!(operand_ty, Ty::Int(_) | Ty::Bool | Ty::Float(_) | Ty::Str) {
             return Err(unsupported("an operator on this type", expr.span));
         }
         let Some(a) = self.expr(lhs)? else {
@@ -109,6 +118,9 @@ impl Lowerer<'_> {
         let Some(b) = self.expr(rhs)? else {
             return Ok(None);
         };
+        if operand_ty == Ty::Str {
+            return Ok(Some(self.string_binary(op, a, b)));
+        }
         let ty = self.value_ty(expr)?;
         Ok(Some(self.temp(ty, Rvalue::Binary(op, operand_ty, a, b))))
     }
@@ -166,8 +178,8 @@ impl Lowerer<'_> {
         self.finish_call(call, Callee::Fn(key), operands)
     }
 
-    /// `console.print(x)` or `console.println(x)` of an integer, a `bool`
-    /// or a string literal.
+    /// `console.print(x)` or `console.println(x)` of an integer, a `bool`,
+    /// a float or a string.
     fn print(&mut self, call: &Expr, callee: &Expr, args: &[Expr], newline: bool) -> Value {
         let ExprKind::Field(receiver, _) = &callee.kind else {
             return Err(unsupported(
@@ -181,17 +193,14 @@ impl Lowerer<'_> {
         let Some(console) = self.expr(receiver)? else {
             return Ok(None);
         };
-        let value = match &arg.kind {
-            ExprKind::Str(text) => Operand::Const(Const::Str(text.clone())),
-            _ => {
-                if !matches!(self.ty_of(arg)?, Some(Ty::Int(_) | Ty::Bool)) {
-                    return Err(unsupported("printing a value of this type", arg.span));
-                }
-                match self.expr(arg)? {
-                    Some(value) => value,
-                    None => return Ok(None),
-                }
-            }
+        if !matches!(
+            self.ty_of(arg)?,
+            Some(Ty::Int(_) | Ty::Bool | Ty::Float(_) | Ty::Str)
+        ) {
+            return Err(unsupported("printing a value of this type", arg.span));
+        }
+        let Some(value) = self.expr(arg)? else {
+            return Ok(None);
         };
         self.finish_call(call, Callee::Print { newline }, vec![console, value])
     }
@@ -255,8 +264,7 @@ fn binary(op: ast::BinOp) -> Option<BinOp> {
 fn describe(kind: &ExprKind) -> &'static str {
     match kind {
         ExprKind::Char(_) => "a char literal",
-        ExprKind::Float(_) => "a float literal",
-        ExprKind::Str(_) | ExprKind::Interp(..) | ExprKind::Format(_) => "a string",
+        ExprKind::Format(_) => "`format`",
         ExprKind::Try(_) => "`?`",
         ExprKind::Closure(_) => "a closure",
         ExprKind::StructLit(_) => "a collection literal",

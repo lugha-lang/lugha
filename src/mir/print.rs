@@ -47,6 +47,7 @@ fn ty(ty: &Ty) -> String {
         Ty::Int(int) => int.name(),
         Ty::Bool => "bool".into(),
         Ty::Unit => "()".into(),
+        Ty::Float(float) => float.name().into(),
         Ty::Str => "string".into(),
         Ty::Console => "Console".into(),
         Ty::Struct(name) | Ty::Enum(name) => name.clone(),
@@ -98,6 +99,8 @@ fn statement(statement: &Statement) -> String {
         Rvalue::Aggregate(kind, ops) => aggregate(kind, ops),
         Rvalue::Repeat(value, count) => format!("[{}; {}]", operand(value), operand(count)),
         Rvalue::Len(of) => format!("len {}", place(of)),
+        Rvalue::Concat(a, b) => format!("concat {}, {}", operand(a), operand(b)),
+        Rvalue::Text(of, _) => format!("text {}", operand(of)),
         Rvalue::Cast(a, to) => format!("cast {} as {}", operand(a), to.name()),
         Rvalue::Unary(op, _, a) => {
             let op = match op {
@@ -134,6 +137,9 @@ fn operand(operand: &Operand) -> String {
             Const::Bool(b) => format!("const {b}"),
             Const::Unit => "const ()".into(),
             Const::Str(s) => format!("const {s:?}"),
+            Const::Float(x, float) => {
+                format!("const {}", super::interp_text::float_text(*x, *float))
+            }
         },
     }
 }
@@ -282,6 +288,56 @@ bb2: switch variant _1 -> [Rect: bb4], otherwise bb5
 bb3: _0 = _2; return
 bb4: _5 = _1.Rect.0; _6 = _1.Rect.1; _7 = mul _5, _6; _2 = _7; goto bb3
 bb5: unreachable
+";
+        assert_eq!(crate::mir::print(&bodies(src)), expected);
+    }
+
+    #[test]
+    fn strings_and_floats_print_with_concat_and_text() {
+        let src = "struct Item { name: string, price: f64 }\n\nfun label(i: Item): string = match i.name {\n    \"tea\" => \"hot\",\n    _ => \"cold\",\n};\n\nfun main(console: Console) {\n    let items = [Item { name: \"tea\", price: 2.5 }, Item { name: \"juice\", price: 1.25 }];\n    let mut total = 0.0;\n    let mut names = \"\";\n    for i of items {\n        total += i.price;\n        names += i.name;\n    }\n    console.println(\"{names} {names.len} {total} {label(items[1])}\");\n    console.println(\"ab\" < \"abc\");\n}\n";
+        let expected = "\
+fn main(_1: Console)
+  let _2: Item
+  let _3: Item
+  let _4: Item[]
+  let _5: Item[]  // items
+  let _6: f64  // total
+  let _7: string  // names
+  let _8: Item[]
+  let _9: i64
+  let _10: i64
+  let _11: bool
+  let _12: Item  // i
+  let _13: string
+  let _14: i64
+  let _15: string
+  let _16: string
+  let _17: string
+  let _18: string
+  let _19: string
+  let _20: string
+  let _21: i64
+  let _22: string
+  let _23: string
+  let _24: ()
+  let _25: bool
+  let _26: ()
+bb0: _2 = Item { name: const \"tea\", price: const 2.5 }; _3 = Item { name: const \"juice\", price: const 1.25 }; _4 = [_2, _3]; _5 = _4; _6 = const 0.0; _7 = const \"\"; _8 = _5; _9 = len _8; _10 = const 0; goto bb1
+bb1: _11 = lt _10, _9; branch _11 -> bb2, bb3
+bb2: _12 = _8[_10]; _6 = add _6, _12.price; _7 = concat _7, _12.name; goto bb4
+bb3: _13 = concat _7, const \" \"; _14 = len _7; _15 = text _14; _16 = concat _13, _15; _17 = concat _16, const \" \"; _18 = text _6; _19 = concat _17, _18; _20 = concat _19, const \" \"; _21 = const 1; _22 = call label(_5[_21]) -> bb5
+bb4: _10 = add _10, const 1; goto bb1
+bb5: _23 = concat _20, _22; _24 = call Console.println(_1, _23) -> bb6
+bb6: _25 = lt const \"ab\", const \"abc\"; _26 = call Console.println(_1, _25) -> bb7
+bb7: _0 = const (); return
+
+fn label(_1: Item): string
+  let _2: string
+  let _3: bool
+bb0: _3 = eq _1.name, const \"tea\"; branch _3 -> bb1, bb2
+bb1: _2 = const \"hot\"; goto bb3
+bb2: _2 = const \"cold\"; goto bb3
+bb3: _0 = _2; return
 ";
         assert_eq!(crate::mir::print(&bodies(src)), expected);
     }
