@@ -67,8 +67,8 @@ Done: portable x86-64 binaries (`--cpu`), `$LUGHA_CC`, Linux on ARM64 with AAPCS
 
 ## Compiler internals
 
-- [ ] **MIR, next steps** (`docs/research/mir.md` §5; integers and control flow done, milestone 334). `tests/mir.rs` prints how many cases lower and the commonest gaps (struct literals, arrays, scopes, strings and `let … else` lead). In order:
-  - [ ] Structs, enums, `match`, arrays (no counting yet).
+- [ ] **MIR, next steps** (`docs/research/mir.md` §5; integers and control flow done, milestone 334). `tests/mir.rs` prints how many cases lower and the commonest gaps (strings, tasks, floats, methods and generic calls lead). In order:
+  - [ ] Strings (literals as values, `+`, interpolation, `==`) and floats: the largest gaps left.
   - [ ] Counting: `retain`/`release`, moves on last use, the verifier's rule that each counted local is released or moved once on every path.
   - [ ] Panics as unwind edges, `defer`, `?`; compare panic messages on stderr.
   - [ ] Closures, interfaces, generics after monomorphisation; printing through `Display` instead of the interpreter's own.
