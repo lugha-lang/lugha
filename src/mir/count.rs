@@ -10,6 +10,7 @@
 
 use std::collections::HashSet;
 
+use super::unwind::{may_panic, terminator_may_panic};
 use super::{
     Block, BlockId, Body, Local, LocalDecl, Operand, Place, Projection, Rvalue, Statement,
     Terminator, Ty,
@@ -62,7 +63,7 @@ pub(super) fn count(body: &mut Body, checked: &Checked) {
     pass.split_self_reads();
     let live_in = pass.liveness();
     pass.rewrite(&live_in);
-    super::unwind::add_cleanup(body);
+    super::unwind::add_cleanup(body, &live_in);
     super::unwind::renumber(body);
 }
 
@@ -199,8 +200,9 @@ impl Pass<'_, '_> {
     /// its successors.
     fn live_on_entry(&self, block: &Block, live_in: &[HashSet<Local>]) -> HashSet<Local> {
         let mut live = self.before_terminator(block, live_in);
+        let unwinding = unwind_live(block, live_in);
         for statement in block.statements.iter().rev() {
-            self.step_back(statement, &mut live);
+            self.step_back(statement, &mut live, unwinding);
         }
         live
     }
@@ -217,11 +219,21 @@ impl Pass<'_, '_> {
             live.remove(dest);
         }
         live.extend(terminator_reads(&block.terminator).filter(|l| self.owned(*l)));
+        if terminator_may_panic(&block.terminator) {
+            live.extend(unwind_live(block, live_in).into_iter().flatten());
+        }
         live
     }
 
-    /// Liveness across `statement`, backwards.
-    fn step_back(&self, statement: &Statement, live: &mut HashSet<Local>) {
+    /// Liveness across `statement`, backwards. One that can panic may go
+    /// to the unwind block before it assigns anything, so what that block
+    /// needs is live before it.
+    fn step_back(
+        &self,
+        statement: &Statement,
+        live: &mut HashSet<Local>,
+        unwinding: Option<&HashSet<Local>>,
+    ) {
         if let Some(def) = defined(statement) {
             live.remove(&def);
         }
@@ -230,6 +242,9 @@ impl Pass<'_, '_> {
                 .into_iter()
                 .filter(|l| self.owned(*l)),
         );
+        if may_panic(statement) {
+            live.extend(unwinding.into_iter().flatten());
+        }
     }
 
     /// Adds the counting to every block.
@@ -239,9 +254,10 @@ impl Pass<'_, '_> {
             let block = &self.body.blocks[b];
             let mut after = self.before_terminator(block, live_in);
             let mut afters = vec![HashSet::new(); block.statements.len()];
+            let unwinding = unwind_live(block, live_in);
             for (i, statement) in block.statements.iter().enumerate().rev() {
                 afters[i] = after.clone();
-                self.step_back(statement, &mut after);
+                self.step_back(statement, &mut after, unwinding);
             }
             let statements = std::mem::take(&mut self.body.blocks[b].statements);
             let mut out = Vec::new();
@@ -324,8 +340,10 @@ impl Pass<'_, '_> {
     /// in a new block on the edge.
     fn place_edge_releases(&mut self, edges: Vec<(usize, BlockId, Vec<Local>)>) {
         let mut preds = vec![0usize; self.body.blocks.len()];
+        // An unwind edge counts: a release at the start of a block an
+        // unwind path enters would let go of what that path doesn't hold.
         for block in &self.body.blocks {
-            for next in block.terminator.successors() {
+            for next in block.successors() {
                 preds[next.0 as usize] += 1;
             }
         }
@@ -349,6 +367,11 @@ impl Pass<'_, '_> {
             retarget(&mut self.body.blocks[from].terminator, to, edge);
         }
     }
+}
+
+/// What `block`'s unwind block needs live, if it has one.
+fn unwind_live<'l>(block: &Block, live_in: &'l [HashSet<Local>]) -> Option<&'l HashSet<Local>> {
+    block.unwind.map(|u| &live_in[u.0 as usize])
 }
 
 /// The operands a store keeps: a copied value or an aggregate's parts.

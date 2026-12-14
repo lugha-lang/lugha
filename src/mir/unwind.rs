@@ -5,7 +5,7 @@
 //! gets one cleanup block, `release …; resume`, which those blocks name as
 //! their unwind block.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::{
     BinOp, Block, BlockId, Body, Local, Operand, Place, Projection, Rvalue, Statement, Terminator,
@@ -88,21 +88,19 @@ fn moved(rvalue: &Rvalue) -> Vec<Local> {
         .collect()
 }
 
-/// Adds unwind blocks to `body`, whose counting is done.
-pub(super) fn add_cleanup(body: &mut Body) {
-    let owned = |locals: &[super::LocalDecl], params: u32, l: Local| {
-        locals[l.0 as usize].counted && (l.0 == 0 || l.0 > params)
-    };
+/// Adds cleanup to `body`, whose counting is done; `live_in` is what is
+/// live on entry to each block before the counting added its releases.
+/// A block whose lowering named an unwind chain keeps going there, through
+/// a block releasing what the chain doesn't need.
+pub(super) fn add_cleanup(body: &mut Body, live_in: &[HashSet<Local>]) {
     let (locals, params) = (body.locals.clone(), body.params);
-    let owned = |l: Local| owned(&locals, params, l);
-    let entry = held_on_entry(body, owned);
-    let mut cleanup: HashMap<Vec<Local>, BlockId> = HashMap::new();
-    let mut work: Vec<(usize, Vec<bool>)> = entry
-        .into_iter()
-        .enumerate()
-        .filter_map(|(b, e)| e.map(|e| (b, e)))
-        .collect();
+    let owned = |l: Local| locals[l.0 as usize].counted && (l.0 == 0 || l.0 > params);
+    let mut cleanup: HashMap<(Vec<Local>, Option<BlockId>), BlockId> = HashMap::new();
+    let mut seen = vec![false; body.blocks.len()];
+    seen[0] = true;
+    let mut work: Vec<(usize, Vec<bool>)> = vec![(0, vec![false; body.locals.len()])];
     while let Some((b, mut held)) = work.pop() {
+        let chain = body.blocks[b].unwind;
         let mut set: Option<Vec<Local>> = None;
         let mut split = None;
         for (i, statement) in body.blocks[b].statements.iter().enumerate() {
@@ -111,7 +109,7 @@ pub(super) fn add_cleanup(body: &mut Body) {
                 match &set {
                     None => set = Some(here),
                     Some(s) if *s != here => {
-                        split = Some((i, held.clone()));
+                        split = Some(i);
                         break;
                     }
                     Some(_) => {}
@@ -123,13 +121,20 @@ pub(super) fn add_cleanup(body: &mut Body) {
             let here = holding(&held);
             match &set {
                 None => set = Some(here),
-                Some(s) if *s != here => {
-                    split = Some((body.blocks[b].statements.len(), held.clone()))
-                }
+                Some(s) if *s != here => split = Some(body.blocks[b].statements.len()),
                 Some(_) => {}
             }
         }
-        if let Some((at, held_there)) = split {
+        let mut reach = |work: &mut Vec<(usize, Vec<bool>)>, n: usize, state: Vec<bool>| {
+            if n >= seen.len() {
+                seen.resize(n + 1, false);
+            }
+            if !seen[n] {
+                seen[n] = true;
+                work.push((n, state));
+            }
+        };
+        if let Some(at) = split {
             let rest = body.blocks[b].statements.split_off(at);
             let next = BlockId(body.blocks.len() as u32);
             let terminator =
@@ -137,24 +142,45 @@ pub(super) fn add_cleanup(body: &mut Body) {
             body.blocks.push(Block {
                 statements: rest,
                 terminator,
-                unwind: None,
+                unwind: chain,
             });
-            work.push((next.0 as usize, held_there));
+            reach(&mut work, next.0 as usize, held);
+        } else {
+            if let Terminator::Call { dest, .. } = &body.blocks[b].terminator
+                && owned(*dest)
+            {
+                held[dest.0 as usize] = true;
+            }
+            for next in body.blocks[b].terminator.successors() {
+                reach(&mut work, next.0 as usize, held.clone());
+            }
         }
-        if let Some(set) = set.filter(|s| !s.is_empty()) {
-            let target = *cleanup.entry(set.clone()).or_insert_with(|| {
-                body.blocks.push(Block {
-                    statements: set
-                        .iter()
-                        .map(|l| Statement::Release(Place::local(*l)))
-                        .collect(),
-                    terminator: Terminator::Resume,
-                    unwind: None,
-                });
-                BlockId(body.blocks.len() as u32 - 1)
-            });
-            body.blocks[b].unwind = Some(target);
+        body.blocks[b].unwind = None;
+        let Some(set) = set else { continue };
+        // What the chain reads it lets go of itself; the rest goes here.
+        let needed = |l: &Local| chain.is_some_and(|c| live_in[c.0 as usize].contains(l));
+        let (kept, released): (Vec<Local>, Vec<Local>) = set.into_iter().partition(needed);
+        if let Some(c) = chain {
+            let mut state = vec![false; body.locals.len()];
+            kept.iter().for_each(|l| state[l.0 as usize] = true);
+            reach(&mut work, c.0 as usize, state);
         }
+        body.blocks[b].unwind = match (released.is_empty(), chain) {
+            (true, chain) => chain,
+            (false, chain) => Some(*cleanup.entry((released.clone(), chain)).or_insert_with(
+                || {
+                    body.blocks.push(Block {
+                        statements: released
+                            .iter()
+                            .map(|l| Statement::Release(Place::local(*l)))
+                            .collect(),
+                        terminator: chain.map_or(Terminator::Resume, Terminator::Goto),
+                        unwind: None,
+                    });
+                    BlockId(body.blocks.len() as u32 - 1)
+                },
+            )),
+        };
     }
 }
 
@@ -164,33 +190,6 @@ fn holding(held: &[bool]) -> Vec<Local> {
         .filter(|&i| held[i])
         .map(|i| Local(i as u32))
         .collect()
-}
-
-/// Which owned locals hold a value on entry to each block control reaches;
-/// every path into a block agrees, as counting leaves it.
-fn held_on_entry(body: &Body, owned: impl Fn(Local) -> bool) -> Vec<Option<Vec<bool>>> {
-    let mut entry: Vec<Option<Vec<bool>>> = vec![None; body.blocks.len()];
-    entry[0] = Some(vec![false; body.locals.len()]);
-    let mut work = vec![0usize];
-    while let Some(b) = work.pop() {
-        let mut held = entry[b].clone().expect("a block is worked on once reached");
-        for statement in &body.blocks[b].statements {
-            step_held(statement, &owned, &mut held);
-        }
-        if let Terminator::Call { dest, .. } = &body.blocks[b].terminator
-            && owned(*dest)
-        {
-            held[dest.0 as usize] = true;
-        }
-        for next in body.blocks[b].terminator.successors() {
-            let n = next.0 as usize;
-            if entry[n].is_none() {
-                entry[n] = Some(held.clone());
-                work.push(n);
-            }
-        }
-    }
-    entry
 }
 
 /// Renumbers `body`'s blocks in the order control first reaches them from
@@ -209,8 +208,9 @@ pub(super) fn renumber(body: &mut Body) {
         }
         while i < order.len() {
             let block = &body.blocks[order[i]];
+            // Past the ordinary edges, a chain's own blocks follow it.
             let next = if unwind_pass {
-                block.unwind.into_iter().collect()
+                block.successors()
             } else {
                 block.terminator.successors()
             };

@@ -19,6 +19,16 @@ impl Lowerer<'_> {
 
     /// A block's statements and tail, in the current scope.
     pub fn block_value(&mut self, block: &Block) -> Value {
+        self.defers.push(Vec::new());
+        let value = self.block_inner(block);
+        self.close_defers(value)
+    }
+
+    /// [`Self::block_value`] before its defers run.
+    fn block_inner<'b>(
+        &mut self,
+        block: &'b Block,
+    ) -> Result<Option<(Operand, Option<&'b Expr>)>, Unsupported> {
         for stmt in &block.stmts {
             self.stmt(stmt)?;
             if self.current.is_none() {
@@ -26,13 +36,13 @@ impl Lowerer<'_> {
             }
         }
         match &block.tail {
-            Some(tail) => self.expr(tail),
-            None => Ok(Some(unit())),
+            Some(tail) => Ok(self.expr(tail)?.map(|v| (v, Some(&**tail)))),
+            None => Ok(Some((unit(), None))),
         }
     }
 
     /// One statement.
-    fn stmt(&mut self, stmt: &Stmt) -> Result<(), Unsupported> {
+    pub fn stmt(&mut self, stmt: &Stmt) -> Result<(), Unsupported> {
         match &stmt.kind {
             StmtKind::Let { name, init, .. } => {
                 if let Some(value) = self.expr(init)? {
@@ -56,7 +66,10 @@ impl Lowerer<'_> {
                 };
                 if let Some(value) = value {
                     self.assign_local(Local(0), Rvalue::Use(value));
-                    self.terminate(Terminator::Return);
+                    self.run_defers(0)?;
+                    if self.current.is_some() {
+                        self.terminate(Terminator::Return);
+                    }
                 }
             }
             StmtKind::Break { label, value } => {
@@ -69,11 +82,13 @@ impl Lowerer<'_> {
                         self.assign_local(result, Rvalue::Use(value));
                     }
                 }
-                self.terminate(Terminator::Goto(self.loops[target].exit));
+                self.run_defers(self.loops[target].defers)?;
+                self.goto(self.loops[target].exit);
             }
             StmtKind::Continue { label } => {
                 let target = self.target(label.as_ref(), stmt)?;
-                self.terminate(Terminator::Goto(self.loops[target].head));
+                self.run_defers(self.loops[target].defers)?;
+                self.goto(self.loops[target].head);
             }
             StmtKind::WhileLet {
                 label,
@@ -104,7 +119,7 @@ impl Lowerer<'_> {
                 body,
             } => self.for_of(label.as_ref(), var, array, body)?,
             StmtKind::For { .. } => return Err(unsupported("`for … of mut`", stmt.span)),
-            StmtKind::Defer(_) => return Err(unsupported("`defer`", stmt.span)),
+            StmtKind::Defer(deferred) => self.defer_stmt(deferred)?,
         }
         Ok(())
     }
@@ -355,6 +370,7 @@ impl Lowerer<'_> {
             exit,
             head,
             result,
+            defers: self.defers.len(),
         });
         self.scoped(body)?;
         self.goto(head);

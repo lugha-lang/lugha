@@ -15,6 +15,7 @@ mod interp_text;
 mod lower;
 mod lower_control;
 mod lower_data;
+mod lower_defer;
 mod lower_expr;
 mod lower_match;
 mod lower_text;

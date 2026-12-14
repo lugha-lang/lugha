@@ -75,6 +75,9 @@ pub(super) struct Loop {
     pub head: BlockId,
     /// Where `break value` puts its value; `None` for a loop without one.
     pub result: Option<Local>,
+    /// How many blocks of pending defers enclose the loop: a jump out of
+    /// its body runs those opened inside it.
+    pub defers: usize,
 }
 
 /// The state of lowering one function.
@@ -97,6 +100,15 @@ pub(super) struct Lowerer<'a> {
     pub fixed: std::collections::HashSet<Local>,
     /// The function's return type, as the checker resolved it.
     pub ret: Type,
+    /// The `defer`s reached in each block being lowered, innermost last.
+    pub defers: Vec<Vec<super::lower_defer::Deferred>>,
+    /// Where a panic in the code being lowered goes: the unwind chain of
+    /// the defers pending there.
+    pub unwind: Option<BlockId>,
+    /// True while an unwind chain is lowered: a panic in it ends the run.
+    pub unwinding: bool,
+    /// Each terminated block's unwind block.
+    pub unwinds: HashMap<BlockId, BlockId>,
 }
 
 impl<'a> Lowerer<'a> {
@@ -112,6 +124,10 @@ impl<'a> Lowerer<'a> {
             called: Vec::new(),
             fixed: std::collections::HashSet::new(),
             ret: Type::Unit,
+            defers: Vec::new(),
+            unwind: None,
+            unwinding: false,
+            unwinds: HashMap::new(),
         }
     }
 
@@ -149,74 +165,22 @@ impl<'a> Lowerer<'a> {
             blocks: self.finish(),
             frame_bytes,
         };
+        super::unwind::renumber(&mut body);
         super::count::count(&mut body, self.checked);
         Ok(body)
     }
 
-    /// The blocks reachable from `bb0`, renumbered in order.
+    /// The blocks built, in order, each with its unwind block; one control
+    /// never reached ends in `unreachable`, and renumbering drops it.
     fn finish(&mut self) -> Vec<Block> {
-        let mut order = vec![0usize];
-        let mut index: HashMap<usize, u32> = HashMap::from([(0, 0)]);
-        let mut i = 0;
-        while i < order.len() {
-            if let Some(t) = &self.blocks[order[i]].1 {
-                for next in t.successors() {
-                    let next = next.0 as usize;
-                    if let std::collections::hash_map::Entry::Vacant(slot) = index.entry(next) {
-                        slot.insert(order.len() as u32);
-                        order.push(next);
-                    }
-                }
-            }
-            i += 1;
-        }
-        let renumber = |b: BlockId| BlockId(index[&(b.0 as usize)]);
-        order
-            .iter()
-            .map(|&b| {
-                let (statements, terminator) = std::mem::take(&mut self.blocks[b]);
-                let terminator = match terminator
-                    .expect("lowering ends every block control reaches with a terminator")
-                {
-                    Terminator::Goto(t) => Terminator::Goto(renumber(t)),
-                    Terminator::Branch { cond, then, else_ } => Terminator::Branch {
-                        cond,
-                        then: renumber(then),
-                        else_: renumber(else_),
-                    },
-                    Terminator::Call {
-                        callee,
-                        args,
-                        dest,
-                        next,
-                    } => Terminator::Call {
-                        callee,
-                        args,
-                        dest,
-                        next: renumber(next),
-                    },
-                    Terminator::SwitchVariant {
-                        place,
-                        targets,
-                        otherwise,
-                    } => Terminator::SwitchVariant {
-                        place,
-                        targets: targets
-                            .into_iter()
-                            .map(|(i, name, b)| (i, name, renumber(b)))
-                            .collect(),
-                        otherwise: renumber(otherwise),
-                    },
-                    other @ (Terminator::Return
-                    | Terminator::Unreachable
-                    | Terminator::Resume
-                    | Terminator::Panic(_)) => other,
-                };
-                Block {
-                    statements,
-                    terminator,
-                    unwind: None,
-                }
+        let blocks = std::mem::take(&mut self.blocks);
+        blocks
+            .into_iter()
+            .enumerate()
+            .map(|(i, (statements, terminator))| Block {
+                statements,
+                terminator: terminator.unwrap_or(Terminator::Unreachable),
+                unwind: self.unwinds.get(&BlockId(i as u32)).copied(),
             })
             .collect()
     }
@@ -262,6 +226,9 @@ impl<'a> Lowerer<'a> {
             .take()
             .expect("a block ends only where control is");
         self.blocks[current.0 as usize].1 = Some(terminator);
+        if let Some(unwind) = self.unwind {
+            self.unwinds.insert(current, unwind);
+        }
     }
 
     /// Continues in `block`.
@@ -360,7 +327,7 @@ impl<'a> Lowerer<'a> {
     }
 
     /// Whether every local `place` reads is one no later code assigns.
-    fn is_fixed(&self, place: &Place) -> bool {
+    pub fn is_fixed(&self, place: &Place) -> bool {
         self.fixed.contains(&place.local)
             && place.projection.iter().all(|step| match step {
                 super::Projection::Index(at) => self.fixed.contains(at),

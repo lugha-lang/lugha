@@ -109,6 +109,7 @@ impl Lowerer<'_> {
             exit,
             head,
             result: None,
+            defers: self.defers.len(),
         });
         self.scopes.push(Vec::new());
         self.bind_all(bindings);
@@ -213,7 +214,10 @@ impl Lowerer<'_> {
             boxed,
         };
         self.assign_local(Local(0), Rvalue::Aggregate(error, errors));
-        self.terminate(Terminator::Return);
+        self.run_defers(0)?;
+        if self.current.is_some() {
+            self.terminate(Terminator::Return);
+        }
         self.enter(passed);
         let value = payload(self, pass, 0, &variants[pass_at].1[0]);
         Ok(Some(Operand::Place(value)))
