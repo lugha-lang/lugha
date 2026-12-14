@@ -67,11 +67,10 @@ Done: portable x86-64 binaries (`--cpu`), `$LUGHA_CC`, Linux on ARM64 with AAPCS
 
 ## Compiler internals
 
-- [ ] **MIR, next steps** (`docs/research/mir.md` §5; integers and control flow done, milestone 334; ranges and casts, 335; data and patterns, 336; strings and floats, 337). `tests/mir.rs` prints how many cases lower and the commonest gaps (method calls, tasks and generic calls lead). In order:
-  - [ ] Counting: `retain`/`release`, moves on last use, the verifier's rule that each counted local is released or moved once on every path.
+- [ ] **MIR, next steps** (`docs/research/mir.md` §5; integers and control flow done, milestone 334; ranges and casts, 335; data and patterns, 336; strings and floats, 337; counting, 338). `tests/mir.rs` prints how many cases lower and the commonest gaps (method calls, tasks and generic calls lead). In order:
   - [ ] Panics as unwind edges, `defer`, `?`; compare panic messages on stderr.
   - [ ] Closures, interfaces, generics after monomorphisation; printing through `Display` instead of the interpreter's own.
-  - [ ] A pass removing retain/release pairs, measured by the interpreter's counts; then MIR→LLVM behind a flag, compared with codegen.
+  - [ ] Counting closer to codegen's: a pattern binding borrowing from an arm's unmentioned local, a callee keeping a parameter taking the caller's holder; then a pass removing retain/release pairs, measured by the interpreter's counts; then MIR→LLVM behind a flag, compared with codegen.
 
 ## Editor support and tools
 
