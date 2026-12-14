@@ -335,7 +335,9 @@ jobs:
         run: |
           curl -sSfL -o zig.zip "https://ziglang.org/download/0.17.1/${{ matrix.zig }}.zip"
           echo "${{ matrix.zig_sha256 }}  zig.zip" | sha256sum -c -
-          unzip -q zig.zip -d /c/zig-unpacked
+          # Windows' own tar reads zip; the runner image no longer has `unzip`.
+          mkdir -p /c/zig-unpacked
+          /c/Windows/System32/tar.exe -xf zig.zip -C C:/zig-unpacked
           rm zig.zip
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

@@ -896,7 +896,8 @@ jobs:
         run: |
           curl -sSfL -o zig.zip "https://ziglang.org/download/0.17.1/${{ matrix.zig }}.zip"
           echo "${{ matrix.zig_sha256 }}  zig.zip" | sha256sum -c -
-          unzip -q zig.zip -d /c/
+          # Windows' own tar reads zip; the runner image no longer has `unzip`.
+          /c/Windows/System32/tar.exe -xf zig.zip -C C:/
           rm zig.zip
           echo "C:\\${{ matrix.zig }}" >> "$GITHUB_PATH"
 
