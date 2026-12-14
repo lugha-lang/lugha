@@ -13,12 +13,12 @@ fn body(body: &Body) -> String {
     let params: Vec<String> = (1..=body.params as usize)
         .map(|i| format!("_{i}: {}", ty(body.locals[i].ty)))
         .collect();
-    out.push_str(&format!(
-        "fn {}({}) -> {}\n",
-        body.name,
-        params.join(", "),
-        ty(body.locals[0].ty)
-    ));
+    // Written as Lugha writes a signature: no type for one returning `()`.
+    let ret = match body.locals[0].ty {
+        Ty::Unit => String::new(),
+        other => format!(": {}", ty(other)),
+    };
+    out.push_str(&format!("fn {}({}){ret}\n", body.name, params.join(", ")));
     for (i, local) in body
         .locals
         .iter()
@@ -132,14 +132,14 @@ mod tests {
                    while i < n { s += i; i += 1; }\n    s\n}\n\
                    fun main(console: Console) { console.println(sum_to(10)); }\n";
         let expected = "\
-fn main(_1: Console) -> ()
+fn main(_1: Console)
   let _2: i64
   let _3: ()
 bb0: _2 = call sum_to(const 10) -> bb1
 bb1: _3 = call Console.println(_1, _2) -> bb2
 bb2: _0 = const (); return
 
-fn sum_to(_1: i64) -> i64
+fn sum_to(_1: i64): i64
   let _2: i64  // i
   let _3: i64  // s
   let _4: bool
