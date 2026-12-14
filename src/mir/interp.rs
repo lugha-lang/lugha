@@ -1,15 +1,17 @@
 //! Running MIR: one block at a time, calls on a stack of frames kept on
-//! the heap, so a program recursing deeply stops with a stack overflow as
-//! a compiled one does instead of overflowing the interpreter's own stack.
+//! the heap and measured in bytes, so a program recursing deeply stops
+//! with a stack overflow near where a compiled one does, instead of
+//! overflowing the interpreter's own stack or memory.
+//! Places and rvalues are evaluated in `interp_eval`.
 
 use std::io::Write;
+use std::rc::Rc;
 
-use super::{
-    BinOp, Body, Callee, Const, IntTy, Local, Operand, Rvalue, Statement, Terminator, Ty, UnOp,
-};
+use super::interp_eval::{evaluate, read, read_place, write};
+use super::{Body, Callee, Local, Place, Statement, Terminator};
 
-/// How many frames may be live at once: past this, a stack overflow.
-const MAX_FRAMES: usize = 200_000;
+/// A task's stack on a 64-bit machine: live frames past this overflow it.
+const STACK_BYTES: u64 = 8 * 1024 * 1024;
 
 /// How many statements and terminators a run may take before it is given
 /// up as too long for an interpreter.
@@ -22,23 +24,53 @@ pub enum Stop {
     Panic(String),
     /// It ran longer than the interpreter allows.
     TooLong,
+    /// The MIR broke its own rules (an `unreachable` reached): a bug in
+    /// lughac.
+    Bug(String),
 }
 
 /// A value held by a local.
 #[derive(Debug, Clone, PartialEq)]
-enum Value {
+pub(super) enum Value {
     Unset,
     Int(i128),
     Bool(bool),
     Unit,
     Str(String),
     Console,
+    /// A struct's fields, a tuple's elements or an array's items, in
+    /// order. Shared until written (copy on write), so a copy costs nothing,
+    /// as in compiled code.
+    Parts(Rc<Vec<Value>>),
+    /// An enum's variant by index, with its payloads, shared as `Parts`.
+    Variant(u32, Rc<Vec<Value>>),
+}
+
+impl Drop for Value {
+    /// Lets go of nested values one at a time, not by recursing, so a list
+    /// a million long is dropped on any stack, as compiled code frees it.
+    fn drop(&mut self) {
+        let mut work = Vec::new();
+        take_parts(self, &mut work);
+        while let Some(mut value) = work.pop() {
+            take_parts(&mut value, &mut work);
+        }
+    }
+}
+
+/// Moves `value`'s parts into `work` when nothing else shares them.
+fn take_parts(value: &mut Value, work: &mut Vec<Value>) {
+    if let Value::Parts(parts) | Value::Variant(_, parts) = value
+        && let Some(parts) = Rc::get_mut(parts)
+    {
+        work.append(parts);
+    }
 }
 
 /// A call in progress.
-struct Frame<'a> {
-    body: &'a Body,
-    locals: Vec<Value>,
+pub(super) struct Frame<'a> {
+    pub body: &'a Body,
+    pub locals: Vec<Value>,
     block: usize,
     /// Where the value of the call this frame is waiting on goes.
     waiting: Option<Local>,
@@ -50,7 +82,7 @@ struct Frame<'a> {
 /// # Errors
 ///
 /// [`Stop::Panic`] where a compiled program panics; [`Stop::TooLong`] when
-/// the run takes too many steps.
+/// the run takes too many steps; [`Stop::Bug`] when the MIR is wrong.
 pub fn run(bodies: &[Body], out: &mut dyn Write) -> Result<i32, Stop> {
     let main = find(bodies, "main");
     let mut args = Vec::new();
@@ -58,6 +90,7 @@ pub fn run(bodies: &[Body], out: &mut dyn Write) -> Result<i32, Stop> {
         args.push(Value::Console);
     }
     let mut stack = vec![frame(main, args)];
+    let mut stack_bytes = main.frame_bytes;
     let mut steps = 0u64;
     loop {
         let top = stack
@@ -69,17 +102,30 @@ pub fn run(bodies: &[Body], out: &mut dyn Write) -> Result<i32, Stop> {
         if steps > MAX_STEPS {
             return Err(Stop::TooLong);
         }
-        for Statement::Assign(local, rvalue) in &block.statements {
+        for Statement::Assign(place, rvalue) in &block.statements {
             let value = evaluate(top, rvalue)?;
-            top.locals[local.0 as usize] = value;
+            write(top, place, value)?;
         }
         match &block.terminator {
             Terminator::Goto(b) => top.block = b.0 as usize,
             Terminator::Branch { cond, then, else_ } => {
-                top.block = match read(top, cond) {
+                top.block = match read(top, cond)? {
                     Value::Bool(true) => then.0 as usize,
                     _ => else_.0 as usize,
                 };
+            }
+            Terminator::SwitchVariant {
+                place,
+                targets,
+                otherwise,
+            } => {
+                let Value::Variant(index, _) = read_place(top, place)? else {
+                    return Err(Stop::Bug("a variant switch on a non-enum".into()));
+                };
+                top.block = targets
+                    .iter()
+                    .find(|(i, _, _)| *i == index)
+                    .map_or(otherwise.0, |(_, _, b)| b.0) as usize;
             }
             Terminator::Call {
                 callee,
@@ -87,24 +133,33 @@ pub fn run(bodies: &[Body], out: &mut dyn Write) -> Result<i32, Stop> {
                 dest,
                 next,
             } => {
-                let args: Vec<Value> = args.iter().map(|a| read(top, a)).collect();
+                let args: Vec<Value> = args
+                    .iter()
+                    .map(|a| read(top, a))
+                    .collect::<Result<_, _>>()?;
                 top.block = next.0 as usize;
                 match callee {
                     Callee::Print { newline } => {
                         print(out, &args[1], *newline);
-                        top.locals[dest.0 as usize] = Value::Unit;
+                        write(top, &Place::local(*dest), Value::Unit)?;
                     }
                     Callee::Fn(key) => {
                         top.waiting = Some(*dest);
-                        if stack.len() >= MAX_FRAMES {
+                        let callee = find(bodies, key);
+                        stack_bytes += callee.frame_bytes;
+                        if stack_bytes > STACK_BYTES {
                             return Err(Stop::Panic("stack overflow".to_string()));
                         }
-                        stack.push(frame(find(bodies, key), args));
+                        stack.push(frame(callee, args));
                     }
                 }
             }
+            Terminator::Unreachable => {
+                return Err(Stop::Bug(format!("`{}` reached `unreachable`", body.name)));
+            }
             Terminator::Return => {
                 let done = stack.pop().expect("a frame returns only while live");
+                stack_bytes -= done.body.frame_bytes;
                 let value = done.locals[0].clone();
                 match stack.last_mut() {
                     Some(caller) => {
@@ -162,227 +217,6 @@ fn print(out: &mut dyn Write, value: &Value, newline: bool) {
     };
 }
 
-/// An operand's value.
-fn read(frame: &Frame, operand: &Operand) -> Value {
-    match operand {
-        Operand::Local(l) => frame.locals[l.0 as usize].clone(),
-        Operand::Const(c) => match c {
-            Const::Int(n, _) => Value::Int(*n),
-            Const::Bool(b) => Value::Bool(*b),
-            Const::Unit => Value::Unit,
-            Const::Str(s) => Value::Str(s.clone()),
-        },
-    }
-}
-
-/// An integer operand's type.
-fn int_ty(frame: &Frame, operand: &Operand) -> IntTy {
-    let ty = match operand {
-        Operand::Local(l) => frame.body.locals[l.0 as usize].ty,
-        Operand::Const(Const::Int(_, ty)) => Ty::Int(*ty),
-        Operand::Const(_) => Ty::Bool,
-    };
-    match ty {
-        Ty::Int(int) => int,
-        other => unreachable!("the checker gives arithmetic integer operands, not {other:?}"),
-    }
-}
-
-/// An rvalue's value, or the panic it causes.
-fn evaluate(frame: &Frame, rvalue: &Rvalue) -> Result<Value, Stop> {
-    let overflow = || Stop::Panic("integer overflow".to_string());
-    match rvalue {
-        // The checker allows only casts that keep the value.
-        Rvalue::Use(a) | Rvalue::Cast(a, _) => Ok(read(frame, a)),
-        Rvalue::Unary(UnOp::Not, a) => match read(frame, a) {
-            Value::Bool(b) => Ok(Value::Bool(!b)),
-            other => unreachable!("`!` takes a bool, not {other:?}"),
-        },
-        Rvalue::Unary(UnOp::Neg, a) => {
-            let ty = int_ty(frame, a);
-            let Value::Int(n) = read(frame, a) else {
-                unreachable!("`-` takes an integer")
-            };
-            fit(-n, ty).ok_or_else(overflow)
-        }
-        Rvalue::Binary(op, a, b) => {
-            let (x, y) = (read(frame, a), read(frame, b));
-            if let (Value::Bool(x), Value::Bool(y)) = (&x, &y) {
-                return Ok(Value::Bool(match op {
-                    BinOp::Eq => x == y,
-                    BinOp::Ne => x != y,
-                    _ => unreachable!("the checker allows only `==` and `!=` on bools"),
-                }));
-            }
-            let (Value::Int(x), Value::Int(y)) = (&x, &y) else {
-                unreachable!("binary operands are integers or bools, not {x:?} and {y:?}")
-            };
-            let (x, y) = (*x, *y);
-            let ty = int_ty(frame, a);
-            let arithmetic = match op {
-                BinOp::Add => x + y,
-                BinOp::Sub => x - y,
-                BinOp::Mul => x.checked_mul(y).ok_or_else(overflow)?,
-                BinOp::Div | BinOp::Rem => {
-                    if y == 0 {
-                        return Err(Stop::Panic("division by zero".to_string()));
-                    }
-                    // `MIN / -1` and `MIN % -1` panic as overflow, as compiled code does.
-                    if ty.signed && x == ty.min() && y == -1 {
-                        return Err(overflow());
-                    }
-                    if *op == BinOp::Div { x / y } else { x % y }
-                }
-                BinOp::Eq => return Ok(Value::Bool(x == y)),
-                BinOp::Ne => return Ok(Value::Bool(x != y)),
-                BinOp::Lt => return Ok(Value::Bool(x < y)),
-                BinOp::Le => return Ok(Value::Bool(x <= y)),
-                BinOp::Gt => return Ok(Value::Bool(x > y)),
-                BinOp::Ge => return Ok(Value::Bool(x >= y)),
-            };
-            fit(arithmetic, ty).ok_or_else(overflow)
-        }
-    }
-}
-
-/// `n` if it fits `ty`.
-fn fit(n: i128, ty: IntTy) -> Option<Value> {
-    (ty.min()..=ty.max()).contains(&n).then_some(Value::Int(n))
-}
-
 #[cfg(test)]
-mod tests {
-    use crate::mir::test_util::ran;
-
-    fn prints(src: &str) -> String {
-        let (out, code) = ran(src);
-        assert_eq!(code, 0, "{src}");
-        out
-    }
-
-    #[test]
-    fn a_loop_sums() {
-        let src = "fun sum_to(n: i64): i64 { let mut i = 0; let mut s = 0; \
-                   while i < n { s += i; i += 1; } s }\n\
-                   fun main(console: Console) { console.println(sum_to(10)); }";
-        assert_eq!(prints(src), "45\n");
-    }
-
-    #[test]
-    fn recursion_returns_through_frames() {
-        let src = "fun fib(n: i64): i64 = if n < 2 { n } else { fib(n - 1) + fib(n - 2) };\n\
-                   fun main(console: Console) { console.println(fib(15)); }";
-        assert_eq!(prints(src), "610\n");
-    }
-
-    #[test]
-    fn break_gives_a_loop_its_value() {
-        let src = "fun main(console: Console) { let mut i = 0; \
-                   let x = loop { i += 3; if i > 10 { break i * 2; } }; console.println(x); }";
-        assert_eq!(prints(src), "24\n");
-    }
-
-    #[test]
-    fn a_labelled_continue_goes_to_the_outer_loop() {
-        let src = "fun main(console: Console) { let mut i = 0; let mut n = 0; \
-                   outer: while i < 3 { i += 1; let mut j = 0; \
-                   while true { j += 1; if j > 2 { continue outer; } n += 1; } } \
-                   console.println(n); }";
-        assert_eq!(prints(src), "6\n");
-    }
-
-    #[test]
-    fn and_skips_its_right_side() {
-        let src = "fun loud(console: Console): bool { console.println(\"called\"); true }\n\
-                   fun main(console: Console) { \
-                   console.println(false && loud(console)); \
-                   console.println(true && loud(console)); \
-                   console.println(true || loud(console)); }";
-        assert_eq!(prints(src), "false\ncalled\ntrue\ntrue\n");
-    }
-
-    #[test]
-    fn overflow_at_a_narrow_width_panics() {
-        let src = "fun main(console: Console) { let mut x: i8 = 120; \
-                   while true { x += 1; console.println(x); } }";
-        let (out, code) = ran(src);
-        assert_eq!(out, "121\n122\n123\n124\n125\n126\n127\n");
-        assert_eq!(code, 101);
-    }
-
-    #[test]
-    fn division_by_zero_and_min_over_minus_one_panic() {
-        let zero = "fun d(a: i64, b: i64): i64 = a / b;\n\
-                    fun main(console: Console) { console.println(d(1, 0)); }";
-        assert_eq!(ran(zero), (String::new(), 101));
-        let min = "fun r(a: i32, b: i32): i32 = a % b;\n\
-                   fun main(console: Console) { console.println(r(-2147483648, -1)); }";
-        assert_eq!(ran(min), (String::new(), 101));
-    }
-
-    #[test]
-    fn print_shows_each_kind_and_main_returns_the_exit_code() {
-        let src = "fun main(console: Console): i32 { let b: u8 = 255; \
-                   console.print(b); console.print(\" \"); console.print(-5); \
-                   console.println(true); 3 }";
-        assert_eq!(ran(src), ("255 -5true\n".to_string(), 3));
-    }
-
-    #[test]
-    fn endless_recursion_overflows_the_stack() {
-        let src = "fun down(n: i64): i64 = down(n + 1) + 1;\n\
-                   fun main(console: Console) { console.println(down(0)); }";
-        assert_eq!(ran(src), (String::new(), 101));
-    }
-
-    #[test]
-    fn a_range_counts_up_to_its_end() {
-        let src = "fun main(console: Console) { let mut s = 0; \
-                   for i in 0..5 { s += i; } console.println(s); }";
-        assert_eq!(prints(src), "10\n");
-    }
-
-    #[test]
-    fn an_inclusive_range_stops_at_the_types_maximum() {
-        let src = "fun main(console: Console) { let mut n = 0; let top: u8 = 255; \
-                   for b in 0..=top { n += 1; console.print(b); console.print(\" \"); } \
-                   console.println(n); }";
-        let out = prints(src);
-        assert!(out.starts_with("0 1 2 "), "{out}");
-        assert!(out.ends_with("254 255 256\n"), "{out}");
-    }
-
-    #[test]
-    fn an_empty_range_never_runs_its_body() {
-        let src = "fun main(console: Console) { for i in 5..2 { console.println(i); } \
-                   console.println(\"done\"); }";
-        assert_eq!(prints(src), "done\n");
-    }
-
-    #[test]
-    fn continue_and_break_in_a_range_and_a_labelled_continue_from_inside() {
-        let src = "fun main(console: Console) { \
-                   for i in 0..10 { if i % 2 == 0 { continue; } if i > 6 { break; } console.print(i); } \
-                   console.println(\"\"); \
-                   outer: for i in 0..3 { let mut j = 0; \
-                   while true { j += 1; if j > i { continue outer; } console.print(j); } } \
-                   console.println(\"\"); }";
-        assert_eq!(prints(src), "135\n112\n");
-    }
-
-    #[test]
-    fn a_ranges_end_is_evaluated_once() {
-        let src = "fun three(console: Console): i64 { console.println(\"end\"); 3 }\n\
-                   fun main(console: Console) { for i in 0..three(console) { console.println(i); } }";
-        assert_eq!(prints(src), "end\n0\n1\n2\n");
-    }
-
-    #[test]
-    fn widening_casts_keep_values() {
-        let src = "fun main(console: Console) { let a: i8 = -100; let b: u8 = 200; \
-                   let c: u32 = 4000000000; \
-                   console.println(a as i64); console.println(b as u16); console.println(c as i64); \
-                   console.println(b as i32 * 300); }";
-        assert_eq!(prints(src), "-100\n200\n4000000000\n60000\n");
-    }
-}
+#[path = "interp_tests.rs"]
+mod tests;

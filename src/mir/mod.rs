@@ -7,9 +7,12 @@
 //! anything it can't lower yet stops it with [`Unsupported`].
 
 mod interp;
+mod interp_eval;
 mod lower;
 mod lower_control;
+mod lower_data;
 mod lower_expr;
+mod lower_match;
 mod print;
 mod verify;
 
@@ -31,6 +34,10 @@ pub struct Body {
     pub locals: Vec<LocalDecl>,
     /// The blocks, `bb0` the entry.
     pub blocks: Vec<Block>,
+    /// About how many bytes of stack a call of it takes: its locals' sizes
+    /// and a call's own cost. The interpreter overflows where these pass
+    /// a task's stack, as compiled code would near there.
+    pub frame_bytes: u64,
 }
 
 /// A local's type, and the name it was written with, if any.
@@ -56,7 +63,7 @@ pub struct Block {
 }
 
 /// The types the MIR knows so far.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ty {
     Int(IntTy),
     Bool,
@@ -65,6 +72,13 @@ pub enum Ty {
     Str,
     /// `main`'s `Console`.
     Console,
+    /// A struct or tuple, by its type as the checker shows it (`Pair<i64>`).
+    Struct(String),
+    /// An enum, by its type as the checker shows it.
+    Enum(String),
+    /// `Option<T>`: `None` is variant 0, `Some` variant 1.
+    Option(Box<Ty>),
+    Array(Box<Ty>),
 }
 
 /// An integer type: its width in bits and whether it is signed.
@@ -102,8 +116,48 @@ impl IntTy {
 /// One statement.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Statement {
-    /// `local = rvalue`: an arithmetic rvalue may panic instead.
-    Assign(Local, Rvalue),
+    /// `place = rvalue`: an arithmetic rvalue, or a place indexing out of
+    /// bounds, may panic instead.
+    Assign(Place, Rvalue),
+}
+
+/// Where a value lives: a local, then a path into it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Place {
+    pub local: Local,
+    pub projection: Vec<Projection>,
+}
+
+/// One step into a value.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Projection {
+    /// A struct's field or a tuple's element, by index; `name` is for
+    /// printing (`x`, or `0` for a tuple).
+    Field { index: u32, name: String },
+    /// An array's element at the index a local holds; out of bounds panics.
+    Index(Local),
+    /// Payload `index` of `variant`, read only where a test chose it.
+    Payload { variant: String, index: u32 },
+}
+
+impl Place {
+    /// The whole of `local`.
+    pub fn local(local: Local) -> Place {
+        Place {
+            local,
+            projection: Vec::new(),
+        }
+    }
+
+    /// This place, one step further in.
+    pub fn project(&self, step: Projection) -> Place {
+        let mut projection = self.projection.clone();
+        projection.push(step);
+        Place {
+            local: self.local,
+            projection,
+        }
+    }
 }
 
 /// A value computed by an assignment.
@@ -111,19 +165,52 @@ pub enum Statement {
 pub enum Rvalue {
     Use(Operand),
     /// Arithmetic panics on overflow and division by zero, as compiled
-    /// code does; comparisons give a `bool`.
-    Binary(BinOp, Operand, Operand),
-    Unary(UnOp, Operand),
+    /// code does; comparisons give a `bool`. The type is the operands'.
+    Binary(BinOp, Ty, Operand, Operand),
+    /// The type is the operand's.
+    Unary(UnOp, Ty, Operand),
     /// `x as T` between integer types: the checker allows only casts that
     /// keep every value, so only the type changes.
     Cast(Operand, IntTy),
+    /// A struct (tuples are structs), variant or array built from its parts.
+    Aggregate(Aggregate, Vec<Operand>),
+    /// `[value; count]`: a negative count panics.
+    Repeat(Operand, Operand),
+    /// An array's length, an `i64`.
+    Len(Place),
+}
+
+/// What an aggregate builds.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Aggregate {
+    /// A struct or tuple of type `name`: one operand per field, in
+    /// declaration order.
+    Struct {
+        name: String,
+        fields: Vec<String>,
+    },
+    /// Variant `index` (`variant`) of enum type `name`, with its payloads.
+    Variant {
+        name: String,
+        variant: String,
+        index: u32,
+    },
+    Array,
 }
 
 /// An input to an rvalue, a branch or a call.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Operand {
-    Local(Local),
+    /// A copy of what a place holds.
+    Place(Place),
     Const(Const),
+}
+
+impl Operand {
+    /// A copy of the whole of `local`.
+    pub fn local(local: Local) -> Operand {
+        Operand::Place(Place::local(local))
+    }
 }
 
 /// A constant.
@@ -185,6 +272,15 @@ pub enum Terminator {
     },
     /// Returns `_0`.
     Return,
+    /// To the target of the variant `place` holds, else to `otherwise`.
+    SwitchVariant {
+        place: Place,
+        targets: Vec<(u32, String, BlockId)>,
+        otherwise: BlockId,
+    },
+    /// Control never gets here: after a `match` whose arms cover every
+    /// value. Reaching it is a bug in lughac.
+    Unreachable,
 }
 
 impl Terminator {
@@ -194,7 +290,14 @@ impl Terminator {
             Terminator::Goto(b) => vec![*b],
             Terminator::Branch { then, else_, .. } => vec![*then, *else_],
             Terminator::Call { next, .. } => vec![*next],
-            Terminator::Return => Vec::new(),
+            Terminator::SwitchVariant {
+                targets, otherwise, ..
+            } => targets
+                .iter()
+                .map(|(_, _, b)| *b)
+                .chain(std::iter::once(*otherwise))
+                .collect(),
+            Terminator::Return | Terminator::Unreachable => Vec::new(),
         }
     }
 }

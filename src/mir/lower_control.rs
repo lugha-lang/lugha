@@ -3,7 +3,9 @@
 
 use super::lower::{Loop, Lowerer, unit, unsupported};
 use super::lower_expr::Value;
-use super::{BinOp, Const, Local, Operand, Rvalue, Terminator, Ty, Unsupported};
+use super::{
+    BinOp, Const, IntTy, Local, Operand, Place, Projection, Rvalue, Terminator, Ty, Unsupported,
+};
 use crate::ast::{AssignOp, Block, Expr, ForIter, Ident, Stmt, StmtKind};
 
 impl Lowerer<'_> {
@@ -36,7 +38,7 @@ impl Lowerer<'_> {
                 if let Some(value) = self.expr(init)? {
                     let ty = self.value_ty(init)?;
                     let local = self.local(ty, Some(name.name.clone()));
-                    self.assign(local, Rvalue::Use(value));
+                    self.assign_local(local, Rvalue::Use(value));
                     self.bind(&name.name, local);
                 }
             }
@@ -53,7 +55,7 @@ impl Lowerer<'_> {
                     None => Some(unit()),
                 };
                 if let Some(value) = value {
-                    self.assign(Local(0), Rvalue::Use(value));
+                    self.assign_local(Local(0), Rvalue::Use(value));
                     self.terminate(Terminator::Return);
                 }
             }
@@ -64,7 +66,7 @@ impl Lowerer<'_> {
                         return Ok(());
                     };
                     if let Some(result) = self.loops[target].result {
-                        self.assign(result, Rvalue::Use(value));
+                        self.assign_local(result, Rvalue::Use(value));
                     }
                 }
                 self.terminate(Terminator::Goto(self.loops[target].exit));
@@ -73,8 +75,17 @@ impl Lowerer<'_> {
                 let target = self.target(label.as_ref(), stmt)?;
                 self.terminate(Terminator::Goto(self.loops[target].head));
             }
-            StmtKind::WhileLet { .. } => return Err(unsupported("`while let`", stmt.span)),
-            StmtKind::LetElse { .. } => return Err(unsupported("`let … else`", stmt.span)),
+            StmtKind::WhileLet {
+                label,
+                pattern,
+                scrutinee,
+                body,
+            } => self.while_let(label.as_ref(), pattern, scrutinee, body)?,
+            StmtKind::LetElse {
+                pattern,
+                init,
+                else_,
+            } => self.let_else(pattern, init, else_.as_deref())?,
             StmtKind::For {
                 label,
                 var,
@@ -86,23 +97,20 @@ impl Lowerer<'_> {
                     },
                 body,
             } => self.for_range(label.as_ref(), var, (start, end, *inclusive), body)?,
-            StmtKind::For { .. } => return Err(unsupported("`for … of`", stmt.span)),
+            StmtKind::For {
+                label,
+                var,
+                iter: ForIter::Array(array),
+                body,
+            } => self.for_of(label.as_ref(), var, array, body)?,
+            StmtKind::For { .. } => return Err(unsupported("`for … of mut`", stmt.span)),
             StmtKind::Defer(_) => return Err(unsupported("`defer`", stmt.span)),
         }
         Ok(())
     }
 
-    /// `x = v` or `x op= v` on a local.
+    /// `place = v` or `place op= v`: a local, or a field or element in one.
     fn assign_stmt(&mut self, op: AssignOp, place: &Expr, value: &Expr) -> Result<(), Unsupported> {
-        let crate::ast::ExprKind::Name(name) = &place.kind else {
-            return Err(unsupported(
-                "an assignment to a field or element",
-                place.span,
-            ));
-        };
-        let Some(local) = self.lookup(name) else {
-            return Err(unsupported("an assignment to a constant", place.span));
-        };
         let op = match op {
             AssignOp::Assign => None,
             AssignOp::Add => Some(BinOp::Add),
@@ -115,11 +123,17 @@ impl Lowerer<'_> {
         let Some(value) = self.expr(value)? else {
             return Ok(());
         };
+        let Some(target) = self.place_of(place)? else {
+            return Ok(());
+        };
         let rvalue = match op {
             None => Rvalue::Use(value),
-            Some(op) => Rvalue::Binary(op, Operand::Local(local), value),
+            Some(op) => {
+                let ty = self.value_ty(place)?;
+                Rvalue::Binary(op, ty, Operand::Place(target.clone()), value)
+            }
         };
-        self.assign(local, rvalue);
+        self.assign(target, rvalue);
         Ok(())
     }
 
@@ -178,35 +192,35 @@ impl Lowerer<'_> {
         let Some(first) = self.expr(start)? else {
             return Ok(());
         };
-        let counter = self.local(ty, None);
-        self.assign(counter, Rvalue::Use(first));
+        let counter = self.local(ty.clone(), None);
+        self.assign_local(counter, Rvalue::Use(first));
         let Some(last) = self.expr(end)? else {
             return Ok(());
         };
-        let limit = self.local(ty, None);
-        self.assign(limit, Rvalue::Use(last));
-        let (counter_op, limit_op) = (Operand::Local(counter), Operand::Local(limit));
+        let limit = self.local(ty.clone(), None);
+        self.assign_local(limit, Rvalue::Use(last));
+        let (counter_op, limit_op) = (Operand::local(counter), Operand::local(limit));
 
         let head = self.block();
         self.goto(head);
         self.enter(head);
         let more = self.local(Ty::Bool, None);
         let test = if inclusive { BinOp::Le } else { BinOp::Lt };
-        self.assign(
+        self.assign_local(
             more,
-            Rvalue::Binary(test, counter_op.clone(), limit_op.clone()),
+            Rvalue::Binary(test, ty.clone(), counter_op.clone(), limit_op.clone()),
         );
         let (inside, step, exit) = (self.block(), self.block(), self.block());
         self.terminate(Terminator::Branch {
-            cond: Operand::Local(more),
+            cond: Operand::local(more),
             then: inside,
             else_: exit,
         });
 
         self.enter(inside);
         self.scopes.push(Vec::new());
-        let each = self.local(ty, Some(var.name.clone()));
-        self.assign(each, Rvalue::Use(counter_op.clone()));
+        let each = self.local(ty.clone(), Some(var.name.clone()));
+        self.assign_local(each, Rvalue::Use(counter_op.clone()));
         self.bind(&var.name, each);
         let looped = self.in_loop(label, step, exit, None, body);
         self.scopes.pop();
@@ -215,13 +229,13 @@ impl Lowerer<'_> {
         self.enter(step);
         if inclusive {
             let at_end = self.local(Ty::Bool, None);
-            self.assign(
+            self.assign_local(
                 at_end,
-                Rvalue::Binary(BinOp::Eq, counter_op.clone(), limit_op),
+                Rvalue::Binary(BinOp::Eq, ty.clone(), counter_op.clone(), limit_op),
             );
             let add = self.block();
             self.terminate(Terminator::Branch {
-                cond: Operand::Local(at_end),
+                cond: Operand::local(at_end),
                 then: exit,
                 else_: add,
             });
@@ -229,7 +243,74 @@ impl Lowerer<'_> {
         }
         // Can't overflow: the head's test held, and `..=` left at `end`.
         let one = Operand::Const(Const::Int(1, int));
-        self.assign(counter, Rvalue::Binary(BinOp::Add, counter_op, one));
+        self.assign_local(counter, Rvalue::Binary(BinOp::Add, ty, counter_op, one));
+        self.goto(head);
+        self.enter(exit);
+        Ok(())
+    }
+
+    /// `for var of array { body }`: the array evaluated once and kept in a
+    /// local of its own, then each element by index, `continue` to the step.
+    fn for_of(
+        &mut self,
+        label: Option<&Ident>,
+        var: &Ident,
+        array: &Expr,
+        body: &Block,
+    ) -> Result<(), Unsupported> {
+        let element = match self.checked_ty(array) {
+            crate::check::Type::Array(element)
+                if !self.checked.iterations.contains_key(&array.id) =>
+            {
+                self.convert_value(element, array.span)?
+            }
+            _ => return Err(unsupported("`for … of` over an iterator", array.span)),
+        };
+        let Some(op) = self.expr(array)? else {
+            return Ok(());
+        };
+        let array_ty = self.value_ty(array)?;
+        let items = self.local(array_ty, None);
+        self.assign_local(items, Rvalue::Use(op));
+        let int = IntTy {
+            bits: 64,
+            signed: true,
+        };
+        let i64_ty = Ty::Int(int);
+        let len = self.temp(i64_ty.clone(), Rvalue::Len(Place::local(items)));
+        let counter = self.local(i64_ty.clone(), None);
+        self.assign_local(counter, Rvalue::Use(Operand::Const(Const::Int(0, int))));
+
+        let head = self.block();
+        self.goto(head);
+        self.enter(head);
+        let more = self.temp(
+            Ty::Bool,
+            Rvalue::Binary(BinOp::Lt, i64_ty.clone(), Operand::local(counter), len),
+        );
+        let (inside, step, exit) = (self.block(), self.block(), self.block());
+        self.terminate(Terminator::Branch {
+            cond: more,
+            then: inside,
+            else_: exit,
+        });
+
+        self.enter(inside);
+        self.scopes.push(Vec::new());
+        let each = self.local(element, Some(var.name.clone()));
+        let at = Place::local(items).project(Projection::Index(counter));
+        self.assign_local(each, Rvalue::Use(Operand::Place(at)));
+        self.bind(&var.name, each);
+        let looped = self.in_loop(label, step, exit, None, body);
+        self.scopes.pop();
+        looped?;
+
+        self.enter(step);
+        let one = Operand::Const(Const::Int(1, int));
+        self.assign_local(
+            counter,
+            Rvalue::Binary(BinOp::Add, i64_ty, Operand::local(counter), one),
+        );
         self.goto(head);
         self.enter(exit);
         Ok(())
@@ -238,9 +319,9 @@ impl Lowerer<'_> {
     /// `loop { body }`, whose value comes from a `break`.
     pub fn loop_(&mut self, expr: &Expr, label: Option<&Ident>, body: &Block) -> Value {
         let ty = self.ty_of(expr)?;
-        let result = match ty {
+        let result = match &ty {
             Some(Ty::Unit) | None => None,
-            Some(ty) => Some(self.local(ty, None)),
+            Some(ty) => Some(self.local(ty.clone(), None)),
         };
         let (head, exit) = (self.block(), self.block());
         self.goto(head);
@@ -251,7 +332,7 @@ impl Lowerer<'_> {
             return Ok(None);
         }
         self.enter(exit);
-        Ok(Some(result.map_or_else(unit, Operand::Local)))
+        Ok(Some(result.map_or_else(unit, Operand::local)))
     }
 
     /// A loop's body, then back to `head`.
@@ -281,9 +362,9 @@ impl Lowerer<'_> {
         let Some(cond) = self.expr(cond)? else {
             return Ok(None);
         };
-        let result = match ty {
+        let result = match &ty {
             Some(Ty::Unit) | None => None,
-            Some(ty) => Some(self.local(ty, None)),
+            Some(ty) => Some(self.local(ty.clone(), None)),
         };
         let (yes, no, join) = (self.block(), self.block(), self.block());
         self.terminate(Terminator::Branch {
@@ -304,13 +385,13 @@ impl Lowerer<'_> {
             return Ok(None);
         }
         self.enter(join);
-        Ok(Some(result.map_or_else(unit, Operand::Local)))
+        Ok(Some(result.map_or_else(unit, Operand::local)))
     }
 
     /// The end of an arm: its value into `result`, then on to `join`.
     fn arm_end(&mut self, value: Option<Operand>, result: Option<Local>, join: super::BlockId) {
         if let (Some(value), Some(result)) = (value, result) {
-            self.assign(result, Rvalue::Use(value));
+            self.assign_local(result, Rvalue::Use(value));
         }
         self.goto(join);
     }
@@ -333,14 +414,14 @@ impl Lowerer<'_> {
             else_,
         });
         self.enter(decided);
-        self.assign(result, Rvalue::Use(Operand::Const(Const::Bool(!and))));
+        self.assign_local(result, Rvalue::Use(Operand::Const(Const::Bool(!and))));
         self.goto(join);
         self.enter(right);
         if let Some(b) = self.expr(rhs)? {
-            self.assign(result, Rvalue::Use(b));
+            self.assign_local(result, Rvalue::Use(b));
             self.goto(join);
         }
         self.enter(join);
-        Ok(Some(Operand::Local(result)))
+        Ok(Some(Operand::local(result)))
     }
 }

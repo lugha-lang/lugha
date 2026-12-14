@@ -30,6 +30,16 @@ impl Lowerer<'_> {
             ExprKind::If { cond, then, else_ } => self.if_(expr, cond, then, else_.as_deref()),
             ExprKind::Block(block) => self.scoped(block),
             ExprKind::Loop { label, body } => self.loop_(expr, label.as_ref(), body),
+            ExprKind::StructLit(lit) if !self.checked.collections.contains(&expr.id) => {
+                self.struct_literal(expr, lit)
+            }
+            ExprKind::Tuple(items) => self.tuple(expr, items),
+            ExprKind::Array(items) => self.array(expr, items),
+            ExprKind::Repeat(value, count) => self.repeat(expr, value, count),
+            ExprKind::Field(base, field) => self.field(expr, base, field),
+            ExprKind::Index(base, _, index) => self.index(expr, base, index),
+            ExprKind::Match(scrutinee, arms) => self.match_(expr, scrutinee, arms),
+            ExprKind::IfLet(if_let) => self.if_let(expr, if_let),
             other => Err(unsupported(describe(other), expr.span)),
         }
     }
@@ -40,7 +50,8 @@ impl Lowerer<'_> {
             return Err(unsupported("a constant", expr.span));
         }
         match self.lookup(name) {
-            Some(local) => Ok(Some(Operand::Local(local))),
+            Some(local) => Ok(Some(Operand::local(local))),
+            None if name == "None" => self.construct(expr, "None", &[]),
             None => Err(unsupported("a function used as a value", expr.span)),
         }
     }
@@ -61,9 +72,7 @@ impl Lowerer<'_> {
             return Ok(None);
         };
         let ty = self.value_ty(expr)?;
-        let result = self.local(ty, None);
-        self.assign(result, Rvalue::Unary(op, value));
-        Ok(Some(Operand::Local(result)))
+        Ok(Some(self.temp(ty.clone(), Rvalue::Unary(op, ty, value))))
     }
 
     /// `inner as T` between integer types.
@@ -84,9 +93,7 @@ impl Lowerer<'_> {
         let Some(value) = self.expr(inner)? else {
             return Ok(None);
         };
-        let result = self.local(Ty::Int(to), None);
-        self.assign(result, Rvalue::Cast(value, to));
-        Ok(Some(Operand::Local(result)))
+        Ok(Some(self.temp(Ty::Int(to), Rvalue::Cast(value, to))))
     }
 
     /// `lhs op rhs`, both sides integers or `bool`s.
@@ -98,23 +105,31 @@ impl Lowerer<'_> {
         let Some(a) = self.expr(lhs)? else {
             return Ok(None);
         };
-        let a = self.settle(a, &[rhs], operand_ty);
+        let a = self.settle(a, &[rhs], operand_ty.clone());
         let Some(b) = self.expr(rhs)? else {
             return Ok(None);
         };
         let ty = self.value_ty(expr)?;
-        let result = self.local(ty, None);
-        self.assign(result, Rvalue::Binary(op, a, b));
-        Ok(Some(Operand::Local(result)))
+        Ok(Some(self.temp(ty, Rvalue::Binary(op, operand_ty, a, b))))
     }
 
     /// A call of a function lowered beside this one, or `console.print`.
     fn call(&mut self, call: &Expr, callee: &Expr, args: &[Expr]) -> Value {
         let Some(key) = self.checked.callees.get(&call.id).cloned() else {
-            return Err(unsupported("a call of a function value", call.span));
+            if let Some(variant) = self.constructed_variant(callee) {
+                return self.construct(call, &variant, args);
+            }
+            let what = match callee.kind {
+                ExprKind::Field(..) => "a method call",
+                _ => "a call of a function value",
+            };
+            return Err(unsupported(what, call.span));
         };
         if let Some(newline) = print_newline(&key) {
             return self.print(call, callee, args, newline);
+        }
+        if let Some(variant) = self.constructed_variant(callee) {
+            return self.construct(call, &variant, args);
         }
         let generic = self.checked.instances.contains_key(&call.id);
         let decl = match self.funs.get(key.as_str()) {
@@ -187,6 +202,8 @@ impl Lowerer<'_> {
             return Err(unsupported("a call that never returns", call.span));
         };
         let dest = self.local(ty, None);
+        // A call's result is written once, by the call.
+        self.fixed.insert(dest);
         let next = self.block();
         self.terminate(Terminator::Call {
             callee,
@@ -195,7 +212,7 @@ impl Lowerer<'_> {
             next,
         });
         self.enter(next);
-        Ok(Some(Operand::Local(dest)))
+        Ok(Some(Operand::local(dest)))
     }
 
     /// The type of an expression that has a value.
@@ -237,19 +254,13 @@ fn binary(op: ast::BinOp) -> Option<BinOp> {
 /// How an expression the MIR doesn't lower yet is named.
 fn describe(kind: &ExprKind) -> &'static str {
     match kind {
-        ExprKind::Tuple(_) => "a tuple",
         ExprKind::Char(_) => "a char literal",
         ExprKind::Float(_) => "a float literal",
         ExprKind::Str(_) | ExprKind::Interp(..) | ExprKind::Format(_) => "a string",
         ExprKind::Try(_) => "`?`",
         ExprKind::Closure(_) => "a closure",
-        ExprKind::Index(..) => "indexing",
-        ExprKind::Field(..) => "a field",
-        ExprKind::StructLit(_) => "a struct literal",
-        ExprKind::Array(_) | ExprKind::Repeat(..) => "an array",
+        ExprKind::StructLit(_) => "a collection literal",
         ExprKind::Pass(..) => "an extern argument",
-        ExprKind::IfLet(_) => "`if let`",
-        ExprKind::Match(..) => "`match`",
         ExprKind::Spawn(..) | ExprKind::Scope(_) | ExprKind::Select(_) => "a task",
         ExprKind::Shield(_) => "`shield`",
         _ => "this expression",

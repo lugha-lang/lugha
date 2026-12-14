@@ -18,7 +18,8 @@ pub enum Interpreted {
     Unsupported(String),
     /// It doesn't load or type-check.
     Rejected,
-    /// Lowering broke one of the MIR's rules: a bug in lughac.
+    /// Lowering broke one of the MIR's rules, or running found it broken:
+    /// a bug in lughac.
     Broken(String),
 }
 
@@ -46,5 +47,6 @@ pub fn interpret(path: &Path) -> Interpreted {
         Ok(code) => Interpreted::Ran { stdout, code },
         Err(Stop::Panic(_)) => Interpreted::Ran { stdout, code: 101 },
         Err(Stop::TooLong) => Interpreted::TooLong,
+        Err(Stop::Bug(why)) => Interpreted::Broken(why),
     }
 }

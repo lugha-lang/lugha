@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 
-use super::{BlockId, Body, Local, Operand, Rvalue, Statement, Terminator};
+use super::{BlockId, Body, Local, Operand, Place, Projection, Rvalue, Statement, Terminator};
 
 /// A broken rule, with the block it is in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,8 +77,8 @@ fn assigned_before_read(body: &Body) -> Result<(), Invalid> {
         changed = false;
         for (i, block) in body.blocks.iter().enumerate() {
             let mut have = entry[i].clone();
-            for Statement::Assign(local, _) in &block.statements {
-                have.insert(*local);
+            for Statement::Assign(place, _) in &block.statements {
+                have.insert(place.local);
             }
             if let Terminator::Call { dest, .. } = &block.terminator {
                 have.insert(*dest);
@@ -108,17 +108,23 @@ fn assigned_before_read(body: &Body) -> Result<(), Invalid> {
                 Ok(())
             }
         };
-        for Statement::Assign(local, rvalue) in &block.statements {
+        for Statement::Assign(place, rvalue) in &block.statements {
             for read in reads(rvalue) {
                 check(&have, read)?;
             }
-            if !all.contains(local) {
-                return Err(Invalid::NoSuchLocal {
-                    block: id,
-                    local: *local,
-                });
+            // Writing into part of a local reads the rest of it, and the
+            // indexes on the way.
+            if place.projection.is_empty() {
+                if !all.contains(&place.local) {
+                    return Err(Invalid::NoSuchLocal {
+                        block: id,
+                        local: place.local,
+                    });
+                }
+            } else {
+                place_reads(place).try_for_each(|l| check(&have, l))?;
             }
-            have.insert(*local);
+            have.insert(place.local);
         }
         match &block.terminator {
             Terminator::Branch { cond, .. } => locals(cond).try_for_each(|l| check(&have, l))?,
@@ -126,8 +132,11 @@ fn assigned_before_read(body: &Body) -> Result<(), Invalid> {
                 .iter()
                 .flat_map(locals)
                 .try_for_each(|l| check(&have, l))?,
+            Terminator::SwitchVariant { place, .. } => {
+                place_reads(place).try_for_each(|l| check(&have, l))?
+            }
             Terminator::Return => check(&have, Local(0))?,
-            Terminator::Goto(_) => {}
+            Terminator::Goto(_) | Terminator::Unreachable => {}
         }
     }
     Ok(())
@@ -136,18 +145,27 @@ fn assigned_before_read(body: &Body) -> Result<(), Invalid> {
 /// The locals an rvalue reads.
 fn reads(rvalue: &Rvalue) -> Vec<Local> {
     match rvalue {
-        Rvalue::Use(a) | Rvalue::Unary(_, a) | Rvalue::Cast(a, _) => locals(a).collect(),
-        Rvalue::Binary(_, a, b) => locals(a).chain(locals(b)).collect(),
+        Rvalue::Use(a) | Rvalue::Unary(_, _, a) | Rvalue::Cast(a, _) => locals(a).collect(),
+        Rvalue::Binary(_, _, a, b) | Rvalue::Repeat(a, b) => locals(a).chain(locals(b)).collect(),
+        Rvalue::Aggregate(_, ops) => ops.iter().flat_map(locals).collect(),
+        Rvalue::Len(place) => place_reads(place).collect(),
     }
 }
 
-/// The local an operand reads, if any.
-fn locals(operand: &Operand) -> impl Iterator<Item = Local> {
+/// The locals an operand reads.
+fn locals(operand: &Operand) -> Box<dyn Iterator<Item = Local> + '_> {
     match operand {
-        Operand::Local(l) => Some(*l),
-        Operand::Const(_) => None,
+        Operand::Place(place) => Box::new(place_reads(place)),
+        Operand::Const(_) => Box::new(std::iter::empty()),
     }
-    .into_iter()
+}
+
+/// The locals reading a place reads: its own, and each index's.
+fn place_reads(place: &Place) -> impl Iterator<Item = Local> + '_ {
+    std::iter::once(place.local).chain(place.projection.iter().filter_map(|p| match p {
+        Projection::Index(l) => Some(*l),
+        Projection::Field { .. } | Projection::Payload { .. } => None,
+    }))
 }
 
 #[cfg(test)]
@@ -155,7 +173,7 @@ mod tests {
     use super::{Invalid, verify};
     use crate::mir::test_util::bodies;
     use crate::mir::{
-        Block, BlockId, Body, Const, IntTy, Local, LocalDecl, Operand, Rvalue, Statement,
+        Block, BlockId, Body, Const, IntTy, Local, LocalDecl, Operand, Place, Rvalue, Statement,
         Terminator, Ty,
     };
 
@@ -176,6 +194,7 @@ mod tests {
                 locals
             ],
             blocks,
+            frame_bytes: 0,
         }
     }
 
@@ -192,7 +211,7 @@ mod tests {
             signed: true,
         };
         Statement::Assign(
-            Local(local),
+            Place::local(Local(local)),
             Rvalue::Use(Operand::Const(Const::Int(value, ty))),
         )
     }
@@ -243,14 +262,17 @@ mod tests {
     #[test]
     fn a_local_assigned_on_one_path_only_is_rejected() {
         // bb0 branches on _1; only bb1 assigns _2, which bb3 reads.
-        let read = Statement::Assign(Local(0), Rvalue::Use(Operand::Local(Local(2))));
+        let read = Statement::Assign(
+            Place::local(Local(0)),
+            Rvalue::Use(Operand::local(Local(2))),
+        );
         let b = body(
             3,
             vec![
                 block(
                     vec![],
                     Terminator::Branch {
-                        cond: Operand::Local(Local(1)),
+                        cond: Operand::local(Local(1)),
                         then: BlockId(1),
                         else_: BlockId(2),
                     },
@@ -279,5 +301,26 @@ mod tests {
                 local: Local(0)
             })
         );
+    }
+
+    #[test]
+    fn an_unreachable_end_is_accepted() {
+        // bb0 branches on _1: bb1 returns, bb2 is the end no value reaches.
+        let b = body(
+            2,
+            vec![
+                block(
+                    vec![],
+                    Terminator::Branch {
+                        cond: Operand::local(Local(1)),
+                        then: BlockId(1),
+                        else_: BlockId(2),
+                    },
+                ),
+                block(vec![set(0, 1)], Terminator::Return),
+                block(vec![], Terminator::Unreachable),
+            ],
+        );
+        assert_eq!(verify(&b), Ok(()));
     }
 }

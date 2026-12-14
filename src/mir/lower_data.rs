@@ -1,0 +1,280 @@
+//! Lowering data: struct, tuple and array literals, enum constructors,
+//! fields, indexing, `.len`, and the places assignments write to.
+
+use super::lower::{Lowerer, unsupported};
+use super::lower_expr::Value;
+use super::{Aggregate, IntTy, Operand, Place, Projection, Rvalue, Ty, Unsupported};
+use crate::ast::{Expr, ExprKind, Ident, StructLiteral};
+use crate::check::Type;
+
+/// An index's type: `i64`.
+const I64: IntTy = IntTy {
+    bits: 64,
+    signed: true,
+};
+
+impl Lowerer<'_> {
+    /// `T { f: v, … }` or `T { f: v, ..base }`: the written fields in
+    /// order, then `base`, as compiled code evaluates them.
+    pub fn struct_literal(&mut self, expr: &Expr, lit: &StructLiteral) -> Value {
+        let ty = self.checked_ty(expr);
+        let fields = self.fields(ty, expr.span)?;
+        let mut later: Vec<&Expr> = lit.fields.iter().map(|(_, e)| e).collect();
+        later.extend(lit.base.as_deref());
+        let mut written = Vec::new();
+        for (i, (name, value)) in lit.fields.iter().enumerate() {
+            let index = field_index(&fields, &name.name, name)?;
+            let Some(op) = self.expr(value)? else {
+                return Ok(None);
+            };
+            let op_ty = self.convert_value(&fields[index as usize].1, value.span)?;
+            written.push((
+                index,
+                name.name.clone(),
+                self.settle(op, &later[i + 1..], op_ty),
+            ));
+        }
+        let mir_ty = self.value_ty(expr)?;
+        if let Some(base) = &lit.base {
+            let Some(start) = self.expr(base)? else {
+                return Ok(None);
+            };
+            let result = self.local(mir_ty, None);
+            self.assign_local(result, Rvalue::Use(start));
+            for (index, name, op) in written {
+                let place = Place::local(result).project(Projection::Field { index, name });
+                self.assign(place, Rvalue::Use(op));
+            }
+            return Ok(Some(Operand::local(result)));
+        }
+        // A union's literal, or an empty collection's (`Map {}`).
+        if written.len() != fields.len() {
+            return Err(unsupported(
+                &format!("a `{ty}` literal leaving out fields"),
+                expr.span,
+            ));
+        }
+        written.sort_by_key(|(index, _, _)| *index);
+        let aggregate = Aggregate::Struct {
+            name: ty.to_string(),
+            fields: fields.iter().map(|(n, _)| n.clone()).collect(),
+        };
+        let ops = written.into_iter().map(|(_, _, op)| op).collect();
+        Ok(Some(self.temp(mir_ty, Rvalue::Aggregate(aggregate, ops))))
+    }
+
+    /// `(a, b, …)`: a tuple is a struct whose fields are `0`, `1`, ….
+    pub fn tuple(&mut self, expr: &Expr, items: &[Expr]) -> Value {
+        let ty = self.checked_ty(expr);
+        let fields = self.fields(ty, expr.span)?;
+        let Some(ops) = self.operands(items)? else {
+            return Ok(None);
+        };
+        let aggregate = Aggregate::Struct {
+            name: ty.to_string(),
+            fields: fields.iter().map(|(n, _)| n.clone()).collect(),
+        };
+        let mir_ty = self.value_ty(expr)?;
+        Ok(Some(self.temp(mir_ty, Rvalue::Aggregate(aggregate, ops))))
+    }
+
+    /// `[a, b, …]`.
+    pub fn array(&mut self, expr: &Expr, items: &[Expr]) -> Value {
+        let Some(ops) = self.operands(items)? else {
+            return Ok(None);
+        };
+        let ty = self.value_ty(expr)?;
+        Ok(Some(
+            self.temp(ty, Rvalue::Aggregate(Aggregate::Array, ops)),
+        ))
+    }
+
+    /// `[value; count]`: `value`, then `count`.
+    pub fn repeat(&mut self, expr: &Expr, value: &Expr, count: &Expr) -> Value {
+        let Some(ops) = self.operands(&[value.clone(), count.clone()])? else {
+            return Ok(None);
+        };
+        let [value, count] = <[Operand; 2]>::try_from(ops).expect("two operands for two parts");
+        let ty = self.value_ty(expr)?;
+        Ok(Some(self.temp(ty, Rvalue::Repeat(value, count))))
+    }
+
+    /// Each of `exprs` in order, a value read early kept from what a later
+    /// one changes; `None` when control left on the way.
+    pub fn operands(&mut self, exprs: &[Expr]) -> Result<Option<Vec<Operand>>, Unsupported> {
+        let mut ops = Vec::new();
+        for (i, e) in exprs.iter().enumerate() {
+            let Some(op) = self.expr(e)? else {
+                return Ok(None);
+            };
+            let ty = self.value_ty(e)?;
+            let later: Vec<&Expr> = exprs[i + 1..].iter().collect();
+            ops.push(self.settle(op, &later, ty));
+        }
+        Ok(Some(ops))
+    }
+
+    /// The variant a call's callee builds, `E.V(…)` or `Some(…)`, if it
+    /// builds one.
+    pub fn constructed_variant(&self, callee: &Expr) -> Option<String> {
+        match &callee.kind {
+            ExprKind::Name(name)
+                if matches!(name.as_str(), "Some" | "Ok" | "Err")
+                    && !self.funs.contains_key(name.as_str())
+                    && self.lookup(name).is_none() =>
+            {
+                Some(name.clone())
+            }
+            ExprKind::Field(base, variant) if *self.checked_ty(base) == Type::Unit => {
+                Some(variant.name.clone())
+            }
+            _ => None,
+        }
+    }
+
+    /// Variant `variant` of `expr`'s enum type, its payloads `args`.
+    pub fn construct(&mut self, expr: &Expr, variant: &str, args: &[Expr]) -> Value {
+        let ty = self.checked_ty(expr);
+        let variants = self.variants(ty, expr.span)?;
+        let Some(index) = variants.iter().position(|(v, _)| v == variant) else {
+            return Err(unsupported("a variant used as a function", expr.span));
+        };
+        let Some(ops) = self.operands(args)? else {
+            return Ok(None);
+        };
+        let aggregate = Aggregate::Variant {
+            name: ty.to_string(),
+            variant: variant.to_string(),
+            index: index as u32,
+        };
+        let mir_ty = self.value_ty(expr)?;
+        Ok(Some(self.temp(mir_ty, Rvalue::Aggregate(aggregate, ops))))
+    }
+
+    /// `base.field`: a struct's field, an array's `.len`, or `E.V`.
+    pub fn field(&mut self, expr: &Expr, base: &Expr, field: &Ident) -> Value {
+        if self.checked.callees.contains_key(&expr.id) {
+            return Err(unsupported("a method used as a value", expr.span));
+        }
+        let base_ty = self.checked_ty(base);
+        match base_ty {
+            Type::Unit => return self.construct(expr, &field.name, &[]),
+            Type::Array(_) if field.name == "len" => {
+                let Some(op) = self.expr(base)? else {
+                    return Ok(None);
+                };
+                let place = self.held_place(op, base)?;
+                return Ok(Some(self.temp(Ty::Int(I64), Rvalue::Len(place))));
+            }
+            Type::Struct(..) => {}
+            other => {
+                return Err(unsupported(&format!("a field of `{other}`"), expr.span));
+            }
+        }
+        let fields = self.fields(base_ty, base.span)?;
+        let index = field_index(&fields, &field.name, field)?;
+        let Some(op) = self.expr(base)? else {
+            return Ok(None);
+        };
+        let place = self.held_place(op, base)?;
+        Ok(Some(Operand::Place(place.project(Projection::Field {
+            index,
+            name: field.name.clone(),
+        }))))
+    }
+
+    /// `base[index]` on an array: out of bounds panics where it is read.
+    pub fn index(&mut self, expr: &Expr, base: &Expr, index: &Expr) -> Value {
+        self.indexable(expr, base)?;
+        let Some(op) = self.expr(base)? else {
+            return Ok(None);
+        };
+        let base_ty = self.value_ty(base)?;
+        let op = self.settle(op, &[index], base_ty);
+        let place = self.held_place(op, base)?;
+        let Some(at) = self.index_local(index)? else {
+            return Ok(None);
+        };
+        Ok(Some(Operand::Place(place.project(Projection::Index(at)))))
+    }
+
+    /// The place an assignment writes to: a local, a field of one, or an
+    /// element of an array in one, to any depth.
+    pub fn place_of(&mut self, expr: &Expr) -> Result<Option<Place>, Unsupported> {
+        match &expr.kind {
+            ExprKind::Name(name) => match self.lookup(name) {
+                Some(local) => Ok(Some(Place::local(local))),
+                None => Err(unsupported("an assignment to a constant", expr.span)),
+            },
+            ExprKind::Field(base, field) => {
+                let fields = self.fields(self.checked_ty(base), base.span)?;
+                let index = field_index(&fields, &field.name, field)?;
+                let Some(place) = self.place_of(base)? else {
+                    return Ok(None);
+                };
+                Ok(Some(place.project(Projection::Field {
+                    index,
+                    name: field.name.clone(),
+                })))
+            }
+            ExprKind::Index(base, _, index) => {
+                self.indexable(expr, base)?;
+                let Some(place) = self.place_of(base)? else {
+                    return Ok(None);
+                };
+                let Some(at) = self.index_local(index)? else {
+                    return Ok(None);
+                };
+                Ok(Some(place.project(Projection::Index(at))))
+            }
+            _ => Err(unsupported("an assignment to this place", expr.span)),
+        }
+    }
+
+    /// Refuses `base[…]` unless it indexes an array directly.
+    fn indexable(&self, expr: &Expr, base: &Expr) -> Result<(), Unsupported> {
+        let through = self.checked.through_index.contains(&expr.id);
+        match self.checked_ty(base) {
+            Type::Array(_) if !through => Ok(()),
+            other => Err(unsupported(&format!("indexing a `{other}`"), expr.span)),
+        }
+    }
+
+    /// `index` in a local of its own, as a place's index step needs.
+    fn index_local(&mut self, index: &Expr) -> Result<Option<super::Local>, Unsupported> {
+        let Some(op) = self.expr(index)? else {
+            return Ok(None);
+        };
+        match op {
+            Operand::Place(Place { local, projection }) if projection.is_empty() => Ok(Some(local)),
+            other => {
+                let ty = self.value_ty(index)?;
+                let local = self.local(ty, None);
+                self.assign_local(local, Rvalue::Use(other));
+                Ok(Some(local))
+            }
+        }
+    }
+
+    /// `op` as a place, a constant first stored in a local.
+    pub fn held_place(&mut self, op: Operand, expr: &Expr) -> Result<Place, Unsupported> {
+        match op {
+            Operand::Place(place) => Ok(place),
+            other => {
+                let ty = self.value_ty(expr)?;
+                let local = self.local(ty, None);
+                self.assign_local(local, Rvalue::Use(other));
+                Ok(Place::local(local))
+            }
+        }
+    }
+}
+
+/// The index of field `name` among `fields`.
+fn field_index(fields: &[(String, Type)], name: &str, at: &Ident) -> Result<u32, Unsupported> {
+    fields
+        .iter()
+        .position(|(n, _)| n == name)
+        .map(|i| i as u32)
+        .ok_or_else(|| unsupported(&format!("the field `{name}`"), at.span))
+}

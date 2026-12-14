@@ -1,0 +1,323 @@
+//! Lowering patterns: `match`, `if let`, `while let` and `let … else`.
+//! Each arm is a chain of tests in the order written, going to the next
+//! arm on the first that fails; its bindings are copies, made once every
+//! test passed.
+
+use super::lower::{Loop, Lowerer, unit, unsupported};
+use super::lower_expr::Value;
+use super::{
+    BinOp, BlockId, Const, IntTy, Operand, Place, Projection, Rvalue, Terminator, Ty, Unsupported,
+};
+use crate::ast::{Arm, Block, Expr, Ident, IfLet, Pattern, PatternKind};
+use crate::check::Type;
+
+/// What a pattern binds: each name, where its value is, and its type.
+type Bindings = Vec<(String, Place, Ty)>;
+
+impl Lowerer<'_> {
+    /// `match scrutinee { arms }`.
+    pub fn match_(&mut self, expr: &Expr, scrutinee: &Expr, arms: &[Arm]) -> Value {
+        let Some((place, ty)) = self.scrutinee(scrutinee)? else {
+            return Ok(None);
+        };
+        let result_ty = self.ty_of(expr)?;
+        let result = match &result_ty {
+            Some(Ty::Unit) | None => None,
+            Some(t) => Some(self.local(t.clone(), None)),
+        };
+        let join = self.block();
+        for arm in arms {
+            let fail = self.block();
+            let bindings = self.test(&place, &ty, &arm.pattern, fail)?;
+            self.scopes.push(Vec::new());
+            self.bind_all(bindings);
+            let guarded = match &arm.guard {
+                Some(guard) => self.guard(guard, fail),
+                None => Ok(true),
+            };
+            let value = match guarded {
+                Ok(true) => self.expr(&arm.body),
+                Ok(false) => Ok(None),
+                Err(e) => Err(e),
+            };
+            self.scopes.pop();
+            if let (Some(value), Some(result)) = (value?, result) {
+                self.assign_local(result, Rvalue::Use(value));
+            }
+            self.goto(join);
+            self.enter(fail);
+        }
+        // The checker proved the arms cover every value.
+        self.terminate(Terminator::Unreachable);
+        if result_ty.is_none() {
+            return Ok(None);
+        }
+        self.enter(join);
+        Ok(Some(result.map_or_else(unit, Operand::local)))
+    }
+
+    /// `if let pattern = scrutinee { then } else { … }`.
+    pub fn if_let(&mut self, expr: &Expr, if_let: &IfLet) -> Value {
+        let Some((place, ty)) = self.scrutinee(&if_let.scrutinee)? else {
+            return Ok(None);
+        };
+        let result_ty = self.ty_of(expr)?;
+        let result = match &result_ty {
+            Some(Ty::Unit) | None => None,
+            Some(t) => Some(self.local(t.clone(), None)),
+        };
+        let (fail, join) = (self.block(), self.block());
+        let bindings = self.test(&place, &ty, &if_let.pattern, fail)?;
+        self.scopes.push(Vec::new());
+        self.bind_all(bindings);
+        let value = self.block_value(&if_let.then);
+        self.scopes.pop();
+        self.arm_value(value?, result, join);
+        self.enter(fail);
+        let value = match &if_let.else_ {
+            Some(else_) => self.expr(else_)?,
+            None => Some(unit()),
+        };
+        self.arm_value(value, result, join);
+        if result_ty.is_none() {
+            return Ok(None);
+        }
+        self.enter(join);
+        Ok(Some(result.map_or_else(unit, Operand::local)))
+    }
+
+    /// `[label:] while let pattern = scrutinee { body }`: the scrutinee is
+    /// evaluated before each round.
+    pub fn while_let(
+        &mut self,
+        label: Option<&Ident>,
+        pattern: &Pattern,
+        scrutinee: &Expr,
+        body: &Block,
+    ) -> Result<(), Unsupported> {
+        let head = self.block();
+        self.goto(head);
+        self.enter(head);
+        let Some((place, ty)) = self.scrutinee(scrutinee)? else {
+            return Ok(());
+        };
+        let exit = self.block();
+        let bindings = self.test(&place, &ty, pattern, exit)?;
+        self.loops.push(Loop {
+            label: label.map(|l| l.name.clone()),
+            exit,
+            head,
+            result: None,
+        });
+        self.scopes.push(Vec::new());
+        self.bind_all(bindings);
+        let value = self.scoped(body);
+        self.scopes.pop();
+        self.loops.pop();
+        value?;
+        self.goto(head);
+        self.enter(exit);
+        Ok(())
+    }
+
+    /// `let pattern = init else { … };` (or a plain destructuring `let`,
+    /// with no `else`): the bindings stay in scope after it.
+    pub fn let_else(
+        &mut self,
+        pattern: &Pattern,
+        init: &Expr,
+        else_: Option<&Block>,
+    ) -> Result<(), Unsupported> {
+        let Some((place, ty)) = self.scrutinee(init)? else {
+            return Ok(());
+        };
+        let fail = self.block();
+        let bindings = self.test(&place, &ty, pattern, fail)?;
+        self.bind_all(bindings);
+        let after = self.current;
+        self.current = Some(fail);
+        match else_ {
+            Some(block) => {
+                self.scoped(block)?;
+                // The `else` must leave; the checker made sure it does.
+                if self.current.is_some() {
+                    self.terminate(Terminator::Unreachable);
+                }
+            }
+            // No `else`: the checker proved the pattern always matches.
+            None => self.terminate(Terminator::Unreachable),
+        }
+        self.current = after;
+        Ok(())
+    }
+
+    /// The scrutinee, evaluated once, as a place, with its checked type.
+    fn scrutinee(&mut self, expr: &Expr) -> Result<Option<(Place, Type)>, Unsupported> {
+        let Some(op) = self.expr(expr)? else {
+            return Ok(None);
+        };
+        let place = self.held_place(op, expr)?;
+        Ok(Some((place, self.checked_ty(expr).clone())))
+    }
+
+    /// An arm's guard: on to the body when it holds, else to `fail`.
+    fn guard(&mut self, guard: &Expr, fail: BlockId) -> Result<bool, Unsupported> {
+        let Some(cond) = self.expr(guard)? else {
+            return Ok(false);
+        };
+        let body = self.block();
+        self.terminate(Terminator::Branch {
+            cond,
+            then: body,
+            else_: fail,
+        });
+        self.enter(body);
+        Ok(true)
+    }
+
+    /// An arm's value into `result`, then on to `join`.
+    fn arm_value(&mut self, value: Option<Operand>, result: Option<super::Local>, join: BlockId) {
+        if let (Some(value), Some(result)) = (value, result) {
+            self.assign_local(result, Rvalue::Use(value));
+        }
+        self.goto(join);
+    }
+
+    /// Copies each binding into a new local, in the current scope.
+    fn bind_all(&mut self, bindings: Bindings) {
+        for (name, place, ty) in bindings {
+            let local = self.local(ty, Some(name.clone()));
+            self.assign_local(local, Rvalue::Use(Operand::Place(place)));
+            self.bind(&name, local);
+        }
+    }
+
+    /// Tests `place`, of type `ty`, against `pattern`: control goes on in
+    /// the current block when it matches, to `fail` when it doesn't.
+    fn test(
+        &mut self,
+        place: &Place,
+        ty: &Type,
+        pattern: &Pattern,
+        fail: BlockId,
+    ) -> Result<Bindings, Unsupported> {
+        let span = pattern.span;
+        let mut bindings = Vec::new();
+        match &pattern.kind {
+            PatternKind::Wildcard => {}
+            PatternKind::Binding(name) => {
+                bindings.push((
+                    name.name.clone(),
+                    place.clone(),
+                    self.convert_value(ty, span)?,
+                ));
+            }
+            PatternKind::Mut(inner) => return self.test(place, ty, inner, fail),
+            PatternKind::Int { .. } => {
+                let value = pattern
+                    .literal_value()
+                    .expect("an integer pattern has a value");
+                let int = int_of(ty, span)?;
+                self.compare(BinOp::Eq, place, Const::Int(value, int), Ty::Int(int), fail);
+            }
+            PatternKind::Bool(b) => self.compare(BinOp::Eq, place, Const::Bool(*b), Ty::Bool, fail),
+            PatternKind::Range { lo, hi, inclusive } => {
+                let int = int_of(ty, span)?;
+                let (Some(lo), Some(hi)) = (lo.literal_value(), hi.literal_value()) else {
+                    return Err(unsupported("a range pattern of this kind", span));
+                };
+                self.compare(BinOp::Ge, place, Const::Int(lo, int), Ty::Int(int), fail);
+                let op = if *inclusive { BinOp::Le } else { BinOp::Lt };
+                self.compare(op, place, Const::Int(hi, int), Ty::Int(int), fail);
+            }
+            PatternKind::Variant(name, payloads) => {
+                let variants = self.variants(ty, span)?;
+                let Some(index) = variants.iter().position(|(v, _)| *v == name.name) else {
+                    return Err(unsupported("a variant pattern of this kind", span));
+                };
+                let matched = self.block();
+                self.terminate(Terminator::SwitchVariant {
+                    place: place.clone(),
+                    targets: vec![(index as u32, name.name.clone(), matched)],
+                    otherwise: fail,
+                });
+                self.enter(matched);
+                let types = &variants[index].1;
+                for (i, sub) in payloads.iter().flatten().enumerate() {
+                    let at = place.project(Projection::Payload {
+                        variant: name.name.clone(),
+                        index: i as u32,
+                    });
+                    bindings.extend(self.test(&at, &types[i], sub, fail)?);
+                }
+            }
+            PatternKind::Tuple(items) => {
+                let fields = self.fields(ty, span)?;
+                for (i, sub) in items.iter().enumerate() {
+                    let at = place.project(Projection::Field {
+                        index: i as u32,
+                        name: fields[i].0.clone(),
+                    });
+                    bindings.extend(self.test(&at, &fields[i].1, sub, fail)?);
+                }
+            }
+            PatternKind::Struct(sp) => {
+                let fields = self.fields(ty, span)?;
+                for (field, sub) in &sp.fields {
+                    let Some(i) = fields.iter().position(|(n, _)| *n == field.name) else {
+                        return Err(unsupported(&format!("the field `{}`", field.name), span));
+                    };
+                    let at = place.project(Projection::Field {
+                        index: i as u32,
+                        name: field.name.clone(),
+                    });
+                    bindings.extend(self.test(&at, &fields[i].1, sub, fail)?);
+                }
+            }
+            PatternKind::Or(alternatives) => {
+                let matched = self.block();
+                for (i, alt) in alternatives.iter().enumerate() {
+                    let last = i + 1 == alternatives.len();
+                    let next = if last { fail } else { self.block() };
+                    if !self.test(place, ty, alt, next)?.is_empty() {
+                        return Err(unsupported("`|` between patterns that bind names", span));
+                    }
+                    self.goto(matched);
+                    if !last {
+                        self.enter(next);
+                    }
+                }
+                self.enter(matched);
+            }
+            PatternKind::Str(_) => return Err(unsupported("a string pattern", span)),
+            PatternKind::Char(_) => return Err(unsupported("a char pattern", span)),
+            PatternKind::Type(..) => return Err(unsupported("a type pattern", span)),
+            PatternKind::Const(_) => return Err(unsupported("a constant pattern", span)),
+        }
+        Ok(bindings)
+    }
+
+    /// `place op value`: on when it holds, to `fail` when it doesn't.
+    fn compare(&mut self, op: BinOp, place: &Place, value: Const, ty: Ty, fail: BlockId) {
+        let read = Operand::Place(place.clone());
+        let holds = self.temp(
+            Ty::Bool,
+            Rvalue::Binary(op, ty, read, Operand::Const(value)),
+        );
+        let on = self.block();
+        self.terminate(Terminator::Branch {
+            cond: holds,
+            then: on,
+            else_: fail,
+        });
+        self.enter(on);
+    }
+}
+
+/// The integer type of a literal or range pattern's scrutinee.
+fn int_of(ty: &Type, span: crate::span::Span) -> Result<IntTy, Unsupported> {
+    match super::lower::convert(ty, span)? {
+        Some(Ty::Int(int)) => Ok(int),
+        _ => Err(unsupported("a pattern of this type", span)),
+    }
+}

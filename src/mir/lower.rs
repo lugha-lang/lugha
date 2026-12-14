@@ -5,8 +5,8 @@
 use std::collections::HashMap;
 
 use super::{
-    Block, BlockId, Body, Const, IntTy, Local, LocalDecl, Operand, Rvalue, Statement, Terminator,
-    Ty, Unsupported,
+    Block, BlockId, Body, Const, IntTy, Local, LocalDecl, Operand, Place, Rvalue, Statement,
+    Terminator, Ty, Unsupported,
 };
 use crate::ast::{Expr, ExprKind, FunDecl, Item};
 use crate::check::{Checked, Type, Unit, qualify};
@@ -83,6 +83,9 @@ pub(super) struct Lowerer<'a> {
     pub loops: Vec<Loop>,
     /// The functions this one calls, in order.
     pub called: Vec<String>,
+    /// Locals assigned once, by [`Self::temp`], and never again: a value
+    /// read from one can't be changed by what follows.
+    pub fixed: std::collections::HashSet<Local>,
 }
 
 impl<'a> Lowerer<'a> {
@@ -96,6 +99,7 @@ impl<'a> Lowerer<'a> {
             scopes: vec![Vec::new()],
             loops: Vec::new(),
             called: Vec::new(),
+            fixed: std::collections::HashSet::new(),
         }
     }
 
@@ -117,15 +121,35 @@ impl<'a> Lowerer<'a> {
         let entry = self.block();
         self.current = Some(entry);
         if let Some(value) = self.block_value(&decl.body)? {
-            self.assign(Local(0), Rvalue::Use(value));
+            self.assign_local(Local(0), Rvalue::Use(value));
             self.terminate(Terminator::Return);
         }
+        let locals = std::mem::take(&mut self.locals);
+        // A call's return address and saved registers, then its locals.
+        let frame_bytes = 32 + locals.iter().map(|l| self.bytes(&l.ty)).sum::<u64>();
         Ok(Body {
             name: key.to_string(),
             params: decl.params.len() as u32,
-            locals: std::mem::take(&mut self.locals),
+            locals,
             blocks: self.finish(),
+            frame_bytes,
         })
+    }
+
+    /// About how many bytes a value of `ty` takes in a frame.
+    fn bytes(&self, ty: &Ty) -> u64 {
+        match ty {
+            Ty::Struct(name) => self.checked.structs.get(name).map_or(8, |fields| {
+                fields.iter().map(|(_, t)| checked_bytes(t, 0)).sum()
+            }),
+            Ty::Int(int) => u64::from(int.bits / 8),
+            Ty::Bool => 1,
+            Ty::Unit => 0,
+            Ty::Str => 16,
+            Ty::Console | Ty::Array(_) => 8,
+            Ty::Enum(_) => 16,
+            Ty::Option(inner) => 8 + self.bytes(inner),
+        }
     }
 
     /// The blocks reachable from `bb0`, renumbered in order.
@@ -170,7 +194,20 @@ impl<'a> Lowerer<'a> {
                         dest,
                         next: renumber(next),
                     },
+                    Terminator::SwitchVariant {
+                        place,
+                        targets,
+                        otherwise,
+                    } => Terminator::SwitchVariant {
+                        place,
+                        targets: targets
+                            .into_iter()
+                            .map(|(i, name, b)| (i, name, renumber(b)))
+                            .collect(),
+                        otherwise: renumber(otherwise),
+                    },
                     Terminator::Return => Terminator::Return,
+                    Terminator::Unreachable => Terminator::Unreachable,
                 };
                 Block {
                     statements,
@@ -192,12 +229,25 @@ impl<'a> Lowerer<'a> {
         BlockId(self.blocks.len() as u32 - 1)
     }
 
-    /// `local = rvalue` in the current block.
-    pub fn assign(&mut self, local: Local, rvalue: Rvalue) {
+    /// `place = rvalue` in the current block.
+    pub fn assign(&mut self, place: Place, rvalue: Rvalue) {
         let current = self.current.expect("statements go only where control is");
         self.blocks[current.0 as usize]
             .0
-            .push(Statement::Assign(local, rvalue));
+            .push(Statement::Assign(place, rvalue));
+    }
+
+    /// `local = rvalue` in the current block.
+    pub fn assign_local(&mut self, local: Local, rvalue: Rvalue) {
+        self.assign(Place::local(local), rvalue);
+    }
+
+    /// `rvalue` in a new local of type `ty`, as an operand.
+    pub fn temp(&mut self, ty: Ty, rvalue: Rvalue) -> Operand {
+        let local = self.local(ty, None);
+        self.assign_local(local, rvalue);
+        self.fixed.insert(local);
+        Operand::local(local)
     }
 
     /// Ends the current block; control has left until [`Self::enter`].
@@ -241,7 +291,44 @@ impl<'a> Lowerer<'a> {
 
     /// The checker's type of `expr`, as a MIR type; `None` for `Never`.
     pub fn ty_of(&self, expr: &Expr) -> Result<Option<Ty>, Unsupported> {
-        convert(&self.checked.types[expr.id.0 as usize], expr.span)
+        convert(self.checked_ty(expr), expr.span)
+    }
+
+    /// The checker's own type of `expr`.
+    pub fn checked_ty(&self, expr: &Expr) -> &'a Type {
+        &self.checked.types[expr.id.0 as usize]
+    }
+
+    /// The variants of enum or `Option` type `ty`, with their payload
+    /// types, in declaration order.
+    pub fn variants(&self, ty: &Type, span: Span) -> Result<Vec<(String, Vec<Type>)>, Unsupported> {
+        match ty {
+            Type::Enum(..) => Ok(self.checked.enums[&ty.to_string()].clone()),
+            Type::Option(inner) => Ok(vec![
+                ("None".into(), Vec::new()),
+                ("Some".into(), vec![(**inner).clone()]),
+            ]),
+            other => Err(unsupported(&format!("a variant of `{other}`"), span)),
+        }
+    }
+
+    /// The fields of struct type `ty`, with their types, in declaration
+    /// order.
+    pub fn fields(&self, ty: &Type, span: Span) -> Result<Vec<(String, Type)>, Unsupported> {
+        match ty {
+            Type::Struct(..) => self
+                .checked
+                .structs
+                .get(&ty.to_string())
+                .cloned()
+                .ok_or_else(|| unsupported(&format!("a value of type `{ty}`"), span)),
+            other => Err(unsupported(&format!("a field of `{other}`"), span)),
+        }
+    }
+
+    /// `ty` as a MIR type, which must have values.
+    pub fn convert_value(&self, ty: &Type, span: Span) -> Result<Ty, Unsupported> {
+        convert(ty, span)?.ok_or_else(|| unsupported("a value that never exists", span))
     }
 
     /// The type a written type resolved to.
@@ -258,26 +345,39 @@ impl<'a> Lowerer<'a> {
     /// it is used: the value read now is the one used.
     pub fn settle(&mut self, operand: Operand, later: &[&Expr], ty: Ty) -> Operand {
         match operand {
-            Operand::Local(_) if later.iter().any(|e| !is_simple(e)) => {
-                let copy = self.local(ty, None);
-                self.assign(copy, Rvalue::Use(operand));
-                Operand::Local(copy)
+            Operand::Place(ref place)
+                if !self.is_fixed(place) && later.iter().any(|e| !is_simple(e)) =>
+            {
+                self.temp(ty, Rvalue::Use(operand))
             }
             other => other,
         }
     }
+
+    /// Whether every local `place` reads is one no later code assigns.
+    fn is_fixed(&self, place: &Place) -> bool {
+        self.fixed.contains(&place.local)
+            && place.projection.iter().all(|step| match step {
+                super::Projection::Index(at) => self.fixed.contains(at),
+                _ => true,
+            })
+    }
 }
 
-/// A literal or a name: reading it changes nothing.
+/// A literal, a name, or a field, element or arithmetic of those: reading
+/// it may panic but changes no local.
 fn is_simple(expr: &Expr) -> bool {
-    matches!(
-        expr.kind,
-        ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Name(_) | ExprKind::Str(_)
-    )
+    match &expr.kind {
+        ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Name(_) | ExprKind::Str(_) => true,
+        ExprKind::Field(base, _) | ExprKind::Unary(_, base) => is_simple(base),
+        ExprKind::Index(base, _, index) => is_simple(base) && is_simple(index),
+        ExprKind::Binary(_, _, a, b) => is_simple(a) && is_simple(b),
+        _ => false,
+    }
 }
 
 /// `ty` as a MIR type: `None` for `Never`.
-fn convert(ty: &Type, span: Span) -> Result<Option<Ty>, Unsupported> {
+pub(super) fn convert(ty: &Type, span: Span) -> Result<Option<Ty>, Unsupported> {
     let int = |bits, signed| Ok(Some(Ty::Int(IntTy { bits, signed })));
     match ty {
         Type::I8 => int(8, true),
@@ -292,7 +392,30 @@ fn convert(ty: &Type, span: Span) -> Result<Option<Ty>, Unsupported> {
         Type::Unit => Ok(Some(Ty::Unit)),
         Type::Never => Ok(None),
         Type::Struct(key, _) | Type::Interface(key, _) if key == CONSOLE => Ok(Some(Ty::Console)),
+        Type::Struct(..) => Ok(Some(Ty::Struct(ty.to_string()))),
+        Type::Enum(..) => Ok(Some(Ty::Enum(ty.to_string()))),
+        Type::Option(inner) => Ok(Some(Ty::Option(Box::new(value(inner, span)?)))),
+        Type::Array(inner) => Ok(Some(Ty::Array(Box::new(value(inner, span)?)))),
         other => Err(unsupported(&format!("a value of type `{other}`"), span)),
+    }
+}
+
+/// `ty` as a MIR type, which must have values.
+fn value(ty: &Type, span: Span) -> Result<Ty, Unsupported> {
+    convert(ty, span)?.ok_or_else(|| unsupported("a value that never exists", span))
+}
+
+/// About how many bytes a field of checked type `ty` takes: a nested
+/// struct, an array or anything else counted as a pointer's 8.
+fn checked_bytes(ty: &Type, depth: u32) -> u64 {
+    match ty {
+        Type::I8 | Type::U8 | Type::Bool => 1,
+        Type::I16 | Type::U16 => 2,
+        Type::I32 | Type::U32 | Type::F32 | Type::Char => 4,
+        Type::Unit => 0,
+        Type::String | Type::Enum(..) => 16,
+        Type::Option(inner) if depth < 4 => 8 + checked_bytes(inner, depth + 1),
+        _ => 8,
     }
 }
 
@@ -326,23 +449,46 @@ mod tests {
     }
 
     #[test]
-    fn a_struct_literal_is_unsupported_at_its_span() {
-        let src = "struct P { x: i64 }\nfun main(console: Console) { let p = P { x: 1 }; }";
-        let e = lowered(src).unwrap_err();
-        assert_eq!(&src[e.span.start..e.span.end], "P { x: 1 }");
-        assert_eq!(e.what, "a struct literal");
+    fn equality_on_structs_a_method_and_a_string_pattern_are_unsupported() {
+        let cases = [
+            (
+                "struct P { x: i64 } with Eq\nfun main(console: Console) { let same = P { x: 1 } == P { x: 1 }; }",
+                "P { x: 1 } == P { x: 1 }",
+                "an operator on this type",
+            ),
+            (
+                "struct P { x: i64 }\nimpl P { fun get(self): i64 = self.x; }\n\
+                 fun main(console: Console) { let n = P { x: 1 }.get(); }",
+                "P { x: 1 }.get()",
+                "a method call",
+            ),
+            (
+                "fun main(console: Console) { let n = match 1 { 0 => 1, _ => 2 }; \
+                 let s = match true { true => 1, false => 0 }; let t = (n, s); \
+                 let (a, b) = t; console.println(a + b); \
+                 let m = match \"x\" { \"x\" => 1, _ => 2 }; }",
+                "\"x\"",
+                "a string",
+            ),
+        ];
+        for (src, at, what) in cases {
+            let e = lowered(src).unwrap_err();
+            assert_eq!(
+                (&src[e.span.start..e.span.end], e.what.as_str()),
+                (at, what),
+                "{src}"
+            );
+        }
     }
 
     #[test]
     fn main_taking_the_arguments_is_unsupported() {
         let e = lowered("fun main(args: string[]) {}").unwrap_err();
-        assert_eq!(e.what, "a value of type `string[]`");
+        assert_eq!(e.what, "a value of type `string`");
     }
 
     #[test]
-    fn for_of_and_a_float_cast_are_unsupported_at_their_spans() {
-        let src = "fun main(console: Console) { let xs = [1, 2]; }";
-        assert_eq!(lowered(src).unwrap_err().what, "an array");
+    fn a_float_cast_is_unsupported_at_its_span() {
         let src = "fun main(console: Console) { let n: u8 = 7; let f = n as f64; }";
         let e = lowered(src).unwrap_err();
         assert_eq!(&src[e.span.start..e.span.end], "n as f64");
