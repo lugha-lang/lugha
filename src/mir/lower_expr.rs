@@ -45,6 +45,7 @@ impl Lowerer<'_> {
             ExprKind::Index(base, _, index) => self.index(expr, base, index),
             ExprKind::Match(scrutinee, arms) => self.match_(expr, scrutinee, arms),
             ExprKind::IfLet(if_let) => self.if_let(expr, if_let),
+            ExprKind::Try(inner) => self.try_(inner),
             other => Err(unsupported(describe(other), expr.span)),
         }
     }
@@ -127,6 +128,13 @@ impl Lowerer<'_> {
 
     /// A call of a function lowered beside this one, or `console.print`.
     fn call(&mut self, call: &Expr, callee: &Expr, args: &[Expr]) -> Value {
+        if let ExprKind::Name(name) = &callee.kind
+            && name == "panic"
+            && !self.checked.callees.contains_key(&call.id)
+            && self.lookup(name).is_none()
+        {
+            return self.panic(call, args);
+        }
         let Some(key) = self.checked.callees.get(&call.id).cloned() else {
             if let Some(variant) = self.constructed_variant(callee) {
                 return self.construct(call, &variant, args);
@@ -203,6 +211,17 @@ impl Lowerer<'_> {
             return Ok(None);
         };
         self.finish_call(call, Callee::Print { newline }, vec![console, value])
+    }
+
+    /// `panic(msg)`: control leaves here, unwinding.
+    fn panic(&mut self, call: &Expr, args: &[Expr]) -> Value {
+        let [message] = args else {
+            return Err(unsupported("a `panic` call of this form", call.span));
+        };
+        if let Some(message) = self.expr(message)? {
+            self.terminate(Terminator::Panic(message));
+        }
+        Ok(None)
     }
 
     /// Ends the block with the call; its value is in a new local.

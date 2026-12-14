@@ -19,6 +19,7 @@ mod lower_expr;
 mod lower_match;
 mod lower_text;
 mod print;
+mod unwind;
 mod verify;
 mod verify_own;
 
@@ -70,6 +71,18 @@ pub struct BlockId(pub u32);
 pub struct Block {
     pub statements: Vec<Statement>,
     pub terminator: Terminator,
+    /// Where a panic in this block goes: a block letting go of what is
+    /// held there, ending in `resume`. `None` when nothing is held.
+    pub unwind: Option<BlockId>,
+}
+
+impl Block {
+    /// The blocks control may go to next, the unwind block included.
+    pub fn successors(&self) -> Vec<BlockId> {
+        let mut next = self.terminator.successors();
+        next.extend(self.unwind);
+        next
+    }
 }
 
 /// The types the MIR knows so far.
@@ -327,6 +340,10 @@ pub enum Terminator {
     },
     /// Returns `_0`.
     Return,
+    /// Goes on unwinding in the caller: the end of a cleanup block.
+    Resume,
+    /// `panic(msg)`: starts unwinding with the string the operand holds.
+    Panic(Operand),
     /// To the target of the variant `place` holds, else to `otherwise`.
     SwitchVariant {
         place: Place,
@@ -352,7 +369,10 @@ impl Terminator {
                 .map(|(_, _, b)| *b)
                 .chain(std::iter::once(*otherwise))
                 .collect(),
-            Terminator::Return | Terminator::Unreachable => Vec::new(),
+            Terminator::Return
+            | Terminator::Unreachable
+            | Terminator::Resume
+            | Terminator::Panic(_) => Vec::new(),
         }
     }
 }

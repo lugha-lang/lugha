@@ -7,6 +7,7 @@
 use std::collections::HashSet;
 
 use super::count::{operand_reads as locals, place_reads, rvalue_reads as reads};
+use super::unwind::may_panic;
 use super::{BlockId, Body, Local, Statement, Terminator};
 
 /// A broken rule, with the block it is in.
@@ -38,7 +39,7 @@ pub enum Invalid {
 pub fn verify(body: &Body) -> Result<(), Invalid> {
     let count = body.blocks.len();
     for (i, block) in body.blocks.iter().enumerate() {
-        for to in block.terminator.successors() {
+        for to in block.successors() {
             if to.0 as usize >= count {
                 return Err(Invalid::NoSuchBlock {
                     from: BlockId(i as u32),
@@ -64,13 +65,7 @@ fn reachable(body: &Body) -> Vec<bool> {
             continue;
         }
         reached[b] = true;
-        work.extend(
-            body.blocks[b]
-                .terminator
-                .successors()
-                .iter()
-                .map(|s| s.0 as usize),
-        );
+        work.extend(body.blocks[b].successors().iter().map(|s| s.0 as usize));
     }
     reached
 }
@@ -88,20 +83,33 @@ fn assigned_before_read(body: &Body) -> Result<(), Invalid> {
         changed = false;
         for (i, block) in body.blocks.iter().enumerate() {
             let mut have = entry[i].clone();
+            // A panic leaves with what was assigned at the first place in
+            // the block that can panic: every later one has more.
+            let mut at_panic = None;
             for statement in &block.statements {
+                if at_panic.is_none() && may_panic(statement) {
+                    at_panic = Some(have.clone());
+                }
                 if let Statement::Assign(place, _) = statement {
                     have.insert(place.local);
                 }
             }
+            let at_panic = at_panic.unwrap_or_else(|| have.clone());
             if let Terminator::Call { dest, .. } = &block.terminator {
                 have.insert(*dest);
             }
-            for next in block.terminator.successors() {
+            let edges = block
+                .terminator
+                .successors()
+                .into_iter()
+                .map(|n| (n, &have))
+                .chain(block.unwind.map(|u| (u, &at_panic)));
+            for (next, have) in edges {
                 let next = next.0 as usize;
                 if next == 0 {
                     continue;
                 }
-                let meet: HashSet<Local> = entry[next].intersection(&have).copied().collect();
+                let meet: HashSet<Local> = entry[next].intersection(have).copied().collect();
                 if meet.len() != entry[next].len() {
                     entry[next] = meet;
                     changed = true;
@@ -156,7 +164,8 @@ fn assigned_before_read(body: &Body) -> Result<(), Invalid> {
                 place_reads(place).try_for_each(|l| check(&have, l))?
             }
             Terminator::Return => check(&have, Local(0))?,
-            Terminator::Goto(_) | Terminator::Unreachable => {}
+            Terminator::Panic(message) => locals(message).try_for_each(|l| check(&have, l))?,
+            Terminator::Goto(_) | Terminator::Unreachable | Terminator::Resume => {}
         }
     }
     Ok(())
@@ -197,6 +206,7 @@ mod tests {
         Block {
             statements,
             terminator,
+            unwind: None,
         }
     }
 

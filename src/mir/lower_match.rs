@@ -6,7 +6,8 @@
 use super::lower::{Loop, Lowerer, unit, unsupported};
 use super::lower_expr::Value;
 use super::{
-    BinOp, BlockId, Const, IntTy, Operand, Place, Projection, Rvalue, Terminator, Ty, Unsupported,
+    Aggregate, BinOp, BlockId, Const, IntTy, Local, Operand, Place, Projection, Rvalue, Terminator,
+    Ty, Unsupported,
 };
 use crate::ast::{Arm, Block, Expr, Ident, IfLet, Pattern, PatternKind};
 use crate::check::Type;
@@ -158,6 +159,64 @@ impl Lowerer<'_> {
         };
         let place = self.held_place(op, expr)?;
         Ok(Some((place, self.checked_ty(expr).clone())))
+    }
+
+    /// `inner?`: the `Some` or `Ok` payload, or an early return of the
+    /// function's own `None`, or `Err` with the error.
+    pub fn try_(&mut self, inner: &Expr) -> Value {
+        let Some((place, ty)) = self.scrutinee(inner)? else {
+            return Ok(None);
+        };
+        let (pass, fail) = match ty {
+            Type::Option(_) => ("Some", "None"),
+            _ => ("Ok", "Err"),
+        };
+        let variants = self.variants(&ty, inner.span)?;
+        let at = |all: &[(String, Vec<Type>)], name: &str| all.iter().position(|(v, _)| v == name);
+        let (Some(pass_at), Some(fail_at)) = (at(&variants, pass), at(&variants, fail)) else {
+            return Err(unsupported("`?` on this type", inner.span));
+        };
+        let ret = self.ret.clone();
+        let returned = self.variants(&ret, inner.span)?;
+        let Some(ret_at) = at(&returned, fail) else {
+            return Err(unsupported("`?` returning this type", inner.span));
+        };
+        let (passed, failed) = (self.block(), self.block());
+        self.terminate(Terminator::SwitchVariant {
+            place: place.clone(),
+            targets: vec![(pass_at as u32, pass.to_string(), passed)],
+            otherwise: failed,
+        });
+        self.enter(failed);
+        let payload = |s: &Self, variant: &str, index: usize, slot: &Type| {
+            place.project(Projection::Payload {
+                variant: variant.to_string(),
+                index: index as u32,
+                boxed: s.boxed(&ty, slot),
+            })
+        };
+        let errors = variants[fail_at]
+            .1
+            .iter()
+            .enumerate()
+            .map(|(i, slot)| Operand::Place(payload(self, fail, i, slot)))
+            .collect();
+        let boxed = returned[ret_at]
+            .1
+            .iter()
+            .map(|slot| self.boxed(&ret, slot))
+            .collect();
+        let error = Aggregate::Variant {
+            name: ret.to_string(),
+            variant: fail.to_string(),
+            index: ret_at as u32,
+            boxed,
+        };
+        self.assign_local(Local(0), Rvalue::Aggregate(error, errors));
+        self.terminate(Terminator::Return);
+        self.enter(passed);
+        let value = payload(self, pass, 0, &variants[pass_at].1[0]);
+        Ok(Some(Operand::Place(value)))
     }
 
     /// An arm's guard: on to the body when it holds, else to `fail`.

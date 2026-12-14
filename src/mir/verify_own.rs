@@ -4,6 +4,7 @@
 //! value. Every path into a block agrees on what is held.
 
 use super::count::place_reads;
+use super::unwind::{may_panic, terminator_may_panic};
 use super::verify::Invalid;
 use super::{BlockId, Body, Local, Operand, Rvalue, Statement, Terminator};
 
@@ -24,18 +25,39 @@ pub(super) fn owned_once(body: &Body) -> Result<(), Invalid> {
             body,
             block: BlockId(b as u32),
             held: &mut held,
+            at_panic: None,
         };
         rule.block(b)?;
-        for next in body.blocks[b].terminator.successors() {
+        let at_panic = rule.at_panic.take();
+        let block = &body.blocks[b];
+        let unwinding = match (block.unwind, at_panic) {
+            (Some(u), Some(state)) => Some((u, state)),
+            (None, Some(state)) if state.contains(&true) => {
+                let i = state.iter().position(|h| *h).expect("checked above");
+                return Err(Invalid::Ownership {
+                    block: BlockId(b as u32),
+                    local: Local(i as u32),
+                    problem: "held where a panic may start, with no unwind block",
+                });
+            }
+            _ => None,
+        };
+        let edges = block
+            .terminator
+            .successors()
+            .into_iter()
+            .map(|n| (n, held.clone()))
+            .chain(unwinding);
+        for (next, state) in edges {
             let n = next.0 as usize;
             match &entry[n] {
                 None => {
-                    entry[n] = Some(held.clone());
+                    entry[n] = Some(state);
                     work.push_back(n);
                 }
-                Some(before) if *before != held => {
-                    let i = (0..held.len())
-                        .find(|&i| before[i] != held[i])
+                Some(before) if *before != state => {
+                    let i = (0..state.len())
+                        .find(|&i| before[i] != state[i])
                         .expect("two states that differ differ somewhere");
                     return Err(Invalid::Ownership {
                         block: next,
@@ -55,12 +77,18 @@ struct Rule<'a, 'h> {
     body: &'a Body,
     block: BlockId,
     held: &'h mut Vec<bool>,
+    /// What is held at the block's first place that can panic, which
+    /// every other such place must match.
+    at_panic: Option<Vec<bool>>,
 }
 
 impl Rule<'_, '_> {
     fn block(&mut self, b: usize) -> Result<(), Invalid> {
         let block = &self.body.blocks[b];
         for statement in &block.statements {
+            if may_panic(statement) {
+                self.may_panic()?;
+            }
             match statement {
                 Statement::Assign(place, rvalue) => {
                     self.rvalue(rvalue)?;
@@ -77,8 +105,17 @@ impl Rule<'_, '_> {
                 Statement::Release(place) => self.read_all(place_reads(place))?,
             }
         }
+        if terminator_may_panic(&block.terminator) {
+            self.may_panic()?;
+        }
         match &block.terminator {
             Terminator::Branch { cond, .. } => self.operand(cond)?,
+            Terminator::Panic(message) => self.operand(message)?,
+            Terminator::Resume => {
+                if let Some(i) = self.held.iter().position(|h| *h) {
+                    return Err(self.broken(Local(i as u32), "still held at `resume`"));
+                }
+            }
             Terminator::Call { args, dest, .. } => {
                 for arg in args {
                     self.operand(arg)?;
@@ -97,6 +134,24 @@ impl Rule<'_, '_> {
                 }
             }
             Terminator::Goto(_) | Terminator::Unreachable => {}
+        }
+        Ok(())
+    }
+
+    /// A place that can panic: it must hold what the block's others do.
+    fn may_panic(&mut self) -> Result<(), Invalid> {
+        match &self.at_panic {
+            None => self.at_panic = Some(self.held.clone()),
+            Some(first) if first != self.held => {
+                let i = (0..first.len())
+                    .find(|&i| first[i] != self.held[i])
+                    .expect("two states that differ differ somewhere");
+                return Err(self.broken(
+                    Local(i as u32),
+                    "held at one place in the block that can panic but not another",
+                ));
+            }
+            Some(_) => {}
         }
         Ok(())
     }

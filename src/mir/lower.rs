@@ -95,6 +95,8 @@ pub(super) struct Lowerer<'a> {
     /// Locals assigned once, by [`Self::temp`], and never again: a value
     /// read from one can't be changed by what follows.
     pub fixed: std::collections::HashSet<Local>,
+    /// The function's return type, as the checker resolved it.
+    pub ret: Type,
 }
 
 impl<'a> Lowerer<'a> {
@@ -109,6 +111,7 @@ impl<'a> Lowerer<'a> {
             loops: Vec::new(),
             called: Vec::new(),
             fixed: std::collections::HashSet::new(),
+            ret: Type::Unit,
         }
     }
 
@@ -118,7 +121,10 @@ impl<'a> Lowerer<'a> {
             return Err(unsupported("a generic function", decl.name.span));
         }
         let ret = match &decl.ret {
-            Some(t) => self.written(t)?,
+            Some(t) => {
+                self.ret = self.checked.annotations[&t.span].clone();
+                self.written(t)?
+            }
             None => Ty::Unit,
         };
         self.local(ret, None);
@@ -201,12 +207,15 @@ impl<'a> Lowerer<'a> {
                             .collect(),
                         otherwise: renumber(otherwise),
                     },
-                    Terminator::Return => Terminator::Return,
-                    Terminator::Unreachable => Terminator::Unreachable,
+                    other @ (Terminator::Return
+                    | Terminator::Unreachable
+                    | Terminator::Resume
+                    | Terminator::Panic(_)) => other,
                 };
                 Block {
                     statements,
                     terminator,
+                    unwind: None,
                 }
             })
             .collect()

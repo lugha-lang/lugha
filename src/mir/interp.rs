@@ -60,6 +60,8 @@ pub(super) struct Frame<'a> {
     block: usize,
     /// Where the value of the call this frame is waiting on goes.
     waiting: Option<Local>,
+    /// Where a panic in that call goes on unwinding in this frame.
+    unwind: Option<super::BlockId>,
 }
 
 /// Runs `main` from `bodies`, printing to `out`, and gives the exit code a
@@ -75,29 +77,91 @@ pub fn run(bodies: &[Body], out: &mut dyn Write) -> Result<i32, Stop> {
     if main.params == 1 {
         args.push(Value::Console);
     }
-    let mut heap = Heap::default();
-    let mut stack = vec![frame(main, args)];
-    let mut stack_bytes = main.frame_bytes;
+    let mut run = Run {
+        bodies,
+        out,
+        heap: Heap::default(),
+        stack: vec![frame(main, args)],
+        stack_bytes: main.frame_bytes,
+        panicking: None,
+    };
     let mut steps = 0u64;
     loop {
-        let top = stack
-            .last_mut()
-            .expect("main's frame is there until it returns");
-        let body: &Body = top.body;
-        let block = &body.blocks[top.block];
-        steps += block.statements.len() as u64 + 1;
+        let top = run
+            .stack
+            .last()
+            .expect("main's frame is there until it ends");
+        steps += top.body.blocks[top.block].statements.len() as u64 + 1;
         if steps > MAX_STEPS {
             return Err(Stop::TooLong);
         }
+        match run.block() {
+            Ok(Flow::Next) => {}
+            Ok(Flow::Exit(code)) => return run.finish().map(|()| code),
+            Ok(Flow::Resume) => {
+                if let Some(stop) = run.leave() {
+                    return stop;
+                }
+            }
+            Err(Stop::Panic(message)) => {
+                // A panic while unwinding ends the program at once, as a
+                // compiled one's second panic does.
+                if let Some(first) = run.panicking.take() {
+                    return Err(Stop::Panic(first));
+                }
+                run.panicking = Some(message);
+                let top = run.stack.last_mut().expect("the panicking frame is live");
+                match top.body.blocks[top.block].unwind {
+                    Some(cleanup) => top.block = cleanup.0 as usize,
+                    None => {
+                        if let Some(stop) = run.leave() {
+                            return stop;
+                        }
+                    }
+                }
+            }
+            Err(other) => return Err(other),
+        }
+    }
+}
+
+/// How running a block ended.
+enum Flow {
+    /// Go on with the top frame's block.
+    Next,
+    /// `main` returned this exit code.
+    Exit(i32),
+    /// A cleanup block finished: unwinding goes on in the caller.
+    Resume,
+}
+
+/// A run in progress.
+struct Run<'a, 'o> {
+    bodies: &'a [Body],
+    out: &'o mut dyn Write,
+    heap: Heap,
+    stack: Vec<Frame<'a>>,
+    stack_bytes: u64,
+    /// The message of the panic being unwound, if any.
+    panicking: Option<String>,
+}
+
+impl<'a> Run<'a, '_> {
+    /// Runs the top frame's block: its statements, then its terminator.
+    fn block(&mut self) -> Result<Flow, Stop> {
+        let heap = &mut self.heap;
+        let top = self.stack.last_mut().expect("a frame runs while live");
+        let body: &'a Body = top.body;
+        let block = &body.blocks[top.block];
         for statement in &block.statements {
             match statement {
                 Statement::Assign(place, rvalue) => {
-                    let value = evaluate(top, &mut heap, rvalue)?;
-                    write(top, &mut heap, place, value)?;
+                    let value = evaluate(top, heap, rvalue)?;
+                    write(top, heap, place, value)?;
                 }
-                Statement::Retain(place) => heap.retain(&read_place(top, &heap, place)?)?,
+                Statement::Retain(place) => heap.retain(&read_place(top, heap, place)?)?,
                 Statement::Release(place) => {
-                    let value = take(top, &mut heap, place)?;
+                    let value = take(top, heap, place)?;
                     heap.release(value)?;
                 }
             }
@@ -105,7 +169,7 @@ pub fn run(bodies: &[Body], out: &mut dyn Write) -> Result<i32, Stop> {
         match &block.terminator {
             Terminator::Goto(b) => top.block = b.0 as usize,
             Terminator::Branch { cond, then, else_ } => {
-                top.block = match read(top, &heap, cond)? {
+                top.block = match read(top, heap, cond)? {
                     Value::Bool(true) => then.0 as usize,
                     _ => else_.0 as usize,
                 };
@@ -115,7 +179,7 @@ pub fn run(bodies: &[Body], out: &mut dyn Write) -> Result<i32, Stop> {
                 targets,
                 otherwise,
             } => {
-                let Value::Variant(index, _) = read_place(top, &heap, place)? else {
+                let Value::Variant(index, _) = read_place(top, heap, place)? else {
                     return Err(Stop::Bug("a variant switch on a non-enum".into()));
                 };
                 top.block = targets
@@ -131,51 +195,84 @@ pub fn run(bodies: &[Body], out: &mut dyn Write) -> Result<i32, Stop> {
             } => {
                 let args: Vec<Value> = args
                     .iter()
-                    .map(|a| read(top, &heap, a))
+                    .map(|a| read(top, heap, a))
                     .collect::<Result<_, _>>()?;
-                top.block = next.0 as usize;
                 match callee {
                     Callee::Print { newline } => {
-                        print(out, &heap, &args[1], *newline)?;
-                        write(top, &mut heap, &Place::local(*dest), Value::Unit)?;
+                        print(self.out, heap, &args[1], *newline)?;
+                        write(top, heap, &Place::local(*dest), Value::Unit)?;
+                        top.block = next.0 as usize;
                     }
                     Callee::Fn(key) => {
-                        top.waiting = Some(*dest);
-                        let callee = find(bodies, key);
-                        stack_bytes += callee.frame_bytes;
-                        if stack_bytes > STACK_BYTES {
+                        let callee = find(self.bodies, key);
+                        if self.stack_bytes + callee.frame_bytes > STACK_BYTES {
                             return Err(Stop::Panic("stack overflow".to_string()));
                         }
-                        stack.push(frame(callee, args));
+                        self.stack_bytes += callee.frame_bytes;
+                        top.waiting = Some(*dest);
+                        top.unwind = block.unwind;
+                        top.block = next.0 as usize;
+                        self.stack.push(frame(callee, args));
                     }
                 }
             }
+            Terminator::Panic(message) => {
+                let message = read(top, heap, message)?;
+                return Err(Stop::Panic(heap.text(&message)?.to_string()));
+            }
+            Terminator::Resume => return Ok(Flow::Resume),
             Terminator::Unreachable => {
                 return Err(Stop::Bug(format!("`{}` reached `unreachable`", body.name)));
             }
             Terminator::Return => {
-                let done = stack.pop().expect("a frame returns only while live");
-                stack_bytes -= done.body.frame_bytes;
-                let value = done.locals[0].clone();
+                let done = self.stack.pop().expect("a frame returns only while live");
+                self.stack_bytes -= done.body.frame_bytes;
                 // A compiled frame's slots go with it: the MIR let go of
                 // every owned value before `return`.
-                match stack.last_mut() {
+                let value = done.locals[0].clone();
+                match self.stack.last_mut() {
                     Some(caller) => {
                         let dest = caller.waiting.take().expect("a caller waits on its call");
+                        caller.unwind = None;
                         caller.locals[dest.0 as usize] = value;
                     }
                     None => {
-                        if heap.live() > 0 {
-                            return Err(Stop::Bug(format!("{} objects leaked", heap.live())));
-                        }
-                        return Ok(match value {
+                        return Ok(Flow::Exit(match value {
                             // A process's exit status is the low byte of what `main` returns.
                             Value::Int(code) => (code & 0xff) as i32,
                             _ => 0,
-                        });
+                        }));
                     }
                 }
             }
+        }
+        Ok(Flow::Next)
+    }
+
+    /// Leaves the top frame while unwinding and goes on in the first caller
+    /// whose call has an unwind block; past `main`, the run ends with the
+    /// panic, once nothing is left live.
+    fn leave(&mut self) -> Option<Result<i32, Stop>> {
+        loop {
+            let done = self.stack.pop().expect("a frame unwinds only while live");
+            self.stack_bytes -= done.body.frame_bytes;
+            let Some(caller) = self.stack.last_mut() else {
+                let message = self.panicking.take().unwrap_or_default();
+                return Some(self.finish().and(Err(Stop::Panic(message))));
+            };
+            caller.waiting = None;
+            if let Some(cleanup) = caller.unwind.take() {
+                caller.block = cleanup.0 as usize;
+                return None;
+            }
+        }
+    }
+
+    /// The end of the run: every object must have been let go of.
+    fn finish(&self) -> Result<(), Stop> {
+        match self.heap.live() {
+            0 => Ok(()),
+            n => Err(Stop::Bug(format!("{n} objects leaked"))),
         }
     }
 }
@@ -199,6 +296,7 @@ fn frame(body: &Body, args: Vec<Value>) -> Frame<'_> {
         locals,
         block: 0,
         waiting: None,
+        unwind: None,
     }
 }
 

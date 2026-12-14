@@ -37,7 +37,10 @@ fn body(body: &Body) -> String {
     for (i, block) in body.blocks.iter().enumerate() {
         let mut parts: Vec<String> = block.statements.iter().map(statement).collect();
         parts.push(terminator(&block.terminator));
-        out.push_str(&format!("bb{i}: {}\n", parts.join("; ")));
+        let unwind = block
+            .unwind
+            .map_or(String::new(), |u| format!(" (unwind bb{})", u.0));
+        out.push_str(&format!("bb{i}{unwind}: {}\n", parts.join("; ")));
     }
     out
 }
@@ -154,6 +157,8 @@ fn operand(operand: &Operand) -> String {
 fn terminator(terminator: &Terminator) -> String {
     match terminator {
         Terminator::Goto(b) => format!("goto bb{}", b.0),
+        Terminator::Resume => "resume".into(),
+        Terminator::Panic(message) => format!("panic {}", operand(message)),
         Terminator::Branch { cond, then, else_ } => {
             format!("branch {} -> bb{}, bb{}", operand(cond), then.0, else_.0)
         }
@@ -276,11 +281,12 @@ fn main(_1: Console)
   let _16: ()
 bb0: _2 = Shape.Square(const 3); _3 = Box { shape: _2, count: const 2 }; _4 = Shape.Rect(const 2, const 5); _5 = Box { shape: _4, count: const 1 }; _6 = [_3, _5]; _7 = move _6; _8 = const 0; _9 = move _7; _10 = len _9; _11 = const 0; goto bb1
 bb1: _12 = lt _11, _10; branch _12 -> bb2, bb3
-bb2: _13 = _9[_11]; _14 = call area(_13.shape) -> bb4
+bb2 (unwind bb7): _13 = _9[_11]; _14 = call area(_13.shape) -> bb4
 bb3: release _9; _16 = call Console.println(_1, _8) -> bb5
-bb4: _15 = mul _14, _13.count; _8 = add _8, _15; goto bb6
+bb4 (unwind bb7): _15 = mul _14, _13.count; _8 = add _8, _15; goto bb6
 bb5: _0 = const (); return
-bb6: _11 = add _11, const 1; goto bb1
+bb6 (unwind bb7): _11 = add _11, const 1; goto bb1
+bb7: release _9; resume
 
 fn area(_1: Shape): i64
   let _2: i64
@@ -332,12 +338,15 @@ fn main(_1: Console)
   let _27: string
 bb0: _2 = Item { name: const \"tea\", price: const 2.5 }; _3 = Item { name: const \"juice\", price: const 1.25 }; _4 = [move _2, move _3]; _5 = move _4; _6 = const 0.0; _7 = const \"\"; retain _5; _8 = _5; _9 = len _8; _10 = const 0; goto bb1
 bb1: _11 = lt _10, _9; branch _11 -> bb2, bb3
-bb2: retain _8[_10]; _12 = _8[_10]; _6 = add _6, _12.price; _27 = concat _7, _12.name; release _7; release _12; _7 = move _27; goto bb4
-bb3: release _8; _13 = concat _7, const \" \"; _14 = len _7; release _7; _15 = text _14; _16 = concat _13, _15; release _13; release _15; _17 = concat _16, const \" \"; release _16; _18 = text _6; _19 = concat _17, _18; release _17; release _18; _20 = concat _19, const \" \"; release _19; _21 = const 1; _22 = call label(_5[_21]) -> bb5
-bb4: _10 = add _10, const 1; goto bb1
-bb5: release _5; _23 = concat _20, _22; release _20; release _22; _24 = call Console.println(_1, _23) -> bb6
+bb2 (unwind bb8): retain _8[_10]; _12 = _8[_10]; _6 = add _6, _12.price; _27 = concat _7, _12.name; release _7; release _12; _7 = move _27; goto bb4
+bb3 (unwind bb9): release _8; _13 = concat _7, const \" \"; _14 = len _7; release _7; _15 = text _14; _16 = concat _13, _15; release _13; release _15; _17 = concat _16, const \" \"; release _16; _18 = text _6; _19 = concat _17, _18; release _17; release _18; _20 = concat _19, const \" \"; release _19; _21 = const 1; _22 = call label(_5[_21]) -> bb5
+bb4 (unwind bb8): _10 = add _10, const 1; goto bb1
+bb5 (unwind bb10): release _5; _23 = concat _20, _22; release _20; release _22; _24 = call Console.println(_1, _23) -> bb6
 bb6: release _23; _25 = lt const \"ab\", const \"abc\"; _26 = call Console.println(_1, _25) -> bb7
 bb7: _0 = const (); return
+bb8: release _5; release _7; release _8; resume
+bb9: release _5; release _20; resume
+bb10: release _23; resume
 
 fn label(_1: Item): string
   let _2: string
@@ -346,6 +355,46 @@ bb0: _3 = eq _1.name, const \"tea\"; branch _3 -> bb1, bb2
 bb1: _2 = const \"hot\"; goto bb3
 bb2: _2 = const \"cold\"; goto bb3
 bb3: _0 = move _2; return
+";
+        assert_eq!(crate::mir::print(&bodies(src)), expected);
+    }
+
+    #[test]
+    fn a_panic_unwinds_through_cleanup_blocks() {
+        let src = "fun check(n: i64): i64 {\n    if n > 2 { panic(\"too big\"); }\n    n\n}\n\nfun main(console: Console) {\n    let names = [\"a\" + \"b\", \"c\"];\n    for i in 0..5 {\n        let label = names[0] + \"!\";\n        console.println(check(i));\n        console.println(label);\n    }\n}\n";
+        let expected = "\
+fn main(_1: Console)
+  let _2: string
+  let _3: string[]
+  let _4: string[]  // names
+  let _5: i64
+  let _6: i64
+  let _7: bool
+  let _8: i64  // i
+  let _9: i64
+  let _10: string
+  let _11: string  // label
+  let _12: i64
+  let _13: ()
+  let _14: ()
+bb0: _2 = concat const \"a\", const \"b\"; _3 = [move _2, const \"c\"]; _4 = move _3; _5 = const 0; _6 = const 5; goto bb1
+bb1: _7 = lt _5, _6; branch _7 -> bb2, bb3
+bb2 (unwind bb9): _8 = _5; _9 = const 0; _10 = concat _4[_9], const \"!\"; _11 = move _10; goto bb4
+bb3: release _4; _0 = const (); return
+bb4 (unwind bb10): _12 = call check(_8) -> bb5
+bb5 (unwind bb10): _13 = call Console.println(_1, _12) -> bb6
+bb6 (unwind bb10): _14 = call Console.println(_1, _11) -> bb7
+bb7: release _11; goto bb8
+bb8 (unwind bb9): _5 = add _5, const 1; goto bb1
+bb9: release _4; resume
+bb10: release _4; release _11; resume
+
+fn check(_1: i64): i64
+  let _2: bool
+bb0: _2 = gt _1, const 2; branch _2 -> bb1, bb2
+bb1: panic const \"too big\"
+bb2: goto bb3
+bb3: _0 = _1; return
 ";
         assert_eq!(crate::mir::print(&bodies(src)), expected);
     }

@@ -62,6 +62,8 @@ pub(super) fn count(body: &mut Body, checked: &Checked) {
     pass.split_self_reads();
     let live_in = pass.liveness();
     pass.rewrite(&live_in);
+    super::unwind::add_cleanup(body);
+    super::unwind::renumber(body);
 }
 
 struct Pass<'b, 'c> {
@@ -342,6 +344,7 @@ impl Pass<'_, '_> {
             self.body.blocks.push(Block {
                 statements: releases.collect(),
                 terminator: Terminator::Goto(to),
+                unwind: None,
             });
             retarget(&mut self.body.blocks[from].terminator, to, edge);
         }
@@ -377,7 +380,10 @@ fn retarget(terminator: &mut Terminator, old: BlockId, new: BlockId) {
             targets.iter_mut().for_each(|(_, _, b)| swap(b));
             swap(otherwise);
         }
-        Terminator::Return | Terminator::Unreachable => {}
+        Terminator::Return
+        | Terminator::Unreachable
+        | Terminator::Resume
+        | Terminator::Panic(_) => {}
     }
 }
 
@@ -447,7 +453,10 @@ pub(super) fn terminator_reads(terminator: &Terminator) -> Box<dyn Iterator<Item
         Terminator::Call { args, .. } => Box::new(args.iter().flat_map(operand_reads)),
         Terminator::SwitchVariant { place, .. } => Box::new(place_reads(place)),
         Terminator::Return => Box::new(std::iter::once(Local(0))),
-        Terminator::Goto(_) | Terminator::Unreachable => Box::new(std::iter::empty()),
+        Terminator::Panic(message) => operand_reads(message),
+        Terminator::Goto(_) | Terminator::Unreachable | Terminator::Resume => {
+            Box::new(std::iter::empty())
+        }
     }
 }
 
