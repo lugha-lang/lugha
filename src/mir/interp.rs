@@ -7,7 +7,9 @@
 use std::io::Write;
 use std::rc::Rc;
 
-use super::interp_eval::{evaluate, read, read_place, write};
+use super::interp_eval::evaluate;
+use super::interp_heap::{Heap, ObjRef};
+use super::interp_place::{read, read_place, take, write};
 use super::{Body, Callee, Local, Place, Statement, Terminator};
 
 /// A task's stack on a 64-bit machine: live frames past this overflow it.
@@ -38,36 +40,17 @@ pub(super) enum Value {
     /// A float of the given type; an `f32` is kept rounded to `f32`.
     Float(f64, super::FloatTy),
     Unit,
-    /// A string, shared as compiled code shares it.
+    /// A string constant: never counted, as compiled code's constants are
+    /// immortal.
     Str(Rc<str>),
     Console,
-    /// A struct's fields, a tuple's elements or an array's items, in
-    /// order. Shared until written (copy on write), so a copy costs nothing,
-    /// as in compiled code.
-    Parts(Rc<Vec<Value>>),
-    /// An enum's variant by index, with its payloads, shared as `Parts`.
-    Variant(u32, Rc<Vec<Value>>),
-}
-
-impl Drop for Value {
-    /// Lets go of nested values one at a time, not by recursing, so a list
-    /// a million long is dropped on any stack, as compiled code frees it.
-    fn drop(&mut self) {
-        let mut work = Vec::new();
-        take_parts(self, &mut work);
-        while let Some(mut value) = work.pop() {
-            take_parts(&mut value, &mut work);
-        }
-    }
-}
-
-/// Moves `value`'s parts into `work` when nothing else shares them.
-fn take_parts(value: &mut Value, work: &mut Vec<Value>) {
-    if let Value::Parts(parts) | Value::Variant(_, parts) = value
-        && let Some(parts) = Rc::get_mut(parts)
-    {
-        work.append(parts);
-    }
+    /// A struct's fields or a tuple's elements, in order, held inline.
+    Parts(Vec<Value>),
+    /// An enum's variant by index, with its payloads held inline (a slot
+    /// leading back to the enum holds its box).
+    Variant(u32, Vec<Value>),
+    /// A counted object: an array, a string made while running, a box.
+    Obj(ObjRef),
 }
 
 /// A call in progress.
@@ -92,6 +75,7 @@ pub fn run(bodies: &[Body], out: &mut dyn Write) -> Result<i32, Stop> {
     if main.params == 1 {
         args.push(Value::Console);
     }
+    let mut heap = Heap::default();
     let mut stack = vec![frame(main, args)];
     let mut stack_bytes = main.frame_bytes;
     let mut steps = 0u64;
@@ -105,14 +89,23 @@ pub fn run(bodies: &[Body], out: &mut dyn Write) -> Result<i32, Stop> {
         if steps > MAX_STEPS {
             return Err(Stop::TooLong);
         }
-        for Statement::Assign(place, rvalue) in &block.statements {
-            let value = evaluate(top, rvalue)?;
-            write(top, place, value)?;
+        for statement in &block.statements {
+            match statement {
+                Statement::Assign(place, rvalue) => {
+                    let value = evaluate(top, &mut heap, rvalue)?;
+                    write(top, &mut heap, place, value)?;
+                }
+                Statement::Retain(place) => heap.retain(&read_place(top, &heap, place)?)?,
+                Statement::Release(place) => {
+                    let value = take(top, &mut heap, place)?;
+                    heap.release(value)?;
+                }
+            }
         }
         match &block.terminator {
             Terminator::Goto(b) => top.block = b.0 as usize,
             Terminator::Branch { cond, then, else_ } => {
-                top.block = match read(top, cond)? {
+                top.block = match read(top, &heap, cond)? {
                     Value::Bool(true) => then.0 as usize,
                     _ => else_.0 as usize,
                 };
@@ -122,7 +115,7 @@ pub fn run(bodies: &[Body], out: &mut dyn Write) -> Result<i32, Stop> {
                 targets,
                 otherwise,
             } => {
-                let Value::Variant(index, _) = read_place(top, place)? else {
+                let Value::Variant(index, _) = read_place(top, &heap, place)? else {
                     return Err(Stop::Bug("a variant switch on a non-enum".into()));
                 };
                 top.block = targets
@@ -138,13 +131,13 @@ pub fn run(bodies: &[Body], out: &mut dyn Write) -> Result<i32, Stop> {
             } => {
                 let args: Vec<Value> = args
                     .iter()
-                    .map(|a| read(top, a))
+                    .map(|a| read(top, &heap, a))
                     .collect::<Result<_, _>>()?;
                 top.block = next.0 as usize;
                 match callee {
                     Callee::Print { newline } => {
-                        print(out, &args[1], *newline);
-                        write(top, &Place::local(*dest), Value::Unit)?;
+                        print(out, &heap, &args[1], *newline)?;
+                        write(top, &mut heap, &Place::local(*dest), Value::Unit)?;
                     }
                     Callee::Fn(key) => {
                         top.waiting = Some(*dest);
@@ -164,12 +157,17 @@ pub fn run(bodies: &[Body], out: &mut dyn Write) -> Result<i32, Stop> {
                 let done = stack.pop().expect("a frame returns only while live");
                 stack_bytes -= done.body.frame_bytes;
                 let value = done.locals[0].clone();
+                // A compiled frame's slots go with it: the MIR let go of
+                // every owned value before `return`.
                 match stack.last_mut() {
                     Some(caller) => {
                         let dest = caller.waiting.take().expect("a caller waits on its call");
                         caller.locals[dest.0 as usize] = value;
                     }
                     None => {
+                        if heap.live() > 0 {
+                            return Err(Stop::Bug(format!("{} objects leaked", heap.live())));
+                        }
                         return Ok(match value {
                             // A process's exit status is the low byte of what `main` returns.
                             Value::Int(code) => (code & 0xff) as i32,
@@ -205,11 +203,11 @@ fn frame(body: &Body, args: Vec<Value>) -> Frame<'_> {
 }
 
 /// Prints `value` as `Display` shows it.
-fn print(out: &mut dyn Write, value: &Value, newline: bool) {
+fn print(out: &mut dyn Write, heap: &Heap, value: &Value, newline: bool) -> Result<(), Stop> {
     let text = match value {
         Value::Int(n) => n.to_string(),
         Value::Bool(b) => b.to_string(),
-        Value::Str(s) => s.to_string(),
+        Value::Str(_) | Value::Obj(_) => heap.text(value)?.to_string(),
         Value::Float(x, ty) => super::interp_text::float_text(*x, *ty),
         other => unreachable!("lowering prints only numbers, bools and strings, not {other:?}"),
     };
@@ -219,6 +217,7 @@ fn print(out: &mut dyn Write, value: &Value, newline: bool) {
     } else {
         write!(out, "{text}")
     };
+    Ok(())
 }
 
 #[cfg(test)]

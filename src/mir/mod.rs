@@ -6,8 +6,11 @@
 //! programs. It takes every type from the checker, as codegen does, and
 //! anything it can't lower yet stops it with [`Unsupported`].
 
+mod count;
 mod interp;
 mod interp_eval;
+mod interp_heap;
+mod interp_place;
 mod interp_text;
 mod lower;
 mod lower_control;
@@ -17,6 +20,7 @@ mod lower_match;
 mod lower_text;
 mod print;
 mod verify;
+mod verify_own;
 
 pub use interp::{Stop, run};
 pub use lower::lower;
@@ -42,11 +46,15 @@ pub struct Body {
     pub frame_bytes: u64,
 }
 
-/// A local's type, and the name it was written with, if any.
+/// A local's type, the name it was written with, if any, and whether its
+/// value holds counted objects (strings, arrays, recursive enums' boxes).
 #[derive(Debug, Clone, PartialEq)]
 pub struct LocalDecl {
     pub ty: Ty,
     pub name: Option<String>,
+    /// A counted local other than a parameter owns what it holds: it is
+    /// released or moved exactly once on every path. Parameters borrow.
+    pub counted: bool,
 }
 
 /// A local: `_0` is the return value, then the parameters, then the rest.
@@ -137,8 +145,14 @@ impl IntTy {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Statement {
     /// `place = rvalue`: an arithmetic rvalue, or a place indexing out of
-    /// bounds, may panic instead.
+    /// bounds, may panic instead. It copies the value's bits: holders are
+    /// added only by `retain`.
     Assign(Place, Rvalue),
+    /// Adds a holder to every counted object the value at the place holds.
+    Retain(Place),
+    /// Lets one holder of each go, freeing an object whose count reaches
+    /// zero; the place holds nothing after.
+    Release(Place),
 }
 
 /// Where a value lives: a local, then a path into it.
@@ -156,8 +170,14 @@ pub enum Projection {
     Field { index: u32, name: String },
     /// An array's element at the index a local holds; out of bounds panics.
     Index(Local),
-    /// Payload `index` of `variant`, read only where a test chose it.
-    Payload { variant: String, index: u32 },
+    /// Payload `index` of `variant`, read only where a test chose it;
+    /// `boxed` when the slot leads back to its enum and so lives in a
+    /// counted box of its own.
+    Payload {
+        variant: String,
+        index: u32,
+        boxed: bool,
+    },
 }
 
 impl Place {
@@ -217,10 +237,12 @@ pub enum Aggregate {
         fields: Vec<String>,
     },
     /// Variant `index` (`variant`) of enum type `name`, with its payloads.
+    /// `boxed` says, per payload, whether its slot lives in a counted box.
     Variant {
         name: String,
         variant: String,
         index: u32,
+        boxed: Vec<bool>,
     },
     Array,
 }
@@ -228,8 +250,11 @@ pub enum Aggregate {
 /// An input to an rvalue, a branch or a call.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Operand {
-    /// A copy of what a place holds.
+    /// A copy of what a place holds: its holders stay where they are.
     Place(Place),
+    /// What a local holds, its holder handed over with it: the local is
+    /// not read or released after.
+    Move(Local),
     Const(Const),
 }
 

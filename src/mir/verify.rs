@@ -1,11 +1,13 @@
 //! The MIR's own rules, checked after lowering: every block a jump names
 //! exists and is reachable from `bb0`, and every local is assigned on
-//! every path before it is read. A block always ends in exactly one
-//! terminator by its type.
+//! every path before it is read, and every owned local is let go of
+//! exactly once on every path (`verify_own`). A block always ends in
+//! exactly one terminator by its type.
 
 use std::collections::HashSet;
 
-use super::{BlockId, Body, Local, Operand, Place, Projection, Rvalue, Statement, Terminator};
+use super::count::{operand_reads as locals, place_reads, rvalue_reads as reads};
+use super::{BlockId, Body, Local, Statement, Terminator};
 
 /// A broken rule, with the block it is in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,6 +20,14 @@ pub enum Invalid {
     ReadBeforeAssigned { block: BlockId, local: Local },
     /// A local that isn't declared.
     NoSuchLocal { block: BlockId, local: Local },
+    /// An owned local let go of other than exactly once on a path: read,
+    /// released or moved after it was, released twice, never released,
+    /// or released on one path into a block but not another.
+    Ownership {
+        block: BlockId,
+        local: Local,
+        problem: &'static str,
+    },
 }
 
 /// Checks `body` against the MIR's rules.
@@ -41,7 +51,8 @@ pub fn verify(body: &Body) -> Result<(), Invalid> {
     if let Some(i) = (0..count).find(|i| !reached[*i]) {
         return Err(Invalid::Unreachable(BlockId(i as u32)));
     }
-    assigned_before_read(body)
+    assigned_before_read(body)?;
+    super::verify_own::owned_once(body)
 }
 
 /// Which blocks control reaches from `bb0`.
@@ -77,8 +88,10 @@ fn assigned_before_read(body: &Body) -> Result<(), Invalid> {
         changed = false;
         for (i, block) in body.blocks.iter().enumerate() {
             let mut have = entry[i].clone();
-            for Statement::Assign(place, _) in &block.statements {
-                have.insert(place.local);
+            for statement in &block.statements {
+                if let Statement::Assign(place, _) = statement {
+                    have.insert(place.local);
+                }
             }
             if let Terminator::Call { dest, .. } = &block.terminator {
                 have.insert(*dest);
@@ -108,7 +121,14 @@ fn assigned_before_read(body: &Body) -> Result<(), Invalid> {
                 Ok(())
             }
         };
-        for Statement::Assign(place, rvalue) in &block.statements {
+        for statement in &block.statements {
+            let (place, rvalue) = match statement {
+                Statement::Assign(place, rvalue) => (place, rvalue),
+                Statement::Retain(place) | Statement::Release(place) => {
+                    place_reads(place).try_for_each(|l| check(&have, l))?;
+                    continue;
+                }
+            };
             for read in reads(rvalue) {
                 check(&have, read)?;
             }
@@ -142,36 +162,6 @@ fn assigned_before_read(body: &Body) -> Result<(), Invalid> {
     Ok(())
 }
 
-/// The locals an rvalue reads.
-fn reads(rvalue: &Rvalue) -> Vec<Local> {
-    match rvalue {
-        Rvalue::Use(a) | Rvalue::Unary(_, _, a) | Rvalue::Cast(a, _) | Rvalue::Text(a, _) => {
-            locals(a).collect()
-        }
-        Rvalue::Binary(_, _, a, b) | Rvalue::Repeat(a, b) | Rvalue::Concat(a, b) => {
-            locals(a).chain(locals(b)).collect()
-        }
-        Rvalue::Aggregate(_, ops) => ops.iter().flat_map(locals).collect(),
-        Rvalue::Len(place) => place_reads(place).collect(),
-    }
-}
-
-/// The locals an operand reads.
-fn locals(operand: &Operand) -> Box<dyn Iterator<Item = Local> + '_> {
-    match operand {
-        Operand::Place(place) => Box::new(place_reads(place)),
-        Operand::Const(_) => Box::new(std::iter::empty()),
-    }
-}
-
-/// The locals reading a place reads: its own, and each index's.
-fn place_reads(place: &Place) -> impl Iterator<Item = Local> + '_ {
-    std::iter::once(place.local).chain(place.projection.iter().filter_map(|p| match p {
-        Projection::Index(l) => Some(*l),
-        Projection::Field { .. } | Projection::Payload { .. } => None,
-    }))
-}
-
 #[cfg(test)]
 mod tests {
     use super::{Invalid, verify};
@@ -193,7 +183,8 @@ mod tests {
             locals: vec![
                 LocalDecl {
                     ty: I64,
-                    name: None
+                    name: None,
+                    counted: false,
                 };
                 locals
             ],

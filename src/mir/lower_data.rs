@@ -14,6 +14,12 @@ const I64: IntTy = IntTy {
 };
 
 impl Lowerer<'_> {
+    /// Whether payload `slot` of enum or `Option` type `owner` leads back
+    /// to `owner`, and so lives in a counted box, as compiled code keeps it.
+    pub(super) fn boxed(&self, owner: &Type, slot: &Type) -> bool {
+        crate::check::indirect_slot(owner, slot, &self.checked.structs, &self.checked.enums)
+    }
+
     /// About how many bytes a value of `ty` takes in a frame.
     pub(super) fn bytes(&self, ty: &Ty) -> u64 {
         match ty {
@@ -160,10 +166,16 @@ impl Lowerer<'_> {
         let Some(ops) = self.operands(args)? else {
             return Ok(None);
         };
+        let boxed = variants[index]
+            .1
+            .iter()
+            .map(|slot| self.boxed(ty, slot))
+            .collect();
         let aggregate = Aggregate::Variant {
             name: ty.to_string(),
             variant: variant.to_string(),
             index: index as u32,
+            boxed,
         };
         let mir_ty = self.value_ty(expr)?;
         Ok(Some(self.temp(mir_ty, Rvalue::Aggregate(aggregate, ops))))

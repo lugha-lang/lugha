@@ -1,0 +1,173 @@
+//! The interpreter's heap: strings made while running, arrays and the boxes
+//! of recursive enums' slots, each with a count of its holders. A count
+//! reaching zero frees the object and lets go of what it holds, through a
+//! worklist rather than recursion. A freed slot gets a new generation
+//! before it is reused, so a reference kept past its object's end is
+//! caught: the MIR's counting is wrong somewhere.
+
+use std::rc::Rc;
+
+use super::interp::{Stop, Value};
+
+/// A counted object's slot and the generation it was made in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ObjRef {
+    index: u32,
+    generation: u32,
+}
+
+/// What a counted object holds.
+#[derive(Debug, Clone)]
+pub(super) enum Contents {
+    Text(Rc<str>),
+    Items(Vec<Value>),
+    /// A recursive enum's slot.
+    Boxed(Value),
+}
+
+#[derive(Debug)]
+struct Slot {
+    generation: u32,
+    count: u64,
+    /// `None` once freed.
+    contents: Option<Contents>,
+}
+
+/// Every counted object made so far.
+#[derive(Debug, Default)]
+pub(super) struct Heap {
+    slots: Vec<Slot>,
+    free: Vec<u32>,
+    live: usize,
+}
+
+impl Heap {
+    /// A new object holding `contents`, its one holder the value returned.
+    pub fn alloc(&mut self, contents: Contents) -> Value {
+        self.live += 1;
+        if let Some(index) = self.free.pop() {
+            let slot = &mut self.slots[index as usize];
+            slot.count = 1;
+            slot.contents = Some(contents);
+            return Value::Obj(ObjRef {
+                index,
+                generation: slot.generation,
+            });
+        }
+        self.slots.push(Slot {
+            generation: 0,
+            count: 1,
+            contents: Some(contents),
+        });
+        Value::Obj(ObjRef {
+            index: self.slots.len() as u32 - 1,
+            generation: 0,
+        })
+    }
+
+    /// How many objects are still live.
+    pub fn live(&self) -> usize {
+        self.live
+    }
+
+    /// What object `r` holds, if it is still live.
+    pub fn get(&self, r: ObjRef) -> Result<&Contents, Stop> {
+        let slot = &self.slots[r.index as usize];
+        match &slot.contents {
+            Some(contents) if slot.generation == r.generation => Ok(contents),
+            _ => Err(Stop::Bug("an object read after it was freed".into())),
+        }
+    }
+
+    /// What object `r` holds, to change in place.
+    pub fn get_mut(&mut self, r: ObjRef) -> Result<&mut Contents, Stop> {
+        let slot = &mut self.slots[r.index as usize];
+        match &mut slot.contents {
+            Some(contents) if slot.generation == r.generation => Ok(contents),
+            _ => Err(Stop::Bug("an object written after it was freed".into())),
+        }
+    }
+
+    /// The text of a string, a constant or one made while running.
+    pub fn text<'a>(&'a self, value: &'a Value) -> Result<&'a str, Stop> {
+        match value {
+            Value::Str(text) => Ok(text),
+            Value::Obj(r) => match self.get(*r)? {
+                Contents::Text(text) => Ok(text),
+                other => Err(Stop::Bug(format!("a string that is {other:?}"))),
+            },
+            other => Err(Stop::Bug(format!("a string that is {other:?}"))),
+        }
+    }
+
+    /// Adds a holder to every object `value` holds.
+    pub fn retain(&mut self, value: &Value) -> Result<(), Stop> {
+        let mut found = Vec::new();
+        objects(value, &mut found);
+        for r in found {
+            self.get(r)?;
+            self.slots[r.index as usize].count += 1;
+        }
+        Ok(())
+    }
+
+    /// Lets go of one holder of every object `value` holds, freeing those
+    /// whose count reaches zero and, in turn, what they hold.
+    pub fn release(&mut self, value: Value) -> Result<(), Stop> {
+        let mut work = Vec::new();
+        objects(&value, &mut work);
+        while let Some(r) = work.pop() {
+            let slot = &mut self.slots[r.index as usize];
+            if slot.generation != r.generation || slot.contents.is_none() {
+                return Err(Stop::Bug("an object released after it was freed".into()));
+            }
+            slot.count -= 1;
+            if slot.count > 0 {
+                continue;
+            }
+            let contents = slot.contents.take().expect("checked live above");
+            slot.generation += 1;
+            self.free.push(r.index);
+            self.live -= 1;
+            match &contents {
+                Contents::Text(_) => {}
+                Contents::Items(items) => items.iter().for_each(|v| objects(v, &mut work)),
+                Contents::Boxed(inner) => objects(inner, &mut work),
+            }
+        }
+        Ok(())
+    }
+
+    /// `r`, or a copy of it when something else holds it too, so that it
+    /// can be written: copy on write. The copy's parts get a holder each,
+    /// and `r` loses the one the writer had.
+    pub fn unique(&mut self, r: ObjRef) -> Result<ObjRef, Stop> {
+        self.get(r)?;
+        if self.slots[r.index as usize].count == 1 {
+            return Ok(r);
+        }
+        let contents = self.get(r)?.clone();
+        match &contents {
+            Contents::Text(_) => {}
+            Contents::Items(items) => items.iter().try_for_each(|v| self.retain(v))?,
+            Contents::Boxed(inner) => self.retain(inner)?,
+        }
+        self.slots[r.index as usize].count -= 1;
+        match self.alloc(contents) {
+            Value::Obj(copy) => Ok(copy),
+            _ => unreachable!("`alloc` gives an object"),
+        }
+    }
+}
+
+/// The objects `value` holds directly: its own, or those inside a struct,
+/// tuple or variant held inline.
+fn objects(value: &Value, out: &mut Vec<ObjRef>) {
+    match value {
+        Value::Obj(r) => out.push(*r),
+        Value::Parts(parts) | Value::Variant(_, parts) => {
+            parts.iter().for_each(|p| objects(p, out));
+        }
+        _ => {}
+    }
+}

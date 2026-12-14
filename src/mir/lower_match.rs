@@ -247,6 +247,7 @@ impl Lowerer<'_> {
                     let at = place.project(Projection::Payload {
                         variant: name.name.clone(),
                         index: i as u32,
+                        boxed: self.boxed(ty, &types[i]),
                     });
                     bindings.extend(self.test(&at, &types[i], sub, fail)?);
                 }

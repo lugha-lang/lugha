@@ -62,7 +62,9 @@ fn place(place: &Place) -> String {
         match step {
             Projection::Field { name, .. } => out.push_str(&format!(".{name}")),
             Projection::Index(l) => out.push_str(&format!("[_{}]", l.0)),
-            Projection::Payload { variant, index } => out.push_str(&format!(".{variant}.{index}")),
+            Projection::Payload { variant, index, .. } => {
+                out.push_str(&format!(".{variant}.{index}"));
+            }
         }
     }
     out
@@ -92,7 +94,11 @@ fn aggregate(kind: &Aggregate, ops: &[Operand]) -> String {
 }
 
 fn statement(statement: &Statement) -> String {
-    let Statement::Assign(target, rvalue) = statement;
+    let (target, rvalue) = match statement {
+        Statement::Assign(target, rvalue) => (target, rvalue),
+        Statement::Retain(at) => return format!("retain {}", place(at)),
+        Statement::Release(at) => return format!("release {}", place(at)),
+    };
     let value = match rvalue {
         Rvalue::Use(a) => operand(a),
         Rvalue::Binary(op, _, a, b) => format!("{} {}, {}", binary(*op), operand(a), operand(b)),
@@ -132,6 +138,7 @@ fn binary(op: BinOp) -> &'static str {
 fn operand(operand: &Operand) -> String {
     match operand {
         Operand::Place(p) => place(p),
+        Operand::Move(l) => format!("move _{}", l.0),
         Operand::Const(c) => match c {
             Const::Int(n, _) => format!("const {n}"),
             Const::Bool(b) => format!("const {b}"),
@@ -267,10 +274,10 @@ fn main(_1: Console)
   let _14: i64
   let _15: i64
   let _16: ()
-bb0: _2 = Shape.Square(const 3); _3 = Box { shape: _2, count: const 2 }; _4 = Shape.Rect(const 2, const 5); _5 = Box { shape: _4, count: const 1 }; _6 = [_3, _5]; _7 = _6; _8 = const 0; _9 = _7; _10 = len _9; _11 = const 0; goto bb1
+bb0: _2 = Shape.Square(const 3); _3 = Box { shape: _2, count: const 2 }; _4 = Shape.Rect(const 2, const 5); _5 = Box { shape: _4, count: const 1 }; _6 = [_3, _5]; _7 = move _6; _8 = const 0; _9 = move _7; _10 = len _9; _11 = const 0; goto bb1
 bb1: _12 = lt _11, _10; branch _12 -> bb2, bb3
 bb2: _13 = _9[_11]; _14 = call area(_13.shape) -> bb4
-bb3: _16 = call Console.println(_1, _8) -> bb5
+bb3: release _9; _16 = call Console.println(_1, _8) -> bb5
 bb4: _15 = mul _14, _13.count; _8 = add _8, _15; goto bb6
 bb5: _0 = const (); return
 bb6: _11 = add _11, const 1; goto bb1
@@ -322,13 +329,14 @@ fn main(_1: Console)
   let _24: ()
   let _25: bool
   let _26: ()
-bb0: _2 = Item { name: const \"tea\", price: const 2.5 }; _3 = Item { name: const \"juice\", price: const 1.25 }; _4 = [_2, _3]; _5 = _4; _6 = const 0.0; _7 = const \"\"; _8 = _5; _9 = len _8; _10 = const 0; goto bb1
+  let _27: string
+bb0: _2 = Item { name: const \"tea\", price: const 2.5 }; _3 = Item { name: const \"juice\", price: const 1.25 }; _4 = [move _2, move _3]; _5 = move _4; _6 = const 0.0; _7 = const \"\"; retain _5; _8 = _5; _9 = len _8; _10 = const 0; goto bb1
 bb1: _11 = lt _10, _9; branch _11 -> bb2, bb3
-bb2: _12 = _8[_10]; _6 = add _6, _12.price; _7 = concat _7, _12.name; goto bb4
-bb3: _13 = concat _7, const \" \"; _14 = len _7; _15 = text _14; _16 = concat _13, _15; _17 = concat _16, const \" \"; _18 = text _6; _19 = concat _17, _18; _20 = concat _19, const \" \"; _21 = const 1; _22 = call label(_5[_21]) -> bb5
+bb2: retain _8[_10]; _12 = _8[_10]; _6 = add _6, _12.price; _27 = concat _7, _12.name; release _7; release _12; _7 = move _27; goto bb4
+bb3: release _8; _13 = concat _7, const \" \"; _14 = len _7; release _7; _15 = text _14; _16 = concat _13, _15; release _13; release _15; _17 = concat _16, const \" \"; release _16; _18 = text _6; _19 = concat _17, _18; release _17; release _18; _20 = concat _19, const \" \"; release _19; _21 = const 1; _22 = call label(_5[_21]) -> bb5
 bb4: _10 = add _10, const 1; goto bb1
-bb5: _23 = concat _20, _22; _24 = call Console.println(_1, _23) -> bb6
-bb6: _25 = lt const \"ab\", const \"abc\"; _26 = call Console.println(_1, _25) -> bb7
+bb5: release _5; _23 = concat _20, _22; release _20; release _22; _24 = call Console.println(_1, _23) -> bb6
+bb6: release _23; _25 = lt const \"ab\", const \"abc\"; _26 = call Console.println(_1, _25) -> bb7
 bb7: _0 = const (); return
 
 fn label(_1: Item): string
@@ -337,7 +345,7 @@ fn label(_1: Item): string
 bb0: _3 = eq _1.name, const \"tea\"; branch _3 -> bb1, bb2
 bb1: _2 = const \"hot\"; goto bb3
 bb2: _2 = const \"cold\"; goto bb3
-bb3: _0 = _2; return
+bb3: _0 = move _2; return
 ";
         assert_eq!(crate::mir::print(&bodies(src)), expected);
     }

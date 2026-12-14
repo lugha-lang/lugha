@@ -136,13 +136,15 @@ impl<'a> Lowerer<'a> {
         let locals = std::mem::take(&mut self.locals);
         // A call's return address and saved registers, then its locals.
         let frame_bytes = 32 + locals.iter().map(|l| self.bytes(&l.ty)).sum::<u64>();
-        Ok(Body {
+        let mut body = Body {
             name: key.to_string(),
             params: decl.params.len() as u32,
             locals,
             blocks: self.finish(),
             frame_bytes,
-        })
+        };
+        super::count::count(&mut body, self.checked);
+        Ok(body)
     }
 
     /// The blocks reachable from `bb0`, renumbered in order.
@@ -212,7 +214,8 @@ impl<'a> Lowerer<'a> {
 
     /// A new local of type `ty`.
     pub fn local(&mut self, ty: Ty, name: Option<String>) -> Local {
-        self.locals.push(LocalDecl { ty, name });
+        let counted = super::count::holds_counts(&ty, self.checked);
+        self.locals.push(LocalDecl { ty, name, counted });
         Local(self.locals.len() as u32 - 1)
     }
 
