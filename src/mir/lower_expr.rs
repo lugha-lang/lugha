@@ -25,6 +25,7 @@ impl Lowerer<'_> {
                 let op = binary(*op).ok_or_else(|| unsupported("a bit operator", expr.span))?;
                 self.binary(expr, op, lhs, rhs)
             }
+            ExprKind::Cast(inner, _) => self.cast(expr, inner),
             ExprKind::Call(callee, args) => self.call(expr, callee, args),
             ExprKind::If { cond, then, else_ } => self.if_(expr, cond, then, else_.as_deref()),
             ExprKind::Block(block) => self.scoped(block),
@@ -62,6 +63,29 @@ impl Lowerer<'_> {
         let ty = self.value_ty(expr)?;
         let result = self.local(ty, None);
         self.assign(result, Rvalue::Unary(op, value));
+        Ok(Some(Operand::Local(result)))
+    }
+
+    /// `inner as T` between integer types.
+    fn cast(&mut self, expr: &Expr, inner: &Expr) -> Value {
+        let types = &self.checked.types;
+        let integers = [inner, expr]
+            .iter()
+            .all(|e| types[e.id.0 as usize].is_integer());
+        if !integers {
+            return Err(unsupported(
+                "`as` to or from a type other than an integer",
+                expr.span,
+            ));
+        }
+        let Some(Ty::Int(to)) = self.ty_of(expr)? else {
+            unreachable!("an integer type converts to an integer")
+        };
+        let Some(value) = self.expr(inner)? else {
+            return Ok(None);
+        };
+        let result = self.local(Ty::Int(to), None);
+        self.assign(result, Rvalue::Cast(value, to));
         Ok(Some(Operand::Local(result)))
     }
 
@@ -219,7 +243,6 @@ fn describe(kind: &ExprKind) -> &'static str {
         ExprKind::Str(_) | ExprKind::Interp(..) | ExprKind::Format(_) => "a string",
         ExprKind::Try(_) => "`?`",
         ExprKind::Closure(_) => "a closure",
-        ExprKind::Cast(..) => "`as`",
         ExprKind::Index(..) => "indexing",
         ExprKind::Field(..) => "a field",
         ExprKind::StructLit(_) => "a struct literal",

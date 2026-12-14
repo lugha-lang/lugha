@@ -338,4 +338,14 @@ mod tests {
         let e = lowered("fun main(args: string[]) {}").unwrap_err();
         assert_eq!(e.what, "a value of type `string[]`");
     }
+
+    #[test]
+    fn for_of_and_a_float_cast_are_unsupported_at_their_spans() {
+        let src = "fun main(console: Console) { let xs = [1, 2]; }";
+        assert_eq!(lowered(src).unwrap_err().what, "an array");
+        let src = "fun main(console: Console) { let n: u8 = 7; let f = n as f64; }";
+        let e = lowered(src).unwrap_err();
+        assert_eq!(&src[e.span.start..e.span.end], "n as f64");
+        assert_eq!(e.what, "`as` to or from a type other than an integer");
+    }
 }

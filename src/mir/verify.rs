@@ -136,7 +136,7 @@ fn assigned_before_read(body: &Body) -> Result<(), Invalid> {
 /// The locals an rvalue reads.
 fn reads(rvalue: &Rvalue) -> Vec<Local> {
     match rvalue {
-        Rvalue::Use(a) | Rvalue::Unary(_, a) => locals(a).collect(),
+        Rvalue::Use(a) | Rvalue::Unary(_, a) | Rvalue::Cast(a, _) => locals(a).collect(),
         Rvalue::Binary(_, a, b) => locals(a).chain(locals(b)).collect(),
     }
 }

@@ -4,7 +4,7 @@
 use super::lower::{Loop, Lowerer, unit, unsupported};
 use super::lower_expr::Value;
 use super::{BinOp, Const, Local, Operand, Rvalue, Terminator, Ty, Unsupported};
-use crate::ast::{AssignOp, Block, Expr, Ident, Stmt, StmtKind};
+use crate::ast::{AssignOp, Block, Expr, ForIter, Ident, Stmt, StmtKind};
 
 impl Lowerer<'_> {
     /// A block's statements and tail, in a scope of its own.
@@ -75,7 +75,18 @@ impl Lowerer<'_> {
             }
             StmtKind::WhileLet { .. } => return Err(unsupported("`while let`", stmt.span)),
             StmtKind::LetElse { .. } => return Err(unsupported("`let … else`", stmt.span)),
-            StmtKind::For { .. } => return Err(unsupported("`for`", stmt.span)),
+            StmtKind::For {
+                label,
+                var,
+                iter:
+                    ForIter::Range {
+                        start,
+                        end,
+                        inclusive,
+                    },
+                body,
+            } => self.for_range(label.as_ref(), var, (start, end, *inclusive), body)?,
+            StmtKind::For { .. } => return Err(unsupported("`for … of`", stmt.span)),
             StmtKind::Defer(_) => return Err(unsupported("`defer`", stmt.span)),
         }
         Ok(())
@@ -141,6 +152,85 @@ impl Lowerer<'_> {
         });
         self.enter(inside);
         self.in_loop(label, head, exit, None, body)?;
+        self.enter(exit);
+        Ok(())
+    }
+
+    /// `for var in start..end { body }` (`..=` when `inclusive`), as
+    /// compiled code runs it: both ends evaluated once, the test at the
+    /// head, `continue` to the step, and `..=` leaving at `end` before it
+    /// would add past it.
+    fn for_range(
+        &mut self,
+        label: Option<&Ident>,
+        var: &Ident,
+        (start, end, inclusive): (&Expr, &Expr, bool),
+        body: &Block,
+    ) -> Result<(), Unsupported> {
+        let int = [start, end]
+            .iter()
+            .find_map(|e| match self.ty_of(e) {
+                Ok(Some(Ty::Int(int))) => Some(int),
+                _ => None,
+            })
+            .ok_or_else(|| unsupported("a range of this type", start.span))?;
+        let ty = Ty::Int(int);
+        let Some(first) = self.expr(start)? else {
+            return Ok(());
+        };
+        let counter = self.local(ty, None);
+        self.assign(counter, Rvalue::Use(first));
+        let Some(last) = self.expr(end)? else {
+            return Ok(());
+        };
+        let limit = self.local(ty, None);
+        self.assign(limit, Rvalue::Use(last));
+        let (counter_op, limit_op) = (Operand::Local(counter), Operand::Local(limit));
+
+        let head = self.block();
+        self.goto(head);
+        self.enter(head);
+        let more = self.local(Ty::Bool, None);
+        let test = if inclusive { BinOp::Le } else { BinOp::Lt };
+        self.assign(
+            more,
+            Rvalue::Binary(test, counter_op.clone(), limit_op.clone()),
+        );
+        let (inside, step, exit) = (self.block(), self.block(), self.block());
+        self.terminate(Terminator::Branch {
+            cond: Operand::Local(more),
+            then: inside,
+            else_: exit,
+        });
+
+        self.enter(inside);
+        self.scopes.push(Vec::new());
+        let each = self.local(ty, Some(var.name.clone()));
+        self.assign(each, Rvalue::Use(counter_op.clone()));
+        self.bind(&var.name, each);
+        let looped = self.in_loop(label, step, exit, None, body);
+        self.scopes.pop();
+        looped?;
+
+        self.enter(step);
+        if inclusive {
+            let at_end = self.local(Ty::Bool, None);
+            self.assign(
+                at_end,
+                Rvalue::Binary(BinOp::Eq, counter_op.clone(), limit_op),
+            );
+            let add = self.block();
+            self.terminate(Terminator::Branch {
+                cond: Operand::Local(at_end),
+                then: exit,
+                else_: add,
+            });
+            self.enter(add);
+        }
+        // Can't overflow: the head's test held, and `..=` left at `end`.
+        let one = Operand::Const(Const::Int(1, int));
+        self.assign(counter, Rvalue::Binary(BinOp::Add, counter_op, one));
+        self.goto(head);
         self.enter(exit);
         Ok(())
     }

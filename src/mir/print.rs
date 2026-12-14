@@ -54,6 +54,7 @@ fn statement(statement: &Statement) -> String {
     let value = match rvalue {
         Rvalue::Use(a) => operand(a),
         Rvalue::Binary(op, a, b) => format!("{} {}, {}", binary(*op), operand(a), operand(b)),
+        Rvalue::Cast(a, to) => format!("cast {} as {}", operand(a), to.name()),
         Rvalue::Unary(op, a) => {
             let op = match op {
                 UnOp::Neg => "neg",
@@ -147,6 +148,34 @@ bb0: _2 = const 0; _3 = const 0; goto bb1
 bb1: _4 = lt _2, _1; branch _4 -> bb2, bb3
 bb2: _3 = add _3, _2; _2 = add _2, const 1; goto bb1
 bb3: _0 = _3; return
+";
+        assert_eq!(crate::mir::print(&bodies(src)), expected);
+    }
+
+    #[test]
+    fn a_range_loop_has_a_step_block_and_casts_print() {
+        let src = "fun main(console: Console) {\n    let last: i32 = 3;\n    let mut total: i64 = 0;\n    \
+                   for i in 0..=last {\n        total += (i * i) as i64;\n    }\n    \
+                   console.println(total);\n}\n";
+        let expected = "\
+fn main(_1: Console)
+  let _2: i32  // last
+  let _3: i64  // total
+  let _4: i32
+  let _5: i32
+  let _6: bool
+  let _7: i32  // i
+  let _8: i32
+  let _9: i64
+  let _10: bool
+  let _11: ()
+bb0: _2 = const 3; _3 = const 0; _4 = const 0; _5 = _2; goto bb1
+bb1: _6 = le _4, _5; branch _6 -> bb2, bb3
+bb2: _7 = _4; _8 = mul _7, _7; _9 = cast _8 as i64; _3 = add _3, _9; goto bb4
+bb3: _11 = call Console.println(_1, _3) -> bb5
+bb4: _10 = eq _4, _5; branch _10 -> bb3, bb6
+bb5: _0 = const (); return
+bb6: _4 = add _4, const 1; goto bb1
 ";
         assert_eq!(crate::mir::print(&bodies(src)), expected);
     }

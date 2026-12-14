@@ -192,7 +192,8 @@ fn int_ty(frame: &Frame, operand: &Operand) -> IntTy {
 fn evaluate(frame: &Frame, rvalue: &Rvalue) -> Result<Value, Stop> {
     let overflow = || Stop::Panic("integer overflow".to_string());
     match rvalue {
-        Rvalue::Use(a) => Ok(read(frame, a)),
+        // The checker allows only casts that keep the value.
+        Rvalue::Use(a) | Rvalue::Cast(a, _) => Ok(read(frame, a)),
         Rvalue::Unary(UnOp::Not, a) => match read(frame, a) {
             Value::Bool(b) => Ok(Value::Bool(!b)),
             other => unreachable!("`!` takes a bool, not {other:?}"),
@@ -332,5 +333,56 @@ mod tests {
         let src = "fun down(n: i64): i64 = down(n + 1) + 1;\n\
                    fun main(console: Console) { console.println(down(0)); }";
         assert_eq!(ran(src), (String::new(), 101));
+    }
+
+    #[test]
+    fn a_range_counts_up_to_its_end() {
+        let src = "fun main(console: Console) { let mut s = 0; \
+                   for i in 0..5 { s += i; } console.println(s); }";
+        assert_eq!(prints(src), "10\n");
+    }
+
+    #[test]
+    fn an_inclusive_range_stops_at_the_types_maximum() {
+        let src = "fun main(console: Console) { let mut n = 0; let top: u8 = 255; \
+                   for b in 0..=top { n += 1; console.print(b); console.print(\" \"); } \
+                   console.println(n); }";
+        let out = prints(src);
+        assert!(out.starts_with("0 1 2 "), "{out}");
+        assert!(out.ends_with("254 255 256\n"), "{out}");
+    }
+
+    #[test]
+    fn an_empty_range_never_runs_its_body() {
+        let src = "fun main(console: Console) { for i in 5..2 { console.println(i); } \
+                   console.println(\"done\"); }";
+        assert_eq!(prints(src), "done\n");
+    }
+
+    #[test]
+    fn continue_and_break_in_a_range_and_a_labelled_continue_from_inside() {
+        let src = "fun main(console: Console) { \
+                   for i in 0..10 { if i % 2 == 0 { continue; } if i > 6 { break; } console.print(i); } \
+                   console.println(\"\"); \
+                   outer: for i in 0..3 { let mut j = 0; \
+                   while true { j += 1; if j > i { continue outer; } console.print(j); } } \
+                   console.println(\"\"); }";
+        assert_eq!(prints(src), "135\n112\n");
+    }
+
+    #[test]
+    fn a_ranges_end_is_evaluated_once() {
+        let src = "fun three(console: Console): i64 { console.println(\"end\"); 3 }\n\
+                   fun main(console: Console) { for i in 0..three(console) { console.println(i); } }";
+        assert_eq!(prints(src), "end\n0\n1\n2\n");
+    }
+
+    #[test]
+    fn widening_casts_keep_values() {
+        let src = "fun main(console: Console) { let a: i8 = -100; let b: u8 = 200; \
+                   let c: u32 = 4000000000; \
+                   console.println(a as i64); console.println(b as u16); console.println(c as i64); \
+                   console.println(b as i32 * 300); }";
+        assert_eq!(prints(src), "-100\n200\n4000000000\n60000\n");
     }
 }

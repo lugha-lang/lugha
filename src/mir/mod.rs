@@ -114,6 +114,9 @@ pub enum Rvalue {
     /// code does; comparisons give a `bool`.
     Binary(BinOp, Operand, Operand),
     Unary(UnOp, Operand),
+    /// `x as T` between integer types: the checker allows only casts that
+    /// keep every value, so only the type changes.
+    Cast(Operand, IntTy),
 }
 
 /// An input to an rvalue, a branch or a call.
