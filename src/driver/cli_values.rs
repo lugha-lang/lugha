@@ -103,6 +103,8 @@ pub(super) enum Emit {
     Tokens,
     Ast,
     Ir,
+    /// Experimental: the mid-level IR, for the programs it lowers so far.
+    Mir,
 }
 
 /// `-O`'s value: `0` or `2`.

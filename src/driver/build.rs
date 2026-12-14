@@ -1,5 +1,5 @@
 //! The `build` command: compiling to an executable, or printing a stage
-//! with `--emit=tokens|ast|ir`, for every module.
+//! with `--emit=tokens|ast|ir|mir`, for every module.
 
 use std::path::{Path, PathBuf};
 
@@ -38,6 +38,7 @@ pub(super) fn build(
             }
         }
         Some(Emit::Ir) => out.print(&pipeline::ir(&front, (code.2, code.3))?),
+        Some(Emit::Mir) => out.print(&mir(&front)?),
         Some(Emit::Tokens) => unreachable!("handled above"),
         None if let Some(place) = place => {
             let kind = (file, shared, jni);
@@ -57,6 +58,29 @@ pub(super) fn build(
         }
     }
     Ok(0)
+}
+
+/// `--emit=mir`: the program lowered to the experimental MIR, or the first
+/// construct it can't lower yet, which is a limitation of lughac (exit 2).
+fn mir(front: &Front) -> Result<String, Failure> {
+    let units = pipeline::units(&front.modules);
+    let bodies = crate::mir::lower(&units, pipeline::checked(front)).map_err(|e| {
+        Failure::Internal(
+            front.source.clone(),
+            Box::new(super::render::Report::internal(
+                format!("unsupported in MIR: {}", e.what),
+                Some(e.span),
+            )),
+        )
+    })?;
+    for body in &bodies {
+        // Lowering keeps the MIR's rules: a broken one is a bug in lughac.
+        if let Err(invalid) = crate::mir::verify(body) {
+            let message = format!("MIR for `{}` breaks a rule: {invalid:?}", body.name);
+            return Err(pipeline::internal(&front.source, message));
+        }
+    }
+    Ok(crate::mir::print(&bodies))
 }
 
 /// `--emit=tokens`: each module's tokens, with lines and columns in its own

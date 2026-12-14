@@ -1,0 +1,57 @@
+//! Lowering a source string, with the prelude, for the MIR's tests.
+
+use super::{Body, Unsupported};
+use crate::{check, lexer, parser};
+
+/// `src` lexed, parsed and checked with the prelude, then lowered; `src`
+/// must type-check.
+pub fn lowered(src: &str) -> Result<Vec<Body>, Unsupported> {
+    let (tokens, _) = lexer::lex(src).expect("test source lexes");
+    let (mut program, _) = parser::parse(&tokens).expect("test source parses");
+    crate::modules::impls::name_impls(&mut program, "");
+    let main = crate::modules::Module {
+        path: Vec::new(),
+        file: "test.la".into(),
+        base: 0,
+        text: src.to_string(),
+        program: Some(program),
+        package: None,
+        folder: None,
+        imports: Vec::new(),
+        ffi_denied: None,
+    };
+    let mut modules = vec![main];
+    let mut errors = Vec::new();
+    crate::modules::with_prelude(&mut modules, &mut errors);
+    assert!(errors.is_empty(), "the prelude parses: {errors:?}");
+    let units: Vec<check::Unit> = modules
+        .iter()
+        .map(|m| check::Unit {
+            path: &m.path,
+            program: m.program.as_ref().expect("parsed"),
+            imports: &m.imports,
+            ffi_denied: m.ffi_denied.as_deref(),
+            package: m.package.as_deref(),
+            origin: check::Origin::of(m),
+        })
+        .collect();
+    let (checked, _) = check::check_modules(&units).unwrap_or_else(|e| panic!("{src:?}: {e:?}"));
+    super::lower(&units, &checked)
+}
+
+/// `src` lowered, which must succeed.
+pub fn bodies(src: &str) -> Vec<Body> {
+    lowered(src).unwrap_or_else(|e| panic!("{src:?}: unsupported {e:?}"))
+}
+
+/// What `src`'s `main` prints when interpreted, and its exit code.
+pub fn ran(src: &str) -> (String, i32) {
+    let bodies = bodies(src);
+    for body in &bodies {
+        super::verify(body).unwrap_or_else(|e| panic!("{}: {e:?}", super::print(&bodies)));
+    }
+    let mut out = Vec::new();
+    // A panic exits 101, as a compiled program does.
+    let code = super::run(&bodies, &mut out).unwrap_or(101);
+    (String::from_utf8(out).expect("printed text is UTF-8"), code)
+}

@@ -1,0 +1,50 @@
+//! Interpreting a program's MIR, for the test that compares it with the
+//! compiled program.
+
+use std::path::Path;
+
+use super::pipeline;
+use crate::mir::{self, Stop};
+use crate::modules::fetch::Mode;
+
+/// What interpreting a program's MIR gave.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Interpreted {
+    /// It ran to the end: what it printed, and its exit code (101 for a panic).
+    Ran { stdout: Vec<u8>, code: i32 },
+    /// It ran longer than the interpreter allows.
+    TooLong,
+    /// It uses something the MIR can't lower yet: what.
+    Unsupported(String),
+    /// It doesn't load or type-check.
+    Rejected,
+    /// Lowering broke one of the MIR's rules: a bug in lughac.
+    Broken(String),
+}
+
+/// Checks `path` (fetching nothing), lowers it to MIR and interprets it.
+pub fn interpret(path: &Path) -> Interpreted {
+    let mode = Mode {
+        offline: true,
+        update: false,
+    };
+    let Ok(front) = pipeline::front(path, mode) else {
+        return Interpreted::Rejected;
+    };
+    let units = pipeline::units(&front.modules);
+    let bodies = match mir::lower(&units, pipeline::checked(&front)) {
+        Ok(bodies) => bodies,
+        Err(e) => return Interpreted::Unsupported(e.what),
+    };
+    for body in &bodies {
+        if let Err(invalid) = mir::verify(body) {
+            return Interpreted::Broken(format!("{}: {invalid:?}", body.name));
+        }
+    }
+    let mut stdout = Vec::new();
+    match mir::run(&bodies, &mut stdout) {
+        Ok(code) => Interpreted::Ran { stdout, code },
+        Err(Stop::Panic(_)) => Interpreted::Ran { stdout, code: 101 },
+        Err(Stop::TooLong) => Interpreted::TooLong,
+    }
+}

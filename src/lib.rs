@@ -14,6 +14,7 @@ pub mod format;
 pub mod formatter;
 pub mod lexer;
 pub mod link;
+pub mod mir;
 pub mod modules;
 pub mod parser;
 pub mod skill;
