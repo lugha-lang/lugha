@@ -48,6 +48,13 @@ prints `teajuice 8 3.75 cold` and `true`. Its MIR shows strings and floats as or
 - Float text is written in `src/mir/interp_text.rs` with no new crate. Rust's `{:e}` gives the shortest digits that read back the same (for `f32` from an `f32`), and the spec's layout is built from those digits. Unit tests cover each layout rule against what compiled code prints.
 - My calls, for review: the names `concat` and `text`; `f32` held as an `f64`; `char` left out so this step stays strings and floats only (it will come with string methods).
 
+## CHANGES DURING THE BUILD
+- **`main` taking the program's arguments** (`fun main(args: string[])`) is now refused by name. With strings lowering it would otherwise lower, but the interpreter hands `main` only a `Console`.
+- **An interpreter float carries its type,** `Value::Float(f64, FloatTy)`. An `f32` is still held as an `f64` rounded to `f32`, but printing needs to know which rules to use.
+- **An integer literal the checker typed as a float** lowers to a float constant.
+- **Frame sizes moved** from `lower.rs` to `lower_data.rs`, to keep `lower.rs` under 500 lines.
+- **Results:** 63 of 498 cases lower, up from 45, and all 63 match. The largest gaps left are method calls (73), tasks (55) and generic calls (30).
+
 ## TESTS
 - Interpreter: string `+`, `+=`, `.len`, `s[i]` and an index that panics; the comparisons, including a proper prefix; interpolation of integers, `bool`, floats and strings; floats printed in each layout (`2.0`, `0.30000000000000004`, `1.0e16`, `0.00001`, `2.5e-7`, `inf`, `-inf`, `NaN`, `-0.0`, `f32` `0.1`); IEEE division by zero and `NaN != NaN`; string patterns; strings and floats in structs and arrays.
 - Printer: the OBJECTIVE program's MIR, pinned.
