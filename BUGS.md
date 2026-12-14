@@ -157,3 +157,40 @@ Not confirmed. The number is formatted by the C library zig links for `aarch64-w
 ### Tests a fix needs
 
 - `tests/json.rs`'s round trip on ARM64 Windows without the swap.
+
+---
+
+## A panic in a deferred statement reruns the defers already run
+
+**Status:** open, found 2026-12-14 (lughac 0.18.44 and since), while lowering `defer` in the MIR.
+
+### What happens
+
+```lugha
+fun boom(console: Console, n: i64) {
+    console.println(n);
+    if n == 2 { panic("in defer"); }
+}
+
+fun main(console: Console) {
+    defer boom(console, 1);
+    defer boom(console, 2);
+    defer boom(console, 3);
+    console.println(0);
+}
+```
+prints `0`, `3`, `2`, then panics. The unwind then prints `3` and `2` again, and the second panic ends the program. `boom(3)` runs twice and `boom(1)` never runs. A file closed in a defer would be closed twice. The spec says a panic runs every *pending* defer. A defer that has run, or is running, is no longer pending. So the run should be `0`, `3`, `2`, `1`, as Go and Zig do and as the MIR's interpreter does.
+
+### Why
+
+`run_defers` (`src/codegen/defer.rs`) lowers the pending statements inline at an exit and leaves them pending. That is right for code after the exit, which is dead. But each inline statement is lowered with `unwind_statement`, whose landing pad runs `run_defers(0)`: every defer still in the list, the running one and those already run included.
+
+### Ways to fix it
+
+1. **Pad each inline deferred statement with what was pending before it,** as the MIR does: while the k-th one is lowered, its calls' cleanup runs only the defers reached before it (an index into the flattened list, kept while `run_defers` lowers). The pad still releases the frame's values.
+2. Pop each defer from the list before it is lowered and restore the list after the exit: simpler, but every other exit lowered meanwhile would see a list that is too short.
+
+### Tests a fix needs
+
+- The program above printing `0`, `3`, `2`, `1` and exiting 101, as a case in `tests/programs/control/defer/`.
+- The same with the defers in nested blocks and with a `return` exit.
