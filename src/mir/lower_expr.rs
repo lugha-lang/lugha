@@ -22,6 +22,18 @@ impl Lowerer<'_> {
             ExprKind::Str(text) => Ok(Some(Operand::Const(Const::Str(text.clone())))),
             ExprKind::Interp(parts, _) => self.interpolation(parts),
             ExprKind::Bool(b) => Ok(Some(Operand::Const(Const::Bool(*b)))),
+            ExprKind::Name(_) | ExprKind::Field(..)
+                if self.checked.variant_values.contains_key(&expr.id) =>
+            {
+                Err(unsupported("a variant as a function value", expr.span))
+            }
+            // A function used as a value: the checker named it.
+            ExprKind::Name(_) | ExprKind::Field(..)
+                if self.checked.callees.contains_key(&expr.id) =>
+            {
+                self.function_value(expr)
+            }
+            ExprKind::Closure(closure) => self.closure(expr, closure),
             ExprKind::Name(name) => self.name(expr, name),
             ExprKind::Unary(op, operand) => self.unary(expr, *op, operand),
             ExprKind::Binary(ast::BinOp::And, _, lhs, rhs) => self.short_circuit(true, lhs, rhs),
@@ -130,6 +142,9 @@ impl Lowerer<'_> {
         if let Some(value) = self.float_from_bits(call, callee, args) {
             return value;
         }
+        if let Some(value) = self.builtin_call(call, callee, args) {
+            return value;
+        }
         if let ExprKind::Field(base, name) = &callee.kind
             && let Some(value) = self.builtin_method(call, base, name, args)
         {
@@ -150,6 +165,9 @@ impl Lowerer<'_> {
         let Some(key) = self.checked.callees.get(&call.id).cloned() else {
             if let Some(variant) = self.constructed_variant(callee) {
                 return self.construct(call, &variant, args);
+            }
+            if matches!(self.checked_ty(callee), crate::check::Type::Fun(..)) {
+                return self.call_value(call, callee, args);
             }
             let what = match callee.kind {
                 ExprKind::Field(..) => "a method call",

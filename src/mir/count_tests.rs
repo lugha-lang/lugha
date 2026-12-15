@@ -339,3 +339,10 @@ fn a_cleanup_must_let_go_of_exactly_what_is_held() {
     assert_eq!(verify(&right), Ok(()));
     assert_eq!(run(&[right], &mut Vec::new()), Err(Stop::Panic("x".into())));
 }
+
+#[test]
+fn a_place_assigned_its_own_value_changes_nothing() {
+    let src = "fun main(console: Console) { let mut xs = [1, 2]; xs = { xs.push(4); xs }; \
+               console.println(xs.len); }";
+    assert_eq!(crate::mir::test_util::ran(src), ("3\n".into(), 0));
+}

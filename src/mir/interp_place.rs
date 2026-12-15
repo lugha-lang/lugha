@@ -30,6 +30,7 @@ pub(super) fn read(frame: &mut Frame, heap: &Heap, operand: &Operand) -> Result<
             Const::Unit => Value::Unit,
             Const::Str(s) => Value::Str(Rc::from(s.as_str())),
             Const::Float(x, ty) => Value::Float(*x, *ty),
+            Const::Fn(name) => Value::Fun(Rc::from(name.as_str()), None),
         }),
     }
 }

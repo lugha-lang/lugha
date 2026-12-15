@@ -1,12 +1,24 @@
 //! Lowering control flow: blocks, statements, `if`, `while`, `loop`,
 //! `break`, `continue`, `return`, and `&&`/`||` as branches.
 
-use super::lower::{Loop, Lowerer, unit, unsupported};
+use super::lower::{Lowerer, unit, unsupported};
 use super::lower_expr::Value;
 use super::{
     BinOp, Const, IntTy, Local, Operand, Place, Projection, Rvalue, Terminator, Ty, Unsupported,
 };
 use crate::ast::{AssignOp, Block, Expr, ForIter, Ident, Stmt, StmtKind};
+
+/// A loop being lowered: where `break` and `continue` go.
+pub(super) struct Loop {
+    pub label: Option<String>,
+    pub exit: super::BlockId,
+    pub head: super::BlockId,
+    /// Where `break value` puts its value; `None` for a loop without one.
+    pub result: Option<Local>,
+    /// How many blocks of pending defers enclose the loop: a jump out of
+    /// its body runs those opened inside it.
+    pub defers: usize,
+}
 
 impl Lowerer<'_> {
     /// A block's statements and tail, in a scope of its own.

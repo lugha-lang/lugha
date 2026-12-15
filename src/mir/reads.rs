@@ -27,6 +27,7 @@ pub(super) fn statement_reads(statement: &Statement) -> Vec<Local> {
             place_reads(place).collect()
         }
         Statement::Push(place, value) => operand_reads(value).chain(place_reads(place)).collect(),
+        Statement::Swap(a, b) => place_reads(a).chain(place_reads(b)).collect(),
     }
 }
 
@@ -37,14 +38,16 @@ pub(super) fn rvalue_reads(rvalue: &Rvalue) -> Vec<Local> {
         | Rvalue::Unary(_, _, a)
         | Rvalue::Cast(a, _)
         | Rvalue::Text(a, _)
-        | Rvalue::Debug(a, ..) => operand_reads(a).collect(),
+        | Rvalue::Debug(a, ..)
+        | Rvalue::ParseInt(a)
+        | Rvalue::FromUtf8(a) => operand_reads(a).collect(),
         Rvalue::Pop(place, _) => place_reads(place).collect(),
         Rvalue::Binary(_, _, a, b) | Rvalue::Repeat(a, b) | Rvalue::Concat(a, b) => {
             operand_reads(a).chain(operand_reads(b)).collect()
         }
-        Rvalue::Aggregate(_, operands) | Rvalue::Number(_, _, operands) => {
-            operands.iter().flat_map(operand_reads).collect()
-        }
+        Rvalue::Aggregate(_, operands)
+        | Rvalue::Number(_, _, operands)
+        | Rvalue::Closure(_, operands) => operands.iter().flat_map(operand_reads).collect(),
         Rvalue::Len(place) => place_reads(place).collect(),
     }
 }
@@ -75,7 +78,18 @@ fn index_reads(place: &Place) -> impl Iterator<Item = Local> + '_ {
 pub(super) fn terminator_reads(terminator: &Terminator) -> Box<dyn Iterator<Item = Local> + '_> {
     match terminator {
         Terminator::Branch { cond, .. } => operand_reads(cond),
-        Terminator::Call { args, .. } => Box::new(args.iter().flat_map(operand_reads)),
+        Terminator::Call { args, callee, .. } => {
+            let value = match callee {
+                super::Callee::Value(place) => Some(place),
+                _ => None,
+            };
+            Box::new(
+                value
+                    .into_iter()
+                    .flat_map(place_reads)
+                    .chain(args.iter().flat_map(operand_reads)),
+            )
+        }
         Terminator::SwitchVariant { place, .. } => Box::new(place_reads(place)),
         Terminator::Return => Box::new(std::iter::once(Local(0))),
         Terminator::Panic(message) => operand_reads(message),

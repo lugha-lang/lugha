@@ -3,7 +3,8 @@
 //! arm on the first that fails; its bindings are copies, made once every
 //! test passed.
 
-use super::lower::{Loop, Lowerer, unit, unsupported};
+use super::lower::{Lowerer, unit, unsupported};
+use super::lower_control::Loop;
 use super::lower_expr::Value;
 use super::{
     Aggregate, BinOp, BlockId, Const, IntTy, Local, Operand, Place, Projection, Rvalue, Terminator,

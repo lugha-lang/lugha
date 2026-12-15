@@ -16,6 +16,44 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
     match rvalue {
         // The checker allows only casts that keep the value.
         Rvalue::Use(a) | Rvalue::Cast(a, _) => read(frame, heap, a),
+        Rvalue::Closure(name, ops) => {
+            let captures = ops
+                .iter()
+                .map(|o| read(frame, heap, o))
+                .collect::<Result<_, _>>()?;
+            let env = match heap.alloc(Contents::Items(captures)) {
+                Value::Obj(r) => r,
+                _ => unreachable!("`alloc` gives an object"),
+            };
+            Ok(Value::Fun(Rc::from(name.as_str()), Some(env)))
+        }
+        Rvalue::ParseInt(a) => {
+            let value = read(frame, heap, a)?;
+            Ok(match super::interp_text::parse_i64(heap.text(&value)?) {
+                Some(n) => Value::Variant(1, vec![Value::Int(n)]),
+                None => Value::Variant(0, Vec::new()),
+            })
+        }
+        Rvalue::FromUtf8(a) => {
+            let value = read(frame, heap, a)?;
+            let Value::Obj(r) = value else {
+                return Err(Stop::Bug(format!("bytes expected, not {value:?}")));
+            };
+            let bytes = (heap.items_of(r)?.iter())
+                .map(|b| match b {
+                    Value::Int(n) => Ok(*n as u8),
+                    other => Err(Stop::Bug(format!("a byte expected, not {other:?}"))),
+                })
+                .collect::<Result<Vec<u8>, _>>()?;
+            // `Result` declares `Ok` first, then `Err`.
+            Ok(match std::str::from_utf8(&bytes) {
+                Ok(text) => Value::Variant(0, vec![heap.alloc(Contents::Text(Rc::from(text)))]),
+                Err(e) => {
+                    let message = format!("invalid UTF-8 at byte {}", e.valid_up_to());
+                    Value::Variant(1, vec![heap.alloc(Contents::Text(Rc::from(message)))])
+                }
+            })
+        }
         Rvalue::Debug(a, ty, shapes) => {
             let value = read(frame, heap, a)?;
             let mut text = String::new();

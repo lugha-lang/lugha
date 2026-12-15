@@ -1,4 +1,4 @@
-use crate::mir::test_util::{bodies, lowered, ran};
+use crate::mir::test_util::{bodies, ran};
 
 const OBJECTIVE: &str = "struct Pair<A, B> { first: A, second: B }\n\nenum Tree<T> { Leaf, Node(Tree<T>, T, Tree<T>) }\n\nfun flip<A, B>(p: Pair<A, B>): Pair<B, A> = Pair { first: p.second, second: p.first };\n\nfun size<T>(t: Tree<T>): i64 = match t {\n    .Leaf => 0,\n    .Node(left, _, right) => size(left) + 1 + size(right),\n};\n\nfun main(console: Console) {\n    let p = flip(Pair { first: 1, second: \"one\" + \"\" });\n    console.println(p.first);\n    console.println(flip(p).second);\n    let words: Tree<string> = Tree.Node(Tree.Leaf, \"x\" + \"\", Tree.Node(Tree.Leaf, \"y\", Tree.Leaf));\n    console.println(size(words));\n    let floats: Tree<f64> = Tree.Node(Tree.Leaf, 2.5, Tree.Leaf);\n    console.println(size(floats));\n    console.println(words.debug());\n}\n";
 
@@ -53,13 +53,13 @@ fn instances_call_instances_at_their_own_parameters() {
 fn a_call_through_a_bound_reaches_the_prelude_block_for_its_type() {
     let src = "fun show<T: Display>(x: T): string = x.show();\n\
                fun main(console: Console) { console.println(show(true)); }";
-    // The call reaches `impl Display for bool`, whose body calls the
-    // prelude's `to_string`, which isn't lowered yet.
-    let e = lowered(src).expect_err("the prelude's body stops it");
-    assert_eq!(e.what, "a call of a function value");
+    // The call reaches the prelude's `impl Display for bool`.
+    assert_eq!(crate::mir::test_util::ran(src), ("true\n".into(), 0));
+    let names: Vec<String> = bodies(src).into_iter().map(|b| b.name).collect();
     assert!(
-        e.span.start > src.len(),
-        "inside the prelude, not at {:?}",
-        e.span
+        names
+            .iter()
+            .any(|n| n.starts_with("$prelude.Display@bool.show")),
+        "{names:?}"
     );
 }

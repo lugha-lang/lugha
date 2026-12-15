@@ -19,12 +19,12 @@ fn a_program_it_lowers_prints_as_blocks() {
 
 #[test]
 fn a_construct_it_cant_lower_yet_is_named_with_its_place() {
-    let src = "fun main() {\n    let twice = fun(x: i64) = x * 2;\n}\n";
+    let src = "fun main() {\n    let letter = 'x';\n}\n";
     let dir = TempDir::with(&[("p.la", src.as_bytes())]);
     let out = lughac(&dir.0, &["build", "--emit=mir", "p.la"]);
     assert_eq!(out.status.code(), Some(2));
     let err = text(&out.stderr);
-    assert!(err.contains("unsupported in MIR: a closure"), "{err}");
-    assert!(err.contains("p.la:2:17"), "{err}");
+    assert!(err.contains("unsupported in MIR: a char literal"), "{err}");
+    assert!(err.contains("p.la:2:18"), "{err}");
     assert!(out.stdout.is_empty());
 }

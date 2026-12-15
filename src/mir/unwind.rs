@@ -23,6 +23,7 @@ pub(super) fn may_panic(statement: &Statement) -> bool {
         Statement::Push(place, value) => {
             indexes(place) || matches!(value, Operand::Place(p) if indexes(p))
         }
+        Statement::Swap(a, b) => indexes(a) || indexes(b),
     }
 }
 
@@ -56,7 +57,10 @@ fn rvalue_may_panic(rvalue: &Rvalue) -> bool {
                 Conversion::Round | Conversion::Floor | Conversion::Ceil
             ) || operands.iter().any(operand)
         }
-        Rvalue::Number(_, _, operands) => operands.iter().any(operand),
+        Rvalue::Number(_, _, operands) | Rvalue::Closure(_, operands) => {
+            operands.iter().any(operand)
+        }
+        Rvalue::ParseInt(a) | Rvalue::FromUtf8(a) => operand(a),
         Rvalue::Len(place) | Rvalue::Pop(place, _) => indexes(place),
     }
 }
@@ -87,7 +91,8 @@ pub(super) fn step_held(statement: &Statement, owned: impl Fn(Local) -> bool, he
         Statement::Retain(_)
         | Statement::Release(_)
         | Statement::Push(..)
-        | Statement::Clear(_) => {}
+        | Statement::Clear(_)
+        | Statement::Swap(..) => {}
     }
 }
 
@@ -95,7 +100,7 @@ pub(super) fn step_held(statement: &Statement, owned: impl Fn(Local) -> bool, he
 fn moved(rvalue: &Rvalue) -> Vec<Local> {
     let operands: Vec<&Operand> = match rvalue {
         Rvalue::Use(a) => vec![a],
-        Rvalue::Aggregate(_, operands) => operands.iter().collect(),
+        Rvalue::Aggregate(_, operands) | Rvalue::Closure(_, operands) => operands.iter().collect(),
         _ => Vec::new(),
     };
     operands

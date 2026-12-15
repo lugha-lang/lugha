@@ -51,6 +51,9 @@ pub(super) enum Value {
     Variant(u32, Vec<Value>),
     /// A counted object: an array, a string made while running, a box.
     Obj(ObjRef),
+    /// A function value: its body, and a closure's captures, an object
+    /// holding them as an array holds its items.
+    Fun(Rc<str>, Option<ObjRef>),
 }
 
 /// A call in progress.
@@ -95,7 +98,7 @@ pub fn run(bodies: &[Body], out: &mut dyn Write) -> Result<i32, Stop> {
             .last()
             .expect("main's frame is there until it ends");
         steps += top.body.blocks[top.block].statements.len() as u64 + 1;
-        if steps > MAX_STEPS {
+        if steps + run.heap.copied > MAX_STEPS {
             return Err(Stop::TooLong);
         }
         match run.block() {
@@ -171,6 +174,12 @@ impl<'a> Run<'a, '_> {
                     let value = read(top, heap, value)?;
                     items(top, heap, place)?.push(value);
                 }
+                Statement::Swap(a, b) => {
+                    let first = lend(top, heap, a)?;
+                    let second = lend(top, heap, b)?;
+                    write(top, heap, a, second)?;
+                    write(top, heap, b, first)?;
+                }
                 Statement::Clear(place) => {
                     for item in std::mem::take(items(top, heap, place)?) {
                         heap.release(item)?;
@@ -216,14 +225,28 @@ impl<'a> Run<'a, '_> {
                         _ => read(top, heap, arg)?,
                     });
                 }
-                let args = values;
+                let mut args = values;
+                // A function value: its body, a closure's captures first.
+                let key = match callee {
+                    Callee::Value(place) => match read_place(top, heap, place)? {
+                        Value::Fun(name, env) => {
+                            if let Some(env) = env {
+                                let captures = heap.items_of(env)?;
+                                args.splice(0..0, captures);
+                            }
+                            Some(name)
+                        }
+                        other => return Err(Stop::Bug(format!("a call of {other:?}"))),
+                    },
+                    _ => None,
+                };
                 match callee {
-                    Callee::Print { newline } => {
-                        print(self.out, heap, &args[1], *newline)?;
-                        write(top, heap, &Place::local(*dest), Value::Unit)?;
-                        top.block = next.0 as usize;
-                    }
-                    Callee::Fn(key) => {
+                    Callee::Value(_) | Callee::Fn(_) => {
+                        let key = match (callee, &key) {
+                            (Callee::Fn(key), _) => key.as_str(),
+                            (_, Some(name)) => name,
+                            _ => unreachable!("a value's key was read above"),
+                        };
                         let callee = find(self.bodies, key);
                         if self.stack_bytes + callee.frame_bytes > STACK_BYTES {
                             return Err(Stop::Panic("stack overflow".to_string()));
@@ -233,6 +256,11 @@ impl<'a> Run<'a, '_> {
                         top.unwind = block.unwind;
                         top.block = next.0 as usize;
                         self.stack.push(frame(callee, args));
+                    }
+                    Callee::Print { newline } => {
+                        print(self.out, heap, &args[1], *newline)?;
+                        write(top, heap, &Place::local(*dest), Value::Unit)?;
+                        top.block = next.0 as usize;
                     }
                 }
             }

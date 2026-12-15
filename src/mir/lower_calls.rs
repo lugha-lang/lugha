@@ -144,7 +144,10 @@ impl Lowerer<'_> {
         if let Some(interface) = self.checked.derived.get(&call.id)
             && let Some(target) = self.block_item(call, interface, &receiver_ty, &name.name)
         {
-            return Some(self.call_instance(call, target.key, target.args, Some(receiver), rest));
+            // `T.zero()` names a type, not a receiver.
+            let takes = self.funs[&target.key].decl.receiver.is_some();
+            let receiver = takes.then_some(receiver);
+            return Some(self.call_instance(call, target.key, target.args, receiver, rest));
         }
         let (key, receiver, targs) = match &receiver_ty {
             Type::Struct(owner, targs) | Type::Enum(owner, targs)
@@ -186,6 +189,7 @@ impl Lowerer<'_> {
         } else {
             return Some(Err(unsupported("a call of a generic method", call.span)));
         };
+        let receiver = receiver.filter(|_| callable.decl.receiver.is_some());
         Some(self.call_instance(call, key, instance, receiver, rest))
     }
 

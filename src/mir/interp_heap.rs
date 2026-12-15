@@ -39,6 +39,9 @@ pub(super) struct Heap {
     slots: Vec<Slot>,
     free: Vec<u32>,
     live: usize,
+    /// How many items copies on write have copied: work a run's step
+    /// count includes, since one step may copy a whole array.
+    pub copied: u64,
 }
 
 impl Heap {
@@ -85,6 +88,15 @@ impl Heap {
         match &mut slot.contents {
             Some(contents) if slot.generation == r.generation => Ok(contents),
             _ => Err(Stop::Bug("an object written after it was freed".into())),
+        }
+    }
+
+    /// A copy of the values an array or a closure's environment holds: no
+    /// holder is added.
+    pub fn items_of(&self, r: ObjRef) -> Result<Vec<Value>, Stop> {
+        match self.get(r)? {
+            Contents::Items(items) => Ok(items.clone()),
+            other => Err(Stop::Bug(format!("items expected, not {other:?}"))),
         }
     }
 
@@ -147,6 +159,9 @@ impl Heap {
             return Ok(r);
         }
         let contents = self.get(r)?.clone();
+        if let Contents::Items(items) = &contents {
+            self.copied += items.len() as u64;
+        }
         match &contents {
             Contents::Text(_) => {}
             Contents::Items(items) => items.iter().try_for_each(|v| self.retain(v))?,
@@ -164,7 +179,7 @@ impl Heap {
 /// tuple or variant held inline.
 fn objects(value: &Value, out: &mut Vec<ObjRef>) {
     match value {
-        Value::Obj(r) => out.push(*r),
+        Value::Obj(r) | Value::Fun(_, Some(r)) => out.push(*r),
         Value::Parts(parts) | Value::Variant(_, parts) => {
             parts.iter().for_each(|p| objects(p, out));
         }

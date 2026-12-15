@@ -35,6 +35,8 @@ impl Lowerer<'_> {
             Ty::Console | Ty::Array(_) => 8,
             Ty::Enum(_) => 16,
             Ty::Option(inner) => 8 + self.bytes(inner),
+            // A code pointer and an environment.
+            Ty::Fun(..) => 16,
         }
     }
 

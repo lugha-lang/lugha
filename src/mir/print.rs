@@ -62,7 +62,15 @@ fn ty(ty: &Ty) -> String {
         Ty::Console => "Console".into(),
         Ty::Struct(name) | Ty::Enum(name) => name.clone(),
         Ty::Option(inner) => format!("Option<{}>", self::ty(inner)),
+        Ty::Array(inner) if matches!(**inner, Ty::Fun(..)) => format!("({})[]", self::ty(inner)),
         Ty::Array(inner) => format!("{}[]", self::ty(inner)),
+        Ty::Fun(params, ret) => {
+            let params: Vec<String> = params.iter().map(self::ty).collect();
+            match &**ret {
+                Ty::Unit => format!("fun({})", params.join(", ")),
+                ret => format!("fun({}): {}", params.join(", "), self::ty(ret)),
+            }
+        }
     }
 }
 
@@ -110,11 +118,18 @@ fn statement(statement: &Statement) -> String {
         Statement::Release(at) => return format!("release {}", place(at)),
         Statement::Push(at, value) => return format!("push {}, {}", place(at), operand(value)),
         Statement::Clear(at) => return format!("clear {}", place(at)),
+        Statement::Swap(a, b) => return format!("swap {}, {}", place(a), place(b)),
     };
     let value = match rvalue {
         Rvalue::Use(a) => operand(a),
         Rvalue::Binary(op, _, a, b) => format!("{} {}, {}", binary(*op), operand(a), operand(b)),
         Rvalue::Aggregate(kind, ops) => aggregate(kind, ops),
+        Rvalue::Closure(name, ops) => {
+            let ops: Vec<String> = ops.iter().map(operand).collect();
+            format!("closure {name}({})", ops.join(", "))
+        }
+        Rvalue::ParseInt(a) => format!("parse_i64 {}", operand(a)),
+        Rvalue::FromUtf8(a) => format!("string_from_utf8 {}", operand(a)),
         Rvalue::Repeat(value, count) => format!("[{}; {}]", operand(value), operand(count)),
         Rvalue::Len(of) => format!("len {}", place(of)),
         Rvalue::Concat(a, b) => format!("concat {}, {}", operand(a), operand(b)),
@@ -191,6 +206,7 @@ fn operand(operand: &Operand) -> String {
             Const::Bool(b) => format!("const {b}"),
             Const::Unit => "const ()".into(),
             Const::Str(s) => format!("const {s:?}"),
+            Const::Fn(name) => format!("const {name}"),
             Const::Float(x, float) => {
                 format!("const {}", super::interp_text::float_text(*x, *float))
             }
@@ -214,9 +230,10 @@ fn terminator(terminator: &Terminator) -> String {
             mutable,
         } => {
             let name = match callee {
-                Callee::Fn(key) => key.as_str(),
-                Callee::Print { newline: true } => "Console.println",
-                Callee::Print { newline: false } => "Console.print",
+                Callee::Fn(key) => key.clone(),
+                Callee::Print { newline: true } => "Console.println".into(),
+                Callee::Print { newline: false } => "Console.print".into(),
+                Callee::Value(at) => place(at),
             };
             let args: Vec<String> = (args.iter().enumerate())
                 .map(|(i, a)| {

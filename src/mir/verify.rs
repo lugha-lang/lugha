@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 
-use super::reads::{operand_reads as locals, place_reads, rvalue_reads as reads};
+use super::reads::{operand_reads as locals, place_reads, rvalue_reads as reads, terminator_reads};
 use super::unwind::may_panic;
 use super::{BlockId, Body, Local, Statement, Terminator};
 
@@ -142,6 +142,12 @@ fn assigned_before_read(body: &Body) -> Result<(), Invalid> {
                         .try_for_each(|l| check(&have, l))?;
                     continue;
                 }
+                Statement::Swap(a, b) => {
+                    place_reads(a)
+                        .chain(place_reads(b))
+                        .try_for_each(|l| check(&have, l))?;
+                    continue;
+                }
             };
             for read in reads(rvalue) {
                 check(&have, read)?;
@@ -162,10 +168,9 @@ fn assigned_before_read(body: &Body) -> Result<(), Invalid> {
         }
         match &block.terminator {
             Terminator::Branch { cond, .. } => locals(cond).try_for_each(|l| check(&have, l))?,
-            Terminator::Call { args, .. } => args
-                .iter()
-                .flat_map(locals)
-                .try_for_each(|l| check(&have, l))?,
+            Terminator::Call { .. } => {
+                terminator_reads(&block.terminator).try_for_each(|l| check(&have, l))?
+            }
             Terminator::SwitchVariant { place, .. } => {
                 place_reads(place).try_for_each(|l| check(&have, l))?
             }

@@ -24,7 +24,8 @@ use crate::span::Span;
 /// and the boxes a recursive enum keeps its slots in.
 pub(super) fn holds_counts(ty: &Ty, checked: &Checked) -> bool {
     match ty {
-        Ty::Str | Ty::Array(_) => true,
+        // A closure's environment is counted; a named function's is none.
+        Ty::Str | Ty::Array(_) | Ty::Fun(..) => true,
         Ty::Option(inner) => holds_counts(inner, checked),
         Ty::Struct(name) | Ty::Enum(name) => named_counts(name, checked, &mut Vec::new()),
         _ => false,
@@ -34,7 +35,7 @@ pub(super) fn holds_counts(ty: &Ty, checked: &Checked) -> bool {
 /// [`holds_counts`] for a checked type.
 fn type_counts(ty: &Type, checked: &Checked, visiting: &mut Vec<String>) -> bool {
     match ty {
-        Type::String | Type::Array(_) => true,
+        Type::String | Type::Array(_) | Type::Fun(..) => true,
         Type::Option(inner) => type_counts(inner, checked, visiting),
         Type::Struct(..) | Type::Enum(..) => named_counts(&ty.to_string(), checked, visiting),
         _ => false,
@@ -144,7 +145,7 @@ impl Pass<'_, '_> {
 
     /// Splits `p = f(p)`, a counted place written with a value computed
     /// from it, into `t = f(p); p = t`, so what `p` held before can be let
-    /// go of between the two.
+    /// go of between the two; drops `p = p`.
     fn split_self_reads(&mut self) {
         for b in 0..self.body.blocks.len() {
             let statements = std::mem::take(&mut self.body.blocks[b].statements);
@@ -154,11 +155,13 @@ impl Pass<'_, '_> {
                     out.push(statement);
                     continue;
                 };
-                let same_place = matches!(rvalue, Rvalue::Use(Operand::Place(p)) if p == dst);
-                if same_place
-                    || !rvalue_reads(rvalue).contains(&dst.local)
-                    || !self.place_counts(dst)
-                {
+                // `p = p` (`xs = { xs.push(4); xs }`) changes nothing: it
+                // goes, as filling a place still holding its value would
+                // break the counting.
+                if matches!(rvalue, Rvalue::Use(Operand::Place(p)) if p == dst) {
+                    continue;
+                }
+                if !rvalue_reads(rvalue).contains(&dst.local) || !self.place_counts(dst) {
                     out.push(statement);
                     continue;
                 }
@@ -308,7 +311,8 @@ impl Pass<'_, '_> {
             ),
             Statement::Push(place, value) => (place.local, false, vec![value]),
             Statement::Clear(place) => (place.local, false, Vec::new()),
-            Statement::Retain(_) | Statement::Release(_) => {
+            // A swap exchanges what two places hold: no holder changes.
+            Statement::Retain(_) | Statement::Release(_) | Statement::Swap(..) => {
                 out.push(statement);
                 return;
             }
@@ -397,7 +401,10 @@ fn unwind_live<'l>(block: &Block, live_in: &'l [HashSet<Local>]) -> Option<&'l H
 fn stored_operands(rvalue: &mut Rvalue) -> Vec<&mut Operand> {
     match rvalue {
         Rvalue::Use(operand) => vec![operand],
-        Rvalue::Aggregate(_, operands) => operands.iter_mut().collect(),
+        // A closure keeps its captures as an aggregate keeps its parts.
+        Rvalue::Aggregate(_, operands) | Rvalue::Closure(_, operands) => {
+            operands.iter_mut().collect()
+        }
         _ => Vec::new(),
     }
 }

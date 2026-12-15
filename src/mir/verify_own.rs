@@ -123,6 +123,7 @@ impl Rule<'_, '_> {
                     self.operand(value)?;
                     self.read_all(place_reads(place))?;
                 }
+                Statement::Swap(a, b) => self.read_all(place_reads(a).chain(place_reads(b)))?,
             }
         }
         if terminator_may_panic(&block.terminator) {
@@ -142,8 +143,12 @@ impl Rule<'_, '_> {
                 args,
                 dest,
                 mutable,
+                callee,
                 ..
             } => {
+                if let super::Callee::Value(place) = callee {
+                    self.read_all(place_reads(place))?;
+                }
                 for (i, arg) in args.iter().enumerate() {
                     if mutable.contains(&(i as u32)) && !matches!(arg, Operand::Place(_)) {
                         return Err(self.broken(*dest, "a `mut` argument that isn't a place"));
@@ -232,15 +237,17 @@ impl Rule<'_, '_> {
             | Rvalue::Unary(_, _, a)
             | Rvalue::Cast(a, _)
             | Rvalue::Text(a, _)
-            | Rvalue::Debug(a, ..) => self.operand(a),
+            | Rvalue::Debug(a, ..)
+            | Rvalue::ParseInt(a)
+            | Rvalue::FromUtf8(a) => self.operand(a),
             Rvalue::Pop(place, _) => self.read_all(place_reads(place)),
             Rvalue::Binary(_, _, a, b) | Rvalue::Repeat(a, b) | Rvalue::Concat(a, b) => {
                 self.operand(a)?;
                 self.operand(b)
             }
-            Rvalue::Aggregate(_, operands) | Rvalue::Number(_, _, operands) => {
-                operands.iter().try_for_each(|o| self.operand(o))
-            }
+            Rvalue::Aggregate(_, operands)
+            | Rvalue::Number(_, _, operands)
+            | Rvalue::Closure(_, operands) => operands.iter().try_for_each(|o| self.operand(o)),
             Rvalue::Len(place) => self.read_all(place_reads(place)),
         }
     }

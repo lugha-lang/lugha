@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use super::lower_control::Loop;
 use super::{
     Block, BlockId, Body, Const, IntTy, Local, LocalDecl, Operand, Place, Rvalue, Statement,
     Terminator, Ty, Unsupported,
@@ -42,6 +43,7 @@ pub fn lower(units: &[Unit], checked: &Checked) -> Result<Vec<Body>, Unsupported
             .filter(|_| decl.receiver.is_some())
             .map(|(ty, _)| lowerer.concrete(ty));
         let name = super::lower_calls::body_name(&key, callable, &args);
+        lowerer.name = name.clone();
         let body = lowerer.function(&name, decl, receiver)?;
         // The interpreter hands `main` a `Console` and nothing else.
         if key == "main"
@@ -60,6 +62,7 @@ pub fn lower(units: &[Unit], checked: &Checked) -> Result<Vec<Body>, Unsupported
             }
         }
         bodies.push(body);
+        bodies.append(&mut lowerer.closures);
     }
     Ok(bodies)
 }
@@ -68,18 +71,6 @@ pub fn lower(units: &[Unit], checked: &Checked) -> Result<Vec<Body>, Unsupported
 pub(super) fn is_library(unit: &Unit) -> bool {
     (unit.path.len() == 1 && unit.path[0] == crate::modules::PRELUDE_PATH)
         || unit.path.first().is_some_and(|p| p == "std")
-}
-
-/// A loop being lowered: where `break` and `continue` go.
-pub(super) struct Loop {
-    pub label: Option<String>,
-    pub exit: BlockId,
-    pub head: BlockId,
-    /// Where `break value` puts its value; `None` for a loop without one.
-    pub result: Option<Local>,
-    /// How many blocks of pending defers enclose the loop: a jump out of
-    /// its body runs those opened inside it.
-    pub defers: usize,
 }
 
 /// The state of lowering one function.
@@ -114,10 +105,16 @@ pub(super) struct Lowerer<'a> {
     pub unwinding: bool,
     /// Each terminated block's unwind block.
     pub unwinds: HashMap<BlockId, BlockId>,
+    /// The body's name, which its closures' names extend (`main.0`).
+    pub name: String,
+    /// The closures lowered inside, nested ones included, and how many
+    /// this body has made so far.
+    pub closures: Vec<Body>,
+    pub closure_count: u32,
 }
 
 impl<'a> Lowerer<'a> {
-    fn new(
+    pub(super) fn new(
         checked: &'a Checked,
         funs: &'a HashMap<String, super::lower_calls::Callable<'a>>,
     ) -> Self {
@@ -137,6 +134,9 @@ impl<'a> Lowerer<'a> {
             unwind: None,
             unwinding: false,
             unwinds: HashMap::new(),
+            name: String::new(),
+            closures: Vec::new(),
+            closure_count: 0,
         }
     }
 
@@ -175,31 +175,13 @@ impl<'a> Lowerer<'a> {
                 None => {}
             }
         }
-        let entry = self.block();
-        self.current = Some(entry);
-        if let Some(value) = self.block_value(&decl.body)? {
-            self.assign_local(Local(0), Rvalue::Use(value));
-            self.terminate(Terminator::Return);
-        }
-        let locals = std::mem::take(&mut self.locals);
-        // A call's return address and saved registers, then its locals.
-        let frame_bytes = 32 + locals.iter().map(|l| self.bytes(&l.ty)).sum::<u64>();
-        let mut body = Body {
-            name: key.to_string(),
-            params: (decl.params.len() + usize::from(decl.receiver.is_some())) as u32,
-            locals,
-            blocks: self.finish(),
-            frame_bytes,
-            mutable,
-        };
-        super::unwind::renumber(&mut body);
-        super::count::count(&mut body, self.checked);
-        Ok(body)
+        let params = decl.params.len() + usize::from(decl.receiver.is_some());
+        self.body_of(&decl.body, key, params as u32, mutable)
     }
 
     /// The blocks built, in order, each with its unwind block; one control
     /// never reached ends in `unreachable`, and renumbering drops it.
-    fn finish(&mut self) -> Vec<Block> {
+    pub(super) fn finish(&mut self) -> Vec<Block> {
         let blocks = std::mem::take(&mut self.blocks);
         blocks
             .into_iter()
@@ -408,6 +390,16 @@ pub(super) fn convert(ty: &Type, span: Span) -> Result<Option<Ty>, Unsupported> 
         Type::Enum(..) => Ok(Some(Ty::Enum(ty.to_string()))),
         Type::Option(inner) => Ok(Some(Ty::Option(Box::new(value(inner, span)?)))),
         Type::Array(inner) => Ok(Some(Ty::Array(Box::new(value(inner, span)?)))),
+        Type::Fun(params, ret) => {
+            let params = params
+                .iter()
+                .map(|p| value(p, span))
+                .collect::<Result<_, _>>()?;
+            Ok(Some(Ty::Fun(
+                params,
+                Box::new(convert(ret, span)?.unwrap_or(Ty::Unit)),
+            )))
+        }
         other => Err(unsupported(&format!("a value of type `{other}`"), span)),
     }
 }

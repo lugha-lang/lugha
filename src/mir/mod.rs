@@ -15,7 +15,9 @@ mod interp_numbers;
 mod interp_place;
 mod interp_text;
 mod lower;
+mod lower_builtins;
 mod lower_calls;
+mod lower_closures;
 mod lower_control;
 mod lower_data;
 mod lower_defer;
@@ -113,6 +115,8 @@ pub enum Ty {
     /// `Option<T>`: `None` is variant 0, `Some` variant 1.
     Option(Box<Ty>),
     Array(Box<Ty>),
+    /// A function value: a body's name, with a closure's captures.
+    Fun(Vec<Ty>, Box<Ty>),
 }
 
 /// A float type.
@@ -182,6 +186,8 @@ pub enum Statement {
     /// `xs.clear()`: the array at the place, made unique, lets go of every
     /// element.
     Clear(Place),
+    /// `swap(a, b)`: the two places, each made unique, exchange values.
+    Swap(Place, Place),
 }
 
 /// Where a value lives: a local, then a path into it.
@@ -263,6 +269,12 @@ pub enum Rvalue {
     /// A number's built-in method on the operands, the receiver first, whose
     /// type is given: `x.truncate<u8>()`, `a.wrapping_add(b)`.
     Number(NumberOp, Ty, Vec<Operand>),
+    /// A closure of the named body, capturing copies of the operands.
+    Closure(String, Vec<Operand>),
+    /// `parse_i64(s)`: `Some` for an optional `-` and digits that fit.
+    ParseInt(Operand),
+    /// `string_from_utf8(bytes)`: a `Result<string, string>`.
+    FromUtf8(Operand),
 }
 
 /// A number's built-in method.
@@ -369,6 +381,8 @@ pub enum Const {
     Float(f64, FloatTy),
     Unit,
     Str(String),
+    /// A function as a value, by its body's name: no captures.
+    Fn(String),
 }
 
 /// The binary operations.
@@ -403,6 +417,8 @@ pub enum Callee {
     /// integer, a `bool`, a float or a string: the interpreter prints it
     /// itself.
     Print { newline: bool },
+    /// The function value at the place: its body, its captures first.
+    Value(Place),
 }
 
 /// How a block ends.

@@ -54,6 +54,16 @@ pub(super) fn float_text(x: f64, ty: FloatTy) -> String {
     out
 }
 
+/// `parse_i64`'s rule: an optional `-`, then one or more decimal digits,
+/// the whole fitting an `i64`.
+pub(super) fn parse_i64(text: &str) -> Option<i128> {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse::<i64>().ok().map(i128::from)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
