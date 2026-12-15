@@ -21,6 +21,14 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
             Value::Obj(r) => Ok(Value::Fun(Rc::from(name.as_str()), Some(r))),
             other => Err(Stop::Bug(format!("a closure of {other:?}"))),
         },
+        // The reader gets a holder of its own.
+        Rvalue::Global(key) => {
+            let value = (heap.globals.get(key).cloned()).ok_or_else(|| {
+                Stop::Bug(format!("constant `{key}` read before it was computed"))
+            })?;
+            heap.retain(&value)?;
+            Ok(value)
+        }
         Rvalue::ParseInt(a) => {
             let value = read(frame, heap, a)?;
             Ok(match super::interp_text::parse_i64(heap.text(&value)?) {
@@ -69,6 +77,14 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
         Rvalue::Unary(UnOp::Not, _, a) => match read(frame, heap, a)? {
             Value::Bool(b) => Ok(Value::Bool(!b)),
             other => Err(Stop::Bug(format!("`!` on {other:?}"))),
+        },
+        // In two's complement, `!n` is `-n - 1` at any width.
+        Rvalue::Unary(UnOp::BitNot, ty, a) => match read(frame, heap, a)? {
+            Value::Int(n) => {
+                let ty = int(ty)?;
+                Ok(Value::Int(if ty.signed { !n } else { ty.max() - n }))
+            }
+            other => Err(Stop::Bug(format!("`~` on {other:?}"))),
         },
         Rvalue::Unary(UnOp::Neg, ty, a) => match read(frame, heap, a)? {
             Value::Float(x, float) => Ok(Value::Float(-x, float)),
@@ -121,6 +137,17 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
         }
         Rvalue::Concat(a, b) => {
             let (x, y) = (read(frame, heap, a)?, read(frame, heap, b)?);
+            // Two arrays: a new one whose items are both arrays', each a holder.
+            if let (Value::Obj(p), Value::Obj(q)) = (&x, &y)
+                && let Contents::Items(first) = heap.get(*p)?
+            {
+                let mut items = first.clone();
+                items.extend(heap.items_of(*q)?);
+                for item in &items {
+                    heap.retain(item)?;
+                }
+                return Ok(heap.alloc(Contents::Items(items)));
+            }
             let joined = format!("{}{}", heap.text(&x)?, heap.text(&y)?);
             Ok(heap.alloc(Contents::Text(Rc::from(joined))))
         }
@@ -185,6 +212,19 @@ fn binary(op: BinOp, ty: &Ty, x: &Value, y: &Value, heap: &Heap) -> Result<Value
             }
             if op == BinOp::Div { x / y } else { x % y }
         }
+        // On values held sign-extended, `&`, `|` and `^` stay in range.
+        BinOp::BitAnd => return Ok(Value::Int(x & y)),
+        BinOp::BitOr => return Ok(Value::Int(x | y)),
+        BinOp::BitXor => return Ok(Value::Int(x ^ y)),
+        BinOp::Shl | BinOp::Shr => {
+            if y < 0 || y >= i128::from(ty.bits) {
+                return Err(Stop::Panic("shift out of range".to_string()));
+            }
+            // `>>` on a sign-extended signed value copies the sign bit; an
+            // unsigned value is never negative, so it fills with zeros.
+            let shifted = if op == BinOp::Shl { x << y } else { x >> y };
+            return Ok(Value::Int(super::interp_numbers::wrap(shifted, ty)));
+        }
         BinOp::Eq => return Ok(Value::Bool(x == y)),
         BinOp::Ne => return Ok(Value::Bool(x != y)),
         BinOp::Lt => return Ok(Value::Bool(x < y)),
@@ -212,6 +252,9 @@ fn float_binary(op: BinOp, x: f64, y: f64, ty: FloatTy) -> Value {
         BinOp::Le => return Value::Bool(x <= y),
         BinOp::Gt => return Value::Bool(x > y),
         BinOp::Ge => return Value::Bool(x >= y),
+        BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor | BinOp::Shl | BinOp::Shr => {
+            unreachable!("the checker allows bit operators only on integers")
+        }
     };
     match ty {
         FloatTy::F32 => Value::Float(f64::from(result as f32), ty),

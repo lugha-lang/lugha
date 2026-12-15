@@ -50,6 +50,7 @@ pub(super) fn rvalue_reads(rvalue: &Rvalue) -> Vec<Local> {
         }
         Rvalue::Closure(_, env) => operand_reads(env).collect(),
         Rvalue::Len(place) => place_reads(place).collect(),
+        Rvalue::Global(_) => Vec::new(),
     }
 }
 

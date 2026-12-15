@@ -33,7 +33,7 @@ impl Lowerer<'_> {
     }
 
     /// The body lowered so far, named `name`, counted.
-    fn seal(&mut self, name: &str, params: u32, mutable: Vec<Local>) -> Body {
+    pub(super) fn seal(&mut self, name: &str, params: u32, mutable: Vec<Local>) -> Body {
         let locals = std::mem::take(&mut self.locals);
         // A call's return address and saved registers, then its locals.
         let frame_bytes = 32 + locals.iter().map(|l| self.bytes(&l.ty)).sum::<u64>();
@@ -53,6 +53,9 @@ impl Lowerer<'_> {
 
     /// What `name` means here: a local, else one of a closure's captures.
     pub fn named(&self, name: &str) -> Option<Place> {
+        if let Some(place) = self.alias(name) {
+            return Some(place);
+        }
         if let Some(local) = self.lookup(name) {
             return Some(Place::local(local));
         }
@@ -111,6 +114,41 @@ impl Lowerer<'_> {
         inner.current = Some(next);
         inner.terminate(Terminator::Return);
         let body = inner.seal(&wrapper, params.len() as u32 + 1, Vec::new());
+        self.closures.push(body);
+        Ok(Some(Operand::Const(Const::Fn(wrapper))))
+    }
+
+    /// A variant used as a value (`Shape.Circle`): a wrapper taking an
+    /// environment and the payloads, giving the variant.
+    pub fn variant_value(&mut self, expr: &Expr) -> Value {
+        let (ty, variant) = self.checked.variant_values[&expr.id].clone();
+        let ty = self.concrete(&ty);
+        let variants = self.variants(&ty, expr.span)?;
+        let index = (variants.iter().position(|(v, _)| *v == variant))
+            .ok_or_else(|| unsupported("a variant of another type", expr.span))?;
+        let wrapper = format!("$variant.{ty}.{variant}");
+        let mut inner = Lowerer::new(self.checked, self.funs);
+        inner.local(self.convert_value(&ty, expr.span)?, None);
+        inner.local(Ty::Env(None), None);
+        let mut payloads = Vec::new();
+        let mut boxed = Vec::new();
+        for slot in &variants[index].1 {
+            let slot_ty = inner.convert_value(slot, expr.span)?;
+            payloads.push(Operand::local(inner.local(slot_ty, None)));
+            boxed.push(self.boxed(&ty, slot));
+        }
+        let entry = inner.block();
+        inner.enter(entry);
+        let aggregate = Aggregate::Variant {
+            name: ty.to_string(),
+            variant: variant.clone(),
+            index: index as u32,
+            boxed,
+        };
+        let count = payloads.len() as u32 + 1;
+        inner.assign_local(Local(0), Rvalue::Aggregate(aggregate, payloads));
+        inner.terminate(Terminator::Return);
+        let body = inner.seal(&wrapper, count, Vec::new());
         self.closures.push(body);
         Ok(Some(Operand::Const(Const::Fn(wrapper))))
     }

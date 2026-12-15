@@ -47,7 +47,6 @@ pub(super) fn callables<'a>(units: &'a [Unit], checked: &Checked) -> HashMap<Str
     // them; std's modules aren't lowered yet.
     let std = |u: &Unit| u.path.first().is_some_and(|p| p == "std");
     for unit in units.iter().filter(|u| !std(u)) {
-        let library = super::lower::is_library(unit);
         for item in &unit.program.items {
             match item {
                 Item::Impl(i) if let Some(owner) = checked.derives.owner_at(i.span) => {
@@ -66,7 +65,31 @@ pub(super) fn callables<'a>(units: &'a [Unit], checked: &Checked) -> HashMap<Str
                         found.insert(format!("{owner}.{}", item_name(&f.name.name)), callable);
                     }
                 }
-                Item::Fun(f) if f.test.is_none() && !library => {
+                // A derive block's items: a block for every struct, tuple
+                // or enum takes the type as `Self`, its one argument.
+                Item::Derive(d) if let Some(owner) = checked.derives.owner_at(d.span) => {
+                    let mut block = checked.derives.params_of(owner).unwrap_or_default();
+                    let params: Vec<Type> = block.iter().map(|p| Type::Param(p.clone())).collect();
+                    let ty = match checked.derives.self_type(owner, &params) {
+                        Some(ty) => ty,
+                        None => {
+                            block = vec![crate::check::SELF.to_string()];
+                            Type::Param(crate::check::SELF.to_string())
+                        }
+                    };
+                    for f in &d.methods {
+                        let callable = Callable {
+                            decl: f,
+                            block: block.clone(),
+                            owner: Some((ty.clone(), owner.to_string())),
+                            hidden: true,
+                        };
+                        found.insert(format!("{owner}.{}", item_name(&f.name.name)), callable);
+                    }
+                }
+                // The prelude's functions too, lowered where reached:
+                // `$same`, which a derived `eq` calls on each field.
+                Item::Fun(f) if f.test.is_none() => {
                     let callable = Callable {
                         decl: f,
                         block: Vec::new(),
@@ -195,7 +218,7 @@ impl Lowerer<'_> {
 
     /// The item of interface `interface`'s block covering `ty` that a call
     /// of `name` reaches, when the program or prelude has one written.
-    fn block_item(
+    pub(super) fn block_item(
         &self,
         call: &Expr,
         interface: &str,
@@ -212,7 +235,7 @@ impl Lowerer<'_> {
     /// The name of the method of `ty`'s blocks that a call of `name`
     /// reaches: an `impl I for T` block's when the checker found the call
     /// to be an interface's item, else the type's own.
-    fn impl_method(&self, call: &Expr, ty: &Type, name: &str) -> String {
+    pub(super) fn impl_method(&self, call: &Expr, ty: &Type, name: &str) -> String {
         let (Some((key, args)), Type::Struct(owner, targs) | Type::Enum(owner, targs)) =
             (self.checked.nominal_calls.get(&call.id), ty)
         else {

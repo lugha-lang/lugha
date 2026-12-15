@@ -27,10 +27,18 @@ pub fn lower(units: &[Unit], checked: &Checked) -> Result<Vec<Body>, Unsupported
             span: Span { start: 0, end: 0 },
         });
     }
-    let mut bodies = Vec::new();
+    // Constants first, in the order they are computed.
+    let (mut bodies, called) = super::lower_consts::const_bodies(units, checked, &funs)?;
     // Instances to lower: a function's key and its type arguments.
     let mut queue: Vec<(String, Vec<Type>)> = vec![("main".to_string(), Vec::new())];
     let mut seen = vec!["main".to_string()];
+    for (key, args) in called {
+        let name = super::lower_calls::body_name(&key, &funs[&key], &args);
+        if !seen.contains(&name) {
+            seen.push(name);
+            queue.insert(0, (key, args));
+        }
+    }
     while let Some((key, args)) = queue.pop() {
         let callable = &funs[&key];
         let decl = callable.decl;
@@ -72,12 +80,6 @@ pub fn lower(units: &[Unit], checked: &Checked) -> Result<Vec<Body>, Unsupported
     Ok(bodies)
 }
 
-/// The prelude and std: compiled only where reached, and not lowered.
-pub(super) fn is_library(unit: &Unit) -> bool {
-    (unit.path.len() == 1 && unit.path[0] == crate::modules::PRELUDE_PATH)
-        || unit.path.first().is_some_and(|p| p == "std")
-}
-
 /// The state of lowering one function.
 pub(super) struct Lowerer<'a> {
     pub checked: &'a Checked,
@@ -92,6 +94,9 @@ pub(super) struct Lowerer<'a> {
     pub scopes: Vec<Vec<(String, Local)>>,
     /// A closure's captures, by name: fields of the environment in `_1`.
     pub captured: Vec<(String, Ty)>,
+    /// `for … of mut` loop variables: the element each names, and the
+    /// depth of the scope it was bound in.
+    pub aliases: Vec<(String, Place, usize)>,
     pub loops: Vec<Loop>,
     /// The instances this body calls, in order: keys and type arguments.
     pub called: Vec<(String, Vec<Type>)>,
@@ -133,6 +138,7 @@ impl<'a> Lowerer<'a> {
             current: None,
             scopes: vec![Vec::new()],
             captured: Vec::new(),
+            aliases: Vec::new(),
             loops: Vec::new(),
             called: Vec::new(),
             subst: HashMap::new(),
@@ -447,13 +453,8 @@ mod tests {
     }
 
     #[test]
-    fn struct_equality_chars_and_format_specs_are_unsupported() {
+    fn chars_and_format_specs_are_unsupported() {
         let cases = [
-            (
-                "struct P { x: i64 } with Eq\nfun main(console: Console) { let same = P { x: 1 } == P { x: 1 }; }",
-                "P { x: 1 } == P { x: 1 }",
-                "an operator on this type",
-            ),
             (
                 "fun main(console: Console) { let c = 'x'; }",
                 "'x'",

@@ -10,6 +10,7 @@ use std::rc::Rc;
 use super::interp_eval::evaluate;
 use super::interp_heap::{Heap, ObjRef};
 use super::interp_place::{items, lend, read, read_place, take, write};
+use super::lower_consts::CONST_PREFIX;
 use super::{Body, Callee, Local, Place, Statement, Terminator};
 
 /// A task's stack on a 64-bit machine: live frames past this overflow it.
@@ -83,12 +84,20 @@ pub fn run(bodies: &[Body], out: &mut dyn Write) -> Result<i32, Stop> {
     if main.params == 1 {
         args.push(Value::Console);
     }
+    // The constants, in the order they are computed, then `main`.
+    let mut starts: Vec<(&Body, Vec<Value>)> = (bodies.iter())
+        .filter(|b| b.name.starts_with(CONST_PREFIX))
+        .map(|b| (b, Vec::new()))
+        .collect();
+    starts.push((main, args));
+    starts.reverse();
+    let (first, args) = starts.pop().expect("`main` starts");
     let mut run = Run {
         bodies,
         out,
         heap: Heap::default(),
-        stack: vec![frame(main, args)],
-        stack_bytes: main.frame_bytes,
+        stack: vec![frame(first, args)],
+        stack_bytes: first.frame_bytes,
         panicking: None,
     };
     let mut steps = 0u64;
@@ -103,6 +112,11 @@ pub fn run(bodies: &[Body], out: &mut dyn Write) -> Result<i32, Stop> {
         }
         match run.block() {
             Ok(Flow::Next) => {}
+            Ok(Flow::Start) => {
+                let (body, args) = starts.pop().expect("`main` comes after the constants");
+                run.stack_bytes = body.frame_bytes;
+                run.stack.push(frame(body, args));
+            }
             Ok(Flow::Exit(code)) => return run.finish().map(|()| code),
             Ok(Flow::Resume) => {
                 if let Some(stop) = run.leave() {
@@ -137,6 +151,8 @@ enum Flow {
     Next,
     /// `main` returned this exit code.
     Exit(i32),
+    /// A constant's value is kept: the next constant, or `main`, starts.
+    Start,
     /// A cleanup block finished: unwinding goes on in the caller.
     Resume,
 }
@@ -283,6 +299,11 @@ impl<'a> Run<'a, '_> {
                         caller.unwind = None;
                         caller.locals[dest.0 as usize] = value;
                     }
+                    // A constant's body: its value is kept for the run.
+                    None if let Some(key) = done.body.name.strip_prefix(CONST_PREFIX) => {
+                        self.heap.globals.insert(key.to_string(), value);
+                        return Ok(Flow::Start);
+                    }
                     None => {
                         return Ok(Flow::Exit(match value {
                             // A process's exit status is the low byte of what `main` returns.
@@ -321,7 +342,10 @@ impl<'a> Run<'a, '_> {
     }
 
     /// The end of the run: every object must have been let go of.
-    fn finish(&self) -> Result<(), Stop> {
+    fn finish(&mut self) -> Result<(), Stop> {
+        for (_, value) in std::mem::take(&mut self.heap.globals) {
+            self.heap.release(value)?;
+        }
         match self.heap.live() {
             0 => Ok(()),
             n => Err(Stop::Bug(format!("{n} objects leaked"))),

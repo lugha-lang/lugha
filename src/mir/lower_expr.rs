@@ -25,7 +25,7 @@ impl Lowerer<'_> {
             ExprKind::Name(_) | ExprKind::Field(..)
                 if self.checked.variant_values.contains_key(&expr.id) =>
             {
-                Err(unsupported("a variant as a function value", expr.span))
+                self.variant_value(expr)
             }
             // A function used as a value: the checker named it.
             ExprKind::Name(_) | ExprKind::Field(..)
@@ -33,13 +33,18 @@ impl Lowerer<'_> {
             {
                 self.function_value(expr)
             }
+            ExprKind::Name(_) | ExprKind::Field(..)
+                if self.checked.const_uses.contains_key(&expr.id) =>
+            {
+                self.global(expr)
+            }
             ExprKind::Closure(closure) => self.closure(expr, closure),
             ExprKind::Name(name) => self.name(expr, name),
             ExprKind::Unary(op, operand) => self.unary(expr, *op, operand),
             ExprKind::Binary(ast::BinOp::And, _, lhs, rhs) => self.short_circuit(true, lhs, rhs),
             ExprKind::Binary(ast::BinOp::Or, _, lhs, rhs) => self.short_circuit(false, lhs, rhs),
             ExprKind::Binary(op, _, lhs, rhs) => {
-                let op = binary(*op).ok_or_else(|| unsupported("a bit operator", expr.span))?;
+                let op = binary(*op).expect("`&&` and `||` are matched above");
                 self.binary(expr, op, lhs, rhs)
             }
             ExprKind::Cast(inner, _) => self.cast(expr, inner),
@@ -77,9 +82,12 @@ impl Lowerer<'_> {
     /// `-x` or `!x`; `-` on a literal is the negative constant.
     fn unary(&mut self, expr: &Expr, op: ast::UnOp, operand: &Expr) -> Value {
         let op = match op {
-            ast::UnOp::Neg => UnOp::Neg,
+            ast::UnOp::Neg => match self.block_operator(expr, "neg", operand, None) {
+                Some(value) => return value,
+                None => UnOp::Neg,
+            },
             ast::UnOp::Not => UnOp::Not,
-            ast::UnOp::BitNot => return Err(unsupported("a bit operator", expr.span)),
+            ast::UnOp::BitNot => UnOp::BitNot,
         };
         match (op, &operand.kind, self.ty_of(expr)?) {
             (UnOp::Neg, ExprKind::Int(n), Some(Ty::Int(ty))) => {
@@ -119,6 +127,9 @@ impl Lowerer<'_> {
 
     /// `lhs op rhs`, both sides integers, `bool`s, floats or strings.
     fn binary(&mut self, expr: &Expr, op: BinOp, lhs: &Expr, rhs: &Expr) -> Value {
+        if let Some(value) = self.operator(expr, op, lhs, rhs) {
+            return value;
+        }
         let operand_ty = self.value_ty(lhs)?;
         if !matches!(operand_ty, Ty::Int(_) | Ty::Bool | Ty::Float(_) | Ty::Str) {
             return Err(unsupported("an operator on this type", expr.span));
@@ -139,6 +150,9 @@ impl Lowerer<'_> {
 
     /// A call of a function lowered beside this one, or `console.print`.
     fn call(&mut self, call: &Expr, callee: &Expr, args: &[Expr]) -> Value {
+        if let Some(op) = self.checked.derive_calls.get(&call.id) {
+            return self.derive_call(call, &op.clone(), args);
+        }
         if let Some(value) = self.float_from_bits(call, callee, args) {
             return value;
         }
@@ -288,8 +302,8 @@ fn print_newline(key: &str) -> Option<bool> {
     }
 }
 
-/// The MIR's operation for `op`; `None` for the bit operators.
-fn binary(op: ast::BinOp) -> Option<BinOp> {
+/// The MIR's operation for `op`; `None` for `&&` and `||`, which branch.
+pub(super) fn binary(op: ast::BinOp) -> Option<BinOp> {
     use ast::BinOp as A;
     Some(match op {
         A::Add => BinOp::Add,
@@ -303,7 +317,12 @@ fn binary(op: ast::BinOp) -> Option<BinOp> {
         A::Le => BinOp::Le,
         A::Gt => BinOp::Gt,
         A::Ge => BinOp::Ge,
-        A::And | A::Or | A::BitOr | A::BitXor | A::BitAnd | A::Shl | A::Shr => return None,
+        A::BitAnd => BinOp::BitAnd,
+        A::BitOr => BinOp::BitOr,
+        A::BitXor => BinOp::BitXor,
+        A::Shl => BinOp::Shl,
+        A::Shr => BinOp::Shr,
+        A::And | A::Or => return None,
     })
 }
 

@@ -42,6 +42,8 @@ pub(super) struct Heap {
     /// How many items copies on write have copied: work a run's step
     /// count includes, since one step may copy a whole array.
     pub copied: u64,
+    /// The constants' values, each holding one holder until the run ends.
+    pub globals: std::collections::HashMap<String, Value>,
 }
 
 impl Heap {

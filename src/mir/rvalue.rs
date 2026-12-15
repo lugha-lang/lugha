@@ -36,6 +36,8 @@ pub enum Rvalue {
     /// A number's built-in method on the operands, the receiver first, whose
     /// type is given: `x.truncate<u8>()`, `a.wrapping_add(b)`.
     Number(NumberOp, Ty, Vec<Operand>),
+    /// A copy of constant `key`'s value, computed before `main`.
+    Global(String),
     /// A closure: the named body's code with the environment given.
     Closure(String, Operand),
     /// `parse_i64(s)`: `Some` for an optional `-` and digits that fit.
@@ -168,6 +170,13 @@ pub enum BinOp {
     Le,
     Gt,
     Ge,
+    /// The bit operators: `&`, `|`, `^`, and the shifts, which panic for
+    /// an amount below zero or at least the type's width.
+    BitAnd,
+    BitOr,
+    BitXor,
+    Shl,
+    Shr,
 }
 
 /// The unary operations: `neg` panics on the smallest signed value.
@@ -175,4 +184,6 @@ pub enum BinOp {
 pub enum UnOp {
     Neg,
     Not,
+    /// `~x`: every bit flipped.
+    BitNot,
 }

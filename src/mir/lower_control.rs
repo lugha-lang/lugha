@@ -130,7 +130,12 @@ impl Lowerer<'_> {
                 iter: ForIter::Array(array),
                 body,
             } => self.for_of(label.as_ref(), var, array, body)?,
-            StmtKind::For { .. } => return Err(unsupported("`for … of mut`", stmt.span)),
+            StmtKind::For {
+                label,
+                var,
+                iter: ForIter::MutOf(array),
+                body,
+            } => self.for_of_mut(label.as_ref(), var, array, body)?,
             StmtKind::Defer(deferred) => self.defer_stmt(deferred)?,
         }
         Ok(())
@@ -145,8 +150,17 @@ impl Lowerer<'_> {
             AssignOp::Mul => Some(BinOp::Mul),
             AssignOp::Div => Some(BinOp::Div),
             AssignOp::Rem => Some(BinOp::Rem),
-            _ => return Err(unsupported("a bit operator", place.span)),
+            AssignOp::BitAnd => Some(BinOp::BitAnd),
+            AssignOp::BitOr => Some(BinOp::BitOr),
+            AssignOp::BitXor => Some(BinOp::BitXor),
+            AssignOp::Shl => Some(BinOp::Shl),
+            AssignOp::Shr => Some(BinOp::Shr),
         };
+        if let Some(op) = op
+            && let Some(done) = self.compound_operator(op, place, value)
+        {
+            return done;
+        }
         let Some(value) = self.expr(value)? else {
             return Ok(());
         };
@@ -158,8 +172,8 @@ impl Lowerer<'_> {
             Some(op) => {
                 let ty = self.value_ty(place)?;
                 let current = Operand::Place(target.clone());
-                if ty == Ty::Str {
-                    // `s += t` is `s = s + t`.
+                if matches!(ty, Ty::Str | Ty::Array(_)) {
+                    // `s += t` is `s = s + t`, and `xs += ys` likewise.
                     Rvalue::Concat(current, value)
                 } else {
                     Rvalue::Binary(op, ty, current, value)
@@ -369,7 +383,7 @@ impl Lowerer<'_> {
     }
 
     /// A loop's body, then back to `head`.
-    fn in_loop(
+    pub(super) fn in_loop(
         &mut self,
         label: Option<&Ident>,
         head: super::BlockId,

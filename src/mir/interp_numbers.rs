@@ -96,7 +96,7 @@ fn mask(width: u32) -> u128 {
 }
 
 /// `n`'s low bits as a value of `ty`, two's complement.
-fn wrap(n: i128, ty: IntTy) -> i128 {
+pub(super) fn wrap(n: i128, ty: IntTy) -> i128 {
     let width = u32::from(ty.bits);
     let low = (n as u128) & mask(width);
     if ty.signed && low >> (width - 1) == 1 {

@@ -38,7 +38,13 @@ fn rvalue_may_panic(rvalue: &Rvalue) -> bool {
         Rvalue::Binary(op, Ty::Int(_), a, b) => {
             matches!(
                 op,
-                BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem
+                BinOp::Add
+                    | BinOp::Sub
+                    | BinOp::Mul
+                    | BinOp::Div
+                    | BinOp::Rem
+                    | BinOp::Shl
+                    | BinOp::Shr
             ) || operand(a)
                 || operand(b)
         }
@@ -60,6 +66,8 @@ fn rvalue_may_panic(rvalue: &Rvalue) -> bool {
         Rvalue::Number(_, _, operands) => operands.iter().any(operand),
         Rvalue::ParseInt(a) | Rvalue::FromUtf8(a) | Rvalue::Closure(_, a) => operand(a),
         Rvalue::Len(place) | Rvalue::Pop(place, _) => indexes(place),
+        // Every constant was computed before `main` started.
+        Rvalue::Global(_) => false,
     }
 }
 

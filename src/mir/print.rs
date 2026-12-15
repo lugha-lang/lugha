@@ -138,6 +138,7 @@ fn statement(statement: &Statement) -> String {
         Rvalue::Binary(op, _, a, b) => format!("{} {}, {}", binary(*op), operand(a), operand(b)),
         Rvalue::Aggregate(kind, ops) => aggregate(kind, ops),
         Rvalue::Closure(name, env) => format!("closure {name}({})", operand(env)),
+        Rvalue::Global(key) => format!("global {key}"),
         Rvalue::ParseInt(a) => format!("parse_i64 {}", operand(a)),
         Rvalue::FromUtf8(a) => format!("string_from_utf8 {}", operand(a)),
         Rvalue::Repeat(value, count) => format!("[{}; {}]", operand(value), operand(count)),
@@ -155,6 +156,7 @@ fn statement(statement: &Statement) -> String {
             let op = match op {
                 UnOp::Neg => "neg",
                 UnOp::Not => "not",
+                UnOp::BitNot => "bitnot",
             };
             format!("{op} {}", operand(a))
         }
@@ -204,6 +206,11 @@ fn binary(op: BinOp) -> &'static str {
         BinOp::Le => "le",
         BinOp::Gt => "gt",
         BinOp::Ge => "ge",
+        BinOp::BitAnd => "bitand",
+        BinOp::BitOr => "bitor",
+        BinOp::BitXor => "bitxor",
+        BinOp::Shl => "shl",
+        BinOp::Shr => "shr",
     }
 }
 
