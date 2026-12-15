@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use super::interp_eval::evaluate;
 use super::interp_heap::{Heap, ObjRef};
-use super::interp_place::{read, read_place, take, write};
+use super::interp_place::{items, read, read_place, take, write};
 use super::{Body, Callee, Local, Place, Statement, Terminator};
 
 /// A task's stack on a 64-bit machine: live frames past this overflow it.
@@ -163,6 +163,15 @@ impl<'a> Run<'a, '_> {
                 Statement::Release(place) => {
                     let value = take(top, heap, place)?;
                     heap.release(value)?;
+                }
+                Statement::Push(place, value) => {
+                    let value = read(top, heap, value)?;
+                    items(top, heap, place)?.push(value);
+                }
+                Statement::Clear(place) => {
+                    for item in std::mem::take(items(top, heap, place)?) {
+                        heap.release(item)?;
+                    }
                 }
             }
         }

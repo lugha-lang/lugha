@@ -16,6 +16,17 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
     match rvalue {
         // The checker allows only casts that keep the value.
         Rvalue::Use(a) | Rvalue::Cast(a, _) => read(frame, heap, a),
+        Rvalue::Debug(a, ty, shapes) => {
+            let value = read(frame, heap, a)?;
+            let mut text = String::new();
+            super::interp_debug::debug(&value, ty, shapes, heap, &mut text)?;
+            Ok(heap.alloc(Contents::Text(Rc::from(text))))
+        }
+        Rvalue::Pop(place, boxed) => match super::interp_place::items(frame, heap, place)?.pop() {
+            None => Ok(Value::Variant(0, Vec::new())),
+            Some(last) if *boxed => Ok(Value::Variant(1, vec![heap.alloc(Contents::Boxed(last))])),
+            Some(last) => Ok(Value::Variant(1, vec![last])),
+        },
         Rvalue::Unary(UnOp::Not, _, a) => match read(frame, heap, a)? {
             Value::Bool(b) => Ok(Value::Bool(!b)),
             other => Err(Stop::Bug(format!("`!` on {other:?}"))),

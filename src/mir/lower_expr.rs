@@ -128,6 +128,11 @@ impl Lowerer<'_> {
 
     /// A call of a function lowered beside this one, or `console.print`.
     fn call(&mut self, call: &Expr, callee: &Expr, args: &[Expr]) -> Value {
+        if let ExprKind::Field(base, name) = &callee.kind
+            && let Some(value) = self.builtin_method(call, base, name, args)
+        {
+            return value;
+        }
         if let ExprKind::Name(name) = &callee.kind
             && name == "panic"
             && !self.checked.callees.contains_key(&call.id)

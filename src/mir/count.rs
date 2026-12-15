@@ -10,6 +10,7 @@
 
 use std::collections::HashSet;
 
+use super::reads::{defined, rvalue_reads, statement_reads, terminator_reads};
 use super::unwind::{may_panic, terminator_may_panic};
 use super::{
     Block, BlockId, Body, Local, LocalDecl, Operand, Place, Projection, Rvalue, Statement,
@@ -291,24 +292,35 @@ impl Pass<'_, '_> {
     /// Counts one statement into `out`; `after` is what is live after it.
     fn count_statement(
         &self,
-        statement: Statement,
+        mut statement: Statement,
         after: &HashSet<Local>,
         out: &mut Vec<Statement>,
     ) {
-        let Statement::Assign(dst, mut rvalue) = statement else {
-            out.push(statement);
-            return;
+        let reads = statement_reads(&statement);
+        // The local written into, whether whole, and what is stored there:
+        // a `push` stores its value as an aggregate stores a part.
+        let (target, whole, stored) = match &mut statement {
+            Statement::Assign(dst, rvalue) => (
+                dst.local,
+                dst.projection.is_empty(),
+                stored_operands(rvalue),
+            ),
+            Statement::Push(place, value) => (place.local, false, vec![value]),
+            Statement::Clear(place) => (place.local, false, Vec::new()),
+            Statement::Retain(_) | Statement::Release(_) => {
+                out.push(statement);
+                return;
+            }
         };
-        let reads = statement_reads(&Statement::Assign(dst.clone(), rvalue.clone()));
         let mut moved = Vec::new();
-        for operand in stored_operands(&mut rvalue) {
+        for operand in stored {
             let Operand::Place(p) = operand else {
                 continue;
             };
             let local = p.local;
             let last = p.projection.is_empty()
                 && self.owned(local)
-                && local != dst.local
+                && local != target
                 && !after.contains(&local)
                 && reads.iter().filter(|l| **l == local).count() == 1;
             if last {
@@ -318,17 +330,20 @@ impl Pass<'_, '_> {
                 out.push(Statement::Retain(p.clone()));
             }
         }
-        if !dst.projection.is_empty() && self.place_counts(&dst) {
+        if let Statement::Assign(dst, _) = &statement
+            && !whole
+            && self.place_counts(dst)
+        {
             out.push(Statement::Release(dst.clone()));
         }
         let mut ending: Vec<Local> = reads
             .into_iter()
-            .chain(dst.projection.is_empty().then_some(dst.local))
+            .chain(whole.then_some(target))
             .filter(|l| l.0 != 0 && self.owned(*l) && !after.contains(l) && !moved.contains(l))
             .collect();
         ending.sort();
         ending.dedup();
-        out.push(Statement::Assign(dst, rvalue));
+        out.push(statement);
         out.extend(
             ending
                 .into_iter()
@@ -407,79 +422,6 @@ fn retarget(terminator: &mut Terminator, old: BlockId, new: BlockId) {
         | Terminator::Unreachable
         | Terminator::Resume
         | Terminator::Panic(_) => {}
-    }
-}
-
-/// The local a statement assigns whole, if any.
-fn defined(statement: &Statement) -> Option<Local> {
-    match statement {
-        Statement::Assign(place, _) if place.projection.is_empty() => Some(place.local),
-        _ => None,
-    }
-}
-
-/// Every local a statement reads, once per mention.
-pub(super) fn statement_reads(statement: &Statement) -> Vec<Local> {
-    match statement {
-        Statement::Assign(place, rvalue) => {
-            let mut reads = rvalue_reads(rvalue);
-            // Writing into part of a local reads the rest of it.
-            if !place.projection.is_empty() {
-                reads.extend(place_reads(place));
-            }
-            reads
-        }
-        Statement::Retain(place) | Statement::Release(place) => place_reads(place).collect(),
-    }
-}
-
-/// Every local an rvalue reads, once per mention.
-pub(super) fn rvalue_reads(rvalue: &Rvalue) -> Vec<Local> {
-    match rvalue {
-        Rvalue::Use(a) | Rvalue::Unary(_, _, a) | Rvalue::Cast(a, _) | Rvalue::Text(a, _) => {
-            operand_reads(a).collect()
-        }
-        Rvalue::Binary(_, _, a, b) | Rvalue::Repeat(a, b) | Rvalue::Concat(a, b) => {
-            operand_reads(a).chain(operand_reads(b)).collect()
-        }
-        Rvalue::Aggregate(_, operands) => operands.iter().flat_map(operand_reads).collect(),
-        Rvalue::Len(place) => place_reads(place).collect(),
-    }
-}
-
-/// The locals an operand reads.
-pub(super) fn operand_reads(operand: &Operand) -> Box<dyn Iterator<Item = Local> + '_> {
-    match operand {
-        Operand::Place(place) => Box::new(place_reads(place)),
-        Operand::Move(local) => Box::new(std::iter::once(*local)),
-        Operand::Const(_) => Box::new(std::iter::empty()),
-    }
-}
-
-/// A place's local, then the locals its indexes read.
-pub(super) fn place_reads(place: &Place) -> impl Iterator<Item = Local> + '_ {
-    std::iter::once(place.local).chain(index_reads(place))
-}
-
-/// The locals a place's indexes read.
-fn index_reads(place: &Place) -> impl Iterator<Item = Local> + '_ {
-    place.projection.iter().filter_map(|step| match step {
-        Projection::Index(at) => Some(*at),
-        _ => None,
-    })
-}
-
-/// The locals a terminator reads.
-pub(super) fn terminator_reads(terminator: &Terminator) -> Box<dyn Iterator<Item = Local> + '_> {
-    match terminator {
-        Terminator::Branch { cond, .. } => operand_reads(cond),
-        Terminator::Call { args, .. } => Box::new(args.iter().flat_map(operand_reads)),
-        Terminator::SwitchVariant { place, .. } => Box::new(place_reads(place)),
-        Terminator::Return => Box::new(std::iter::once(Local(0))),
-        Terminator::Panic(message) => operand_reads(message),
-        Terminator::Goto(_) | Terminator::Unreachable | Terminator::Resume => {
-            Box::new(std::iter::empty())
-        }
     }
 }
 

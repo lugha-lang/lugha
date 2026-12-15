@@ -103,6 +103,24 @@ pub(super) fn take(frame: &mut Frame, heap: &mut Heap, place: &Place) -> Result<
     }
 }
 
+/// The elements of the array at `place`, made the writer's own first.
+pub(super) fn items<'a>(
+    frame: &'a mut Frame,
+    heap: &'a mut Heap,
+    place: &Place,
+) -> Result<&'a mut Vec<Value>, Stop> {
+    let r = match slot(frame, heap, place)? {
+        Value::Obj(r) => *r,
+        other => return Err(Stop::Bug(format!("an array expected, not {other:?}"))),
+    };
+    let own = heap.unique(r)?;
+    *slot(frame, heap, place)? = Value::Obj(own);
+    match heap.get_mut(own)? {
+        Contents::Items(items) => Ok(items),
+        other => Err(Stop::Bug(format!("an array expected, not {other:?}"))),
+    }
+}
+
 /// Where a write's path starts: a local, or an object entered on the way.
 #[derive(Clone, Copy)]
 enum Root {

@@ -1,0 +1,140 @@
+//! Lowering the methods the MIR knows without generics: `x.debug()`, whose
+//! form the spec fixes, and the arrays' own `push`, `pop` and `clear`.
+
+use super::lower::{Lowerer, unit, unsupported};
+use super::lower_expr::Value;
+use super::{Rvalue, Shape, Shapes, Statement, Ty, Unsupported};
+use crate::ast::{Expr, Ident};
+use crate::check::Type;
+use crate::span::Span;
+
+impl Lowerer<'_> {
+    /// `base.name(args)` when it is a method lowered here, else `None`.
+    pub fn builtin_method(
+        &mut self,
+        call: &Expr,
+        base: &Expr,
+        name: &Ident,
+        args: &[Expr],
+    ) -> Option<Value> {
+        let derived = self.checked.derived.get(&call.id);
+        if name.name == "debug"
+            && args.is_empty()
+            && derived.is_some_and(|k| k == crate::check::DEBUG)
+        {
+            return Some(self.debug(base));
+        }
+        let array = matches!(self.checked_ty(base), Type::Array(_));
+        let builtin = matches!(name.name.as_str(), "push" | "pop" | "clear");
+        if array && builtin && !self.checked.callees.contains_key(&call.id) {
+            return Some(self.array_method(call, base, &name.name, args));
+        }
+        None
+    }
+
+    /// `base.debug()`.
+    fn debug(&mut self, base: &Expr) -> Value {
+        let ty = self.checked_ty(base).clone();
+        let mut shapes = Shapes::default();
+        self.shape(&ty, base.span, &mut shapes)?;
+        let of = self.value_ty(base)?;
+        let Some(value) = self.expr(base)? else {
+            return Ok(None);
+        };
+        Ok(Some(self.temp(Ty::Str, Rvalue::Debug(value, of, shapes))))
+    }
+
+    /// Adds the named types a value of type `ty` reaches to `shapes`.
+    fn shape(&self, ty: &Type, span: Span, shapes: &mut Shapes) -> Result<(), Unsupported> {
+        let key = match ty {
+            Type::Array(inner) | Type::Option(inner) => return self.shape(inner, span, shapes),
+            Type::Struct(key, _) | Type::Enum(key, _) => key,
+            _ => return Ok(()),
+        };
+        let name = ty.to_string();
+        if shapes.0.contains_key(&name) {
+            return Ok(());
+        }
+        if key == super::lower::CONSOLE {
+            return Err(unsupported("the debug form of a `Console`", span));
+        }
+        let own = self.checked.impls.get(key);
+        if own.is_some_and(|blocks| blocks.iter().any(|b| b.key == crate::check::DEBUG)) {
+            return Err(unsupported("a hand-written `impl Debug`", span));
+        }
+        // Held first, so a type reaching itself stops here.
+        shapes.0.insert(name.clone(), Shape::Enum(Vec::new()));
+        let shape = match ty {
+            Type::Struct(..) => {
+                let mut fields = Vec::new();
+                for (field, t) in self.fields(ty, span)? {
+                    self.shape(&t, span, shapes)?;
+                    fields.push((field, self.convert_value(&t, span)?));
+                }
+                Shape::Struct {
+                    bare: bare(key),
+                    tuple: crate::check::tuple_elements(ty).is_some(),
+                    fields,
+                }
+            }
+            _ => {
+                let mut variants = Vec::new();
+                for (variant, payloads) in self.variants(ty, span)? {
+                    let mut types = Vec::new();
+                    for t in &payloads {
+                        self.shape(t, span, shapes)?;
+                        types.push(self.convert_value(t, span)?);
+                    }
+                    variants.push((variant, types));
+                }
+                Shape::Enum(variants)
+            }
+        };
+        shapes.0.insert(name, shape);
+        Ok(())
+    }
+
+    /// `base.push(v)`, `base.pop()` or `base.clear()` on an array.
+    fn array_method(&mut self, call: &Expr, base: &Expr, name: &str, args: &[Expr]) -> Value {
+        let Type::Array(element) = self.checked_ty(base).clone() else {
+            return Err(unsupported("a method call", call.span));
+        };
+        let Some(place) = self.place_of(base)? else {
+            return Ok(None);
+        };
+        match (name, args) {
+            ("push", [value]) => {
+                let Some(value) = self.expr(value)? else {
+                    return Ok(None);
+                };
+                self.statement(Statement::Push(place, value));
+                Ok(Some(unit()))
+            }
+            ("pop", []) => {
+                let boxed = self.boxed(&Type::Option(element.clone()), &element);
+                let ty = self.value_ty(call)?;
+                Ok(Some(self.temp(ty, Rvalue::Pop(place, boxed))))
+            }
+            ("clear", []) => {
+                self.statement(Statement::Clear(place));
+                Ok(Some(unit()))
+            }
+            _ => Err(unsupported("a method call", call.span)),
+        }
+    }
+
+    /// `statement` in the current block.
+    fn statement(&mut self, statement: Statement) {
+        let current = self.current.expect("statements go only where control is");
+        self.blocks[current.0 as usize].0.push(statement);
+    }
+}
+
+/// A type's name as its debug form shows it: no module path.
+fn bare(key: &str) -> String {
+    key.rsplit('.').next().unwrap_or(key).to_string()
+}
+
+#[cfg(test)]
+#[path = "methods_tests.rs"]
+mod tests;

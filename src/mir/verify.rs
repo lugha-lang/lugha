@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 
-use super::count::{operand_reads as locals, place_reads, rvalue_reads as reads};
+use super::reads::{operand_reads as locals, place_reads, rvalue_reads as reads};
 use super::unwind::may_panic;
 use super::{BlockId, Body, Local, Statement, Terminator};
 
@@ -132,8 +132,14 @@ fn assigned_before_read(body: &Body) -> Result<(), Invalid> {
         for statement in &block.statements {
             let (place, rvalue) = match statement {
                 Statement::Assign(place, rvalue) => (place, rvalue),
-                Statement::Retain(place) | Statement::Release(place) => {
+                Statement::Retain(place) | Statement::Release(place) | Statement::Clear(place) => {
                     place_reads(place).try_for_each(|l| check(&have, l))?;
+                    continue;
+                }
+                Statement::Push(place, value) => {
+                    locals(value)
+                        .chain(place_reads(place))
+                        .try_for_each(|l| check(&have, l))?;
                     continue;
                 }
             };

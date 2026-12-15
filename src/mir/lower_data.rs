@@ -89,6 +89,10 @@ impl Lowerer<'_> {
 
     /// `(a, b, …)`: a tuple is a struct whose fields are `0`, `1`, ….
     pub fn tuple(&mut self, expr: &Expr, items: &[Expr]) -> Value {
+        // `()` is the unit value, not a tuple.
+        if items.is_empty() {
+            return Ok(Some(super::lower::unit()));
+        }
         let ty = self.checked_ty(expr);
         let fields = self.fields(ty, expr.span)?;
         let Some(ops) = self.operands(items)? else {

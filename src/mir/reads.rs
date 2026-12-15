@@ -1,0 +1,84 @@
+//! Which locals each statement, rvalue, operand, place and terminator
+//! reads, and which it assigns whole: what liveness, counting, cleanup and
+//! the verifiers all walk.
+
+use super::{Local, Operand, Place, Projection, Rvalue, Statement, Terminator};
+
+/// The local a statement assigns whole, if any.
+pub(super) fn defined(statement: &Statement) -> Option<Local> {
+    match statement {
+        Statement::Assign(place, _) if place.projection.is_empty() => Some(place.local),
+        _ => None,
+    }
+}
+
+/// Every local a statement reads, once per mention.
+pub(super) fn statement_reads(statement: &Statement) -> Vec<Local> {
+    match statement {
+        Statement::Assign(place, rvalue) => {
+            let mut reads = rvalue_reads(rvalue);
+            // Writing into part of a local reads the rest of it.
+            if !place.projection.is_empty() {
+                reads.extend(place_reads(place));
+            }
+            reads
+        }
+        Statement::Retain(place) | Statement::Release(place) | Statement::Clear(place) => {
+            place_reads(place).collect()
+        }
+        Statement::Push(place, value) => operand_reads(value).chain(place_reads(place)).collect(),
+    }
+}
+
+/// Every local an rvalue reads, once per mention.
+pub(super) fn rvalue_reads(rvalue: &Rvalue) -> Vec<Local> {
+    match rvalue {
+        Rvalue::Use(a)
+        | Rvalue::Unary(_, _, a)
+        | Rvalue::Cast(a, _)
+        | Rvalue::Text(a, _)
+        | Rvalue::Debug(a, ..) => operand_reads(a).collect(),
+        Rvalue::Pop(place, _) => place_reads(place).collect(),
+        Rvalue::Binary(_, _, a, b) | Rvalue::Repeat(a, b) | Rvalue::Concat(a, b) => {
+            operand_reads(a).chain(operand_reads(b)).collect()
+        }
+        Rvalue::Aggregate(_, operands) => operands.iter().flat_map(operand_reads).collect(),
+        Rvalue::Len(place) => place_reads(place).collect(),
+    }
+}
+
+/// The locals an operand reads.
+pub(super) fn operand_reads(operand: &Operand) -> Box<dyn Iterator<Item = Local> + '_> {
+    match operand {
+        Operand::Place(place) => Box::new(place_reads(place)),
+        Operand::Move(local) => Box::new(std::iter::once(*local)),
+        Operand::Const(_) => Box::new(std::iter::empty()),
+    }
+}
+
+/// A place's local, then the locals its indexes read.
+pub(super) fn place_reads(place: &Place) -> impl Iterator<Item = Local> + '_ {
+    std::iter::once(place.local).chain(index_reads(place))
+}
+
+/// The locals a place's indexes read.
+fn index_reads(place: &Place) -> impl Iterator<Item = Local> + '_ {
+    place.projection.iter().filter_map(|step| match step {
+        Projection::Index(at) => Some(*at),
+        _ => None,
+    })
+}
+
+/// The locals a terminator reads.
+pub(super) fn terminator_reads(terminator: &Terminator) -> Box<dyn Iterator<Item = Local> + '_> {
+    match terminator {
+        Terminator::Branch { cond, .. } => operand_reads(cond),
+        Terminator::Call { args, .. } => Box::new(args.iter().flat_map(operand_reads)),
+        Terminator::SwitchVariant { place, .. } => Box::new(place_reads(place)),
+        Terminator::Return => Box::new(std::iter::once(Local(0))),
+        Terminator::Panic(message) => operand_reads(message),
+        Terminator::Goto(_) | Terminator::Unreachable | Terminator::Resume => {
+            Box::new(std::iter::empty())
+        }
+    }
+}

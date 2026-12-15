@@ -8,6 +8,7 @@
 
 mod count;
 mod interp;
+mod interp_debug;
 mod interp_eval;
 mod interp_heap;
 mod interp_place;
@@ -18,8 +19,10 @@ mod lower_data;
 mod lower_defer;
 mod lower_expr;
 mod lower_match;
+mod lower_methods;
 mod lower_text;
 mod print;
+mod reads;
 mod unwind;
 mod verify;
 mod verify_own;
@@ -167,6 +170,12 @@ pub enum Statement {
     /// Lets one holder of each go, freeing an object whose count reaches
     /// zero; the place holds nothing after.
     Release(Place),
+    /// `xs.push(v)`: the array at the place, made unique, gets `v` at its
+    /// end, holder and all.
+    Push(Place, Operand),
+    /// `xs.clear()`: the array at the place, made unique, lets go of every
+    /// element.
+    Clear(Place),
 }
 
 /// Where a value lives: a local, then a path into it.
@@ -239,6 +248,30 @@ pub enum Rvalue {
     /// An integer, `bool` or float of the given type as text, as
     /// `to_string` gives it.
     Text(Operand, Ty),
+    /// `x.debug()`: the debug form of a value of the given type, with the
+    /// named types it reaches.
+    Debug(Operand, Ty, Shapes),
+    /// `xs.pop()`: the last element taken out of the array at the place,
+    /// made unique, as `Some`, or `None`; `true` when `Some` boxes its slot.
+    Pop(Place, bool),
+}
+
+/// The structs and enums a debug form reaches, by type name.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Shapes(pub std::collections::BTreeMap<String, Shape>);
+
+/// What a debug form shows of a named type.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Shape {
+    /// A struct, by its bare name, or a tuple, with its fields' names and
+    /// types.
+    Struct {
+        bare: String,
+        tuple: bool,
+        fields: Vec<(String, Ty)>,
+    },
+    /// An enum's variants, with their payloads' types.
+    Enum(Vec<(String, Vec<Ty>)>),
 }
 
 /// What an aggregate builds.

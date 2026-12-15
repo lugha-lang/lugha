@@ -17,7 +17,12 @@ use super::{
 pub(super) fn may_panic(statement: &Statement) -> bool {
     match statement {
         Statement::Assign(place, rvalue) => indexes(place) || rvalue_may_panic(rvalue),
-        Statement::Retain(place) | Statement::Release(place) => indexes(place),
+        Statement::Retain(place) | Statement::Release(place) | Statement::Clear(place) => {
+            indexes(place)
+        }
+        Statement::Push(place, value) => {
+            indexes(place) || matches!(value, Operand::Place(p) if indexes(p))
+        }
     }
 }
 
@@ -37,12 +42,14 @@ fn rvalue_may_panic(rvalue: &Rvalue) -> bool {
                 || operand(b)
         }
         Rvalue::Unary(UnOp::Neg, Ty::Int(_), _) | Rvalue::Repeat(..) => true,
-        Rvalue::Use(a) | Rvalue::Unary(_, _, a) | Rvalue::Cast(a, _) | Rvalue::Text(a, _) => {
-            operand(a)
-        }
+        Rvalue::Use(a)
+        | Rvalue::Unary(_, _, a)
+        | Rvalue::Cast(a, _)
+        | Rvalue::Text(a, _)
+        | Rvalue::Debug(a, ..) => operand(a),
         Rvalue::Binary(_, _, a, b) | Rvalue::Concat(a, b) => operand(a) || operand(b),
         Rvalue::Aggregate(_, operands) => operands.iter().any(operand),
-        Rvalue::Len(place) => indexes(place),
+        Rvalue::Len(place) | Rvalue::Pop(place, _) => indexes(place),
     }
 }
 
@@ -68,7 +75,11 @@ pub(super) fn step_held(statement: &Statement, owned: impl Fn(Local) -> bool, he
         Statement::Release(place) if place.projection.is_empty() => {
             held[place.local.0 as usize] = false;
         }
-        Statement::Retain(_) | Statement::Release(_) => {}
+        Statement::Push(_, Operand::Move(local)) => held[local.0 as usize] = false,
+        Statement::Retain(_)
+        | Statement::Release(_)
+        | Statement::Push(..)
+        | Statement::Clear(_) => {}
     }
 }
 

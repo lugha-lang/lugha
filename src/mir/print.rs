@@ -101,6 +101,8 @@ fn statement(statement: &Statement) -> String {
         Statement::Assign(target, rvalue) => (target, rvalue),
         Statement::Retain(at) => return format!("retain {}", place(at)),
         Statement::Release(at) => return format!("release {}", place(at)),
+        Statement::Push(at, value) => return format!("push {}, {}", place(at), operand(value)),
+        Statement::Clear(at) => return format!("clear {}", place(at)),
     };
     let value = match rvalue {
         Rvalue::Use(a) => operand(a),
@@ -110,6 +112,8 @@ fn statement(statement: &Statement) -> String {
         Rvalue::Len(of) => format!("len {}", place(of)),
         Rvalue::Concat(a, b) => format!("concat {}, {}", operand(a), operand(b)),
         Rvalue::Text(of, _) => format!("text {}", operand(of)),
+        Rvalue::Debug(of, ..) => format!("debug {}", operand(of)),
+        Rvalue::Pop(of, _) => format!("pop {}", place(of)),
         Rvalue::Cast(a, to) => format!("cast {} as {}", operand(a), to.name()),
         Rvalue::Unary(op, _, a) => {
             let op = match op {

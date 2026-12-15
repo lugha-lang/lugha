@@ -3,7 +3,7 @@
 //! every path, and never read after; at `return` only `_0` still holds a
 //! value. Every path into a block agrees on what is held.
 
-use super::count::place_reads;
+use super::reads::place_reads;
 use super::unwind::{may_panic, terminator_may_panic};
 use super::verify::Invalid;
 use super::{BlockId, Body, Local, Operand, Rvalue, Statement, Terminator};
@@ -102,7 +102,13 @@ impl Rule<'_, '_> {
                 Statement::Release(place) if place.projection.is_empty() => {
                     self.let_go(place.local, "released")?;
                 }
-                Statement::Release(place) => self.read_all(place_reads(place))?,
+                Statement::Release(place) | Statement::Clear(place) => {
+                    self.read_all(place_reads(place))?
+                }
+                Statement::Push(place, value) => {
+                    self.operand(value)?;
+                    self.read_all(place_reads(place))?;
+                }
             }
         }
         if terminator_may_panic(&block.terminator) {
@@ -177,9 +183,12 @@ impl Rule<'_, '_> {
     /// Every operand of `rvalue`, a move letting its local go.
     fn rvalue(&mut self, rvalue: &Rvalue) -> Result<(), Invalid> {
         match rvalue {
-            Rvalue::Use(a) | Rvalue::Unary(_, _, a) | Rvalue::Cast(a, _) | Rvalue::Text(a, _) => {
-                self.operand(a)
-            }
+            Rvalue::Use(a)
+            | Rvalue::Unary(_, _, a)
+            | Rvalue::Cast(a, _)
+            | Rvalue::Text(a, _)
+            | Rvalue::Debug(a, ..) => self.operand(a),
+            Rvalue::Pop(place, _) => self.read_all(place_reads(place)),
             Rvalue::Binary(_, _, a, b) | Rvalue::Repeat(a, b) | Rvalue::Concat(a, b) => {
                 self.operand(a)?;
                 self.operand(b)
