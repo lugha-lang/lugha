@@ -35,6 +35,12 @@ impl Lowerer<'_> {
                 Part::Expr(_, Some(format)) => {
                     return Err(unsupported("a format spec", format.span));
                 }
+                Part::Expr(e, None) if Self::is_interface_value(&self.checked_ty(e)) => {
+                    match self.shown(e)? {
+                        Some(text) => text,
+                        None => return Ok(None),
+                    }
+                }
                 Part::Expr(e, None) => {
                     let ty = self.value_ty(e)?;
                     if !matches!(ty, Ty::Int(_) | Ty::Bool | Ty::Float(_) | Ty::Str) {

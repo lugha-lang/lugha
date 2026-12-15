@@ -33,11 +33,11 @@ pub fn interpret(path: &Path) -> Interpreted {
         return Interpreted::Rejected;
     };
     let units = pipeline::units(&front.modules);
-    let bodies = match mir::lower(&units, pipeline::checked(&front)) {
+    let bodies = match mir::lower(&units, pipeline::checked(&front), &front.modules) {
         Ok(bodies) => bodies,
         Err(e) => return Interpreted::Unsupported(e.what),
     };
-    for body in &bodies {
+    for body in bodies.iter() {
         if let Err(invalid) = mir::verify(body) {
             return Interpreted::Broken(format!("{}: {invalid:?}", body.name));
         }

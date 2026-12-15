@@ -242,7 +242,10 @@ impl Rule<'_, '_> {
             | Rvalue::Text(a, _)
             | Rvalue::Debug(a, ..)
             | Rvalue::ParseInt(a)
-            | Rvalue::FromUtf8(a) => self.operand(a),
+            | Rvalue::FromUtf8(a)
+            | Rvalue::Box(a, _)
+            | Rvalue::Upcast(a, _)
+            | Rvalue::Holds(a, _) => self.operand(a),
             Rvalue::Pop(place, _) => self.read_all(place_reads(place)),
             Rvalue::Binary(_, _, a, b) | Rvalue::Repeat(a, b) | Rvalue::Concat(a, b) => {
                 self.operand(a)?;

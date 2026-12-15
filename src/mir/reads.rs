@@ -40,7 +40,10 @@ pub(super) fn rvalue_reads(rvalue: &Rvalue) -> Vec<Local> {
         | Rvalue::Text(a, _)
         | Rvalue::Debug(a, ..)
         | Rvalue::ParseInt(a)
-        | Rvalue::FromUtf8(a) => operand_reads(a).collect(),
+        | Rvalue::FromUtf8(a)
+        | Rvalue::Box(a, _)
+        | Rvalue::Upcast(a, _)
+        | Rvalue::Holds(a, _) => operand_reads(a).collect(),
         Rvalue::Pop(place, _) => place_reads(place).collect(),
         Rvalue::Binary(_, _, a, b) | Rvalue::Repeat(a, b) | Rvalue::Concat(a, b) => {
             operand_reads(a).chain(operand_reads(b)).collect()

@@ -63,3 +63,16 @@ fn a_call_through_a_bound_reaches_the_prelude_block_for_its_type() {
         "{names:?}"
     );
 }
+
+#[test]
+fn a_panic_reports_where_it_was_written_unless_its_caller_does() {
+    let src = "fun main(console: Console) {\n    let n: Option<i64> = None;\n    if true {\n        panic(\"boom\");\n    }\n    console.println(n.unwrap());\n}\n";
+    let text = crate::mir::print(&bodies(src));
+    assert!(
+        text.contains("panic const \"boom at test.la:4:9\""),
+        "{text}"
+    );
+    // `unwrap` reports its caller's place, which the MIR doesn't pass yet.
+    let unwrap = text.split("unwrap").nth(1).expect("`unwrap` is lowered");
+    assert!(!unwrap.contains(" at test.la"), "{text}");
+}

@@ -6,9 +6,23 @@ use super::{
     Terminator, Ty, UnOp,
 };
 
-/// Every body, in order, separated by blank lines.
-pub fn print(bodies: &[Body]) -> String {
-    bodies.iter().map(body).collect::<Vec<_>>().join("\n")
+/// The program's tables, one line each, then every body, in order,
+/// separated by blank lines.
+pub fn print(program: &super::Program) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if !program.tables.is_empty() {
+        parts.push(program.tables.iter().map(table).collect());
+    }
+    parts.extend(program.bodies.iter().map(body));
+    parts.join("\n")
+}
+
+/// `table Circle as Shape { area: Circle.area@Shape, … }`.
+fn table(table: &super::Table) -> String {
+    let methods: Vec<String> = (table.methods.iter())
+        .map(|(name, body)| format!("{name}: {body}"))
+        .collect();
+    format!("table {} {{ {} }}\n", table.name, methods.join(", "))
 }
 
 fn body(body: &Body) -> String {
@@ -92,6 +106,7 @@ fn place(place: &Place) -> String {
             Projection::Payload { variant, index, .. } => {
                 out.push_str(&format!(".{variant}.{index}"));
             }
+            Projection::Inside(inside) => out = format!("({out} as {})", ty(inside)),
         }
     }
     out
@@ -146,6 +161,12 @@ fn statement(statement: &Statement) -> String {
         Rvalue::Global(key) => format!("global {key}"),
         Rvalue::ParseInt(a) => format!("parse_i64 {}", operand(a)),
         Rvalue::FromUtf8(a) => format!("string_from_utf8 {}", operand(a)),
+        Rvalue::Box(a, table) => match table.split_once(" as ") {
+            Some((via, to)) => format!("box {} as {to} via {via}", operand(a)),
+            None => format!("box {} as {table}", operand(a)),
+        },
+        Rvalue::Upcast(a, to) => format!("upcast {} as {to}", operand(a)),
+        Rvalue::Holds(a, t) => format!("holds {} {}", operand(a), ty(t)),
         Rvalue::Repeat(value, count) => format!("[{}; {}]", operand(value), operand(count)),
         Rvalue::Len(of) => format!("len {}", place(of)),
         Rvalue::Concat(a, b) => format!("concat {}, {}", operand(a), operand(b)),
@@ -259,6 +280,27 @@ fn terminator(terminator: &Terminator) -> String {
                 Callee::Print { newline: false } => "Console.print".into(),
                 Callee::Value(at) => place(at),
                 Callee::Runtime(op) => op.name(),
+                Callee::Dynamic(method) => {
+                    // The receiver before the method, as it was written.
+                    let lent = if mutable.contains(&0) { "mut " } else { "" };
+                    let receiver = args.first().map(operand).unwrap_or_default();
+                    let rest: Vec<String> = (args.iter().enumerate().skip(1))
+                        .map(|(i, a)| {
+                            let lent = if mutable.contains(&(i as u32)) {
+                                "mut "
+                            } else {
+                                ""
+                            };
+                            format!("{lent}{}", operand(a))
+                        })
+                        .collect();
+                    return format!(
+                        "_{} = call dyn {lent}{receiver}.{method}({}) -> bb{}",
+                        dest.0,
+                        rest.join(", "),
+                        next.0
+                    );
+                }
             };
             let args: Vec<String> = (args.iter().enumerate())
                 .map(|(i, a)| {

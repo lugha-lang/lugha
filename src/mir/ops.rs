@@ -23,8 +23,14 @@ pub enum Op {
     Close,
     /// `s.spawn(call)`: `(scope, closure)`, giving the `Task`. `name` is
     /// the task's until `name` renames it; `fails` when the call returns a
-    /// `Result`, whose `Err` is the task's failure.
-    Spawn { name: String, fails: bool },
+    /// `Result`, whose `Err` is the task's failure; `error`, the table
+    /// that makes that error the `Error` that `join` gives, unless it is
+    /// one already.
+    Spawn {
+        name: String,
+        fails: bool,
+        error: Option<String>,
+    },
     /// `t.join()`: `(task)`, giving `Result<T, Stopped>`.
     Join,
     /// `t.cancel(why)`: `(task, why)`.

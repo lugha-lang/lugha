@@ -68,7 +68,12 @@ fn rvalue_may_panic(rvalue: &Rvalue) -> bool {
             ) || operands.iter().any(operand)
         }
         Rvalue::Number(_, _, operands) => operands.iter().any(operand),
-        Rvalue::ParseInt(a) | Rvalue::FromUtf8(a) | Rvalue::Closure(_, a) => operand(a),
+        Rvalue::ParseInt(a)
+        | Rvalue::FromUtf8(a)
+        | Rvalue::Closure(_, a)
+        | Rvalue::Box(a, _)
+        | Rvalue::Upcast(a, _)
+        | Rvalue::Holds(a, _) => operand(a),
         Rvalue::Len(place) | Rvalue::Pop(place, _) => indexes(place),
         // Every constant was computed before `main` started.
         Rvalue::Global(_) => false,
@@ -109,7 +114,9 @@ pub(super) fn step_held(statement: &Statement, owned: impl Fn(Local) -> bool, he
 /// The locals an rvalue moves.
 fn moved(rvalue: &Rvalue) -> Vec<Local> {
     let operands: Vec<&Operand> = match rvalue {
-        Rvalue::Use(a) | Rvalue::Closure(_, a) => vec![a],
+        Rvalue::Use(a) | Rvalue::Closure(_, a) | Rvalue::Box(a, _) | Rvalue::Upcast(a, _) => {
+            vec![a]
+        }
         Rvalue::Aggregate(_, operands) => operands.iter().collect(),
         _ => Vec::new(),
     };

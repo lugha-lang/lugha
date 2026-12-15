@@ -16,8 +16,14 @@ impl Lowerer<'_> {
         convert(&self.checked_ty(expr), expr.span)
     }
 
-    /// The checker's own type of `expr`, in this instance.
+    /// The checker's type of `expr`, in this instance: the interface it
+    /// converts to, if any, unless its own value is being lowered.
     pub fn checked_ty(&self, expr: &Expr) -> Type {
+        if !self.unconverted.contains(&expr.id)
+            && let Some(to @ Type::Interface(..)) = self.checked.conversions.get(&expr.id)
+        {
+            return self.concrete(to);
+        }
         self.concrete(&self.checked.types[expr.id.0 as usize])
     }
 
@@ -102,6 +108,9 @@ pub(super) fn convert(ty: &Type, span: Span) -> Result<Option<Ty>, Unsupported> 
         }
         Type::Chan(crate::check::End::Recv, inner) => {
             Ok(Some(Ty::Receiver(Box::new(value(inner, span)?))))
+        }
+        Type::Interface(key, _) if !super::lower_interfaces::capability(key) => {
+            Ok(Some(super::lower_interfaces::interface_ty(ty)))
         }
         Type::Struct(..) => Ok(Some(Ty::Struct(ty.to_string()))),
         Type::Enum(..) => Ok(Some(Ty::Enum(ty.to_string()))),

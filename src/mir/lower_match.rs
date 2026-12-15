@@ -198,12 +198,26 @@ impl Lowerer<'_> {
                 boxed: s.boxed(&ty, slot),
             })
         };
-        let errors = variants[fail_at]
+        let mut errors: Vec<Operand> = variants[fail_at]
             .1
             .iter()
             .enumerate()
             .map(|(i, slot)| Operand::Place(payload(self, fail, i, slot)))
             .collect();
+        // A concrete error returned as the interface error the function
+        // gives: boxed, or upcast from another interface.
+        if let Some(to) = self.checked.try_conversions.get(&inner.id).cloned()
+            && let [error] = &mut errors[..]
+        {
+            let to = self.concrete(&to);
+            let from = variants[fail_at].1[0].clone();
+            let rvalue = match &from {
+                Type::Interface(..) => Rvalue::Upcast(error.clone(), to.to_string()),
+                _ => Rvalue::Box(error.clone(), self.table(&from, &to, inner)?),
+            };
+            let ty = self.convert_value(&to, inner.span)?;
+            *error = self.temp(ty, rvalue);
+        }
         let boxed = returned[ret_at]
             .1
             .iter()
@@ -360,7 +374,22 @@ impl Lowerer<'_> {
                 self.compare(BinOp::Eq, place, text, Ty::Str, fail);
             }
             PatternKind::Char(_) => return Err(unsupported("a char pattern", span)),
-            PatternKind::Type(..) => return Err(unsupported("a type pattern", span)),
+            PatternKind::Type(name, written) => {
+                let inside = self.written(written)?;
+                let read = Operand::Place(place.clone());
+                let holds = self.temp(Ty::Bool, Rvalue::Holds(read, inside.clone()));
+                let on = self.block();
+                self.terminate(Terminator::Branch {
+                    cond: holds,
+                    then: on,
+                    else_: fail,
+                });
+                self.enter(on);
+                if let Some(name) = name {
+                    let at = place.project(Projection::Inside(inside.clone()));
+                    bindings.push((name.name.clone(), at, inside));
+                }
+            }
             PatternKind::Const(_) => return Err(unsupported("a constant pattern", span)),
         }
         Ok(bindings)

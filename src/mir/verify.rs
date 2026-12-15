@@ -257,7 +257,10 @@ mod tests {
                 verify(&b),
                 Ok(()),
                 "{}",
-                crate::mir::print(std::slice::from_ref(&b))
+                crate::mir::print(&crate::mir::Program {
+                    bodies: vec![b.clone()],
+                    tables: Vec::new(),
+                })
             );
         }
     }
@@ -374,6 +377,28 @@ mod tests {
     fn a_runtime_call_reading_an_unassigned_local_is_rejected() {
         let call = Terminator::Call {
             callee: crate::mir::Callee::Runtime(crate::mir::Op::Sleep),
+            args: vec![Operand::local(Local(2))],
+            dest: Local(0),
+            next: BlockId(1),
+            mutable: Vec::new(),
+        };
+        let b = body(
+            3,
+            vec![block(vec![], call), block(vec![], Terminator::Return)],
+        );
+        assert_eq!(
+            verify(&b),
+            Err(Invalid::ReadBeforeAssigned {
+                block: BlockId(0),
+                local: Local(2)
+            })
+        );
+    }
+
+    #[test]
+    fn a_dynamic_call_reading_an_unassigned_local_is_rejected() {
+        let call = Terminator::Call {
+            callee: crate::mir::Callee::Dynamic("area".into()),
             args: vec![Operand::local(Local(2))],
             dest: Local(0),
             next: BlockId(1),

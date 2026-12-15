@@ -19,6 +19,8 @@ use crate::check::Type;
 /// `std.task`'s functions, which the runtime does.
 const SLEEP: &str = "std.task.sleep";
 const YIELD: &str = "std.task.yield_now";
+/// The prelude's `Error`, which `Stopped.Failed` holds.
+const ERROR: &str = "$prelude.Error";
 
 impl Lowerer<'_> {
     /// `rt.op(args)`, its value in `dest`; control goes on after it.
@@ -217,9 +219,21 @@ impl Lowerer<'_> {
             return Ok(None);
         };
         let fails = matches!(&**result, Type::Enum(key, _) if key == crate::check::RESULT);
+        // What `join` gives on failure holds the error as an `Error`.
+        let error = match &**result {
+            Type::Enum(_, args) if fails => match args.get(1) {
+                Some(Type::Interface(..)) | None => None,
+                Some(e) => {
+                    let to = Type::Interface(ERROR.to_string(), Vec::new());
+                    Some(self.table(&self.concrete(e), &to, expr)?)
+                }
+            },
+            _ => None,
+        };
         let op = Op::Spawn {
             name: task_name(call).to_string(),
             fails,
+            error,
         };
         let task = self.value_ty(expr)?;
         Ok(Some(self.rt(op, vec![s, fun], task)))

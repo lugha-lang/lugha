@@ -14,12 +14,16 @@ use crate::check::{Checked, Type, Unit};
 use crate::span::Span;
 
 /// `main` and every function it reaches, `main` first, each lowered to a
-/// body.
+/// body, and the tables its interface values use.
 ///
 /// # Errors
 ///
 /// The first construct the MIR can't lower yet, with its span.
-pub fn lower(units: &[Unit], checked: &Checked) -> Result<Vec<Body>, Unsupported> {
+pub fn lower(
+    units: &[Unit],
+    checked: &Checked,
+    sources: &[crate::modules::Module],
+) -> Result<super::Program, Unsupported> {
     let funs = super::lower_calls::callables(units, checked);
     if !funs.contains_key("main") {
         return Err(Unsupported {
@@ -28,7 +32,8 @@ pub fn lower(units: &[Unit], checked: &Checked) -> Result<Vec<Body>, Unsupported
         });
     }
     // Constants first, in the order they are computed.
-    let (mut bodies, called) = super::lower_consts::const_bodies(units, checked, &funs)?;
+    let (mut bodies, called, mut tables) =
+        super::lower_consts::const_bodies(units, checked, &funs, sources)?;
     // Instances to lower: a function's key and its type arguments.
     let mut queue: Vec<(String, Vec<Type>)> = vec![("main".to_string(), Vec::new())];
     let mut seen = vec!["main".to_string()];
@@ -42,7 +47,10 @@ pub fn lower(units: &[Unit], checked: &Checked) -> Result<Vec<Body>, Unsupported
     while let Some((key, args)) = queue.pop() {
         let callable = &funs[&key];
         let decl = callable.decl;
-        let mut lowerer = Lowerer::new(checked, &funs);
+        let mut lowerer = Lowerer::new(checked, &funs, sources);
+        // A `@caller_location` function's panics report its caller's
+        // place, which the MIR doesn't pass yet.
+        lowerer.located = checked.located.contains(&key);
         // A method's block's parameters come first, then its own.
         let params = callable.block.iter().cloned();
         let params = params.chain(decl.type_params.iter().map(|p| p.name.name.clone()));
@@ -71,6 +79,11 @@ pub fn lower(units: &[Unit], checked: &Checked) -> Result<Vec<Body>, Unsupported
             }
         }
         bodies.push(body);
+        for table in lowerer.tables {
+            if !tables.iter().any(|t| t.name == table.name) {
+                tables.push(table);
+            }
+        }
         // A named function's wrapper is made wherever it is used as a value.
         for made in lowerer.closures {
             if !bodies.iter().any(|b| b.name == made.name) {
@@ -78,13 +91,17 @@ pub fn lower(units: &[Unit], checked: &Checked) -> Result<Vec<Body>, Unsupported
             }
         }
     }
-    Ok(bodies)
+    Ok(super::Program { bodies, tables })
 }
 
 /// The state of lowering one function.
 pub(super) struct Lowerer<'a> {
     pub checked: &'a Checked,
     pub funs: &'a HashMap<String, super::lower_calls::Callable<'a>>,
+    /// Every module's file and text, for the places panics report.
+    pub sources: &'a [crate::modules::Module],
+    /// A `@caller_location` function, whose panics report no place here.
+    pub located: bool,
     pub locals: Vec<LocalDecl>,
     /// Blocks being built: a block gets its terminator when it ends.
     pub blocks: Vec<(Vec<Statement>, Option<Terminator>)>,
@@ -130,16 +147,24 @@ pub(super) struct Lowerer<'a> {
     /// The scopes whose bodies are being lowered, innermost last: each
     /// one's handle, the depth of its body's block, and its catch.
     pub task_scopes: Vec<(Local, usize, BlockId)>,
+    /// The interface tables this body's conversions use.
+    pub tables: Vec<super::Table>,
+    /// Expressions being lowered as their own type, before the conversion
+    /// the checker gives them.
+    pub unconverted: std::collections::HashSet<crate::ast::ExprId>,
 }
 
 impl<'a> Lowerer<'a> {
     pub(super) fn new(
         checked: &'a Checked,
         funs: &'a HashMap<String, super::lower_calls::Callable<'a>>,
+        sources: &'a [crate::modules::Module],
     ) -> Self {
         Lowerer {
             checked,
             funs,
+            sources,
+            located: false,
             locals: Vec::new(),
             blocks: Vec::new(),
             current: None,
@@ -160,6 +185,8 @@ impl<'a> Lowerer<'a> {
             closure_count: 0,
             presets: HashMap::new(),
             task_scopes: Vec::new(),
+            tables: Vec::new(),
+            unconverted: std::collections::HashSet::new(),
         }
     }
 

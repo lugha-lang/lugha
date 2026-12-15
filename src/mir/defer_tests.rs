@@ -49,7 +49,7 @@ fun check(_1: Console, _2: i64): i64
   let _9: ()
 bb0: _3 = text _2; _4 = concat const \"check \", _3; release _3; _5 = move _4; goto bb1
 bb1: _7 = gt _2, const 1; branch _7 -> bb2, bb3
-bb2 (unwind bb7): panic const \"too big\"
+bb2 (unwind bb7): panic const \"too big at test.la:4:16\"
 bb3: goto bb4
 bb4: _8 = _2; goto bb5
 bb5 (unwind bb8): _9 = call Console.println(_1, _5) -> bb6

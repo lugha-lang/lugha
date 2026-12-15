@@ -12,6 +12,7 @@ mod interp_chans;
 mod interp_debug;
 mod interp_eval;
 mod interp_heap;
+mod interp_interfaces;
 mod interp_numbers;
 mod interp_place;
 mod interp_scopes;
@@ -29,6 +30,7 @@ mod lower_data;
 mod lower_defer;
 mod lower_derive;
 mod lower_expr;
+mod lower_interfaces;
 mod lower_match;
 mod lower_methods;
 mod lower_mut_loop;
@@ -57,6 +59,60 @@ pub use ty::{FloatTy, IntTy, Ty};
 pub use verify::{Invalid, verify};
 
 use crate::span::Span;
+
+/// A lowered program: `main` and every body it reaches, and the dispatch
+/// tables its interface values use. It reads as its bodies.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Program {
+    pub bodies: Vec<Body>,
+    pub tables: Vec<Table>,
+}
+
+impl std::ops::Deref for Program {
+    type Target = Vec<Body>;
+
+    fn deref(&self) -> &Vec<Body> {
+        &self.bodies
+    }
+}
+
+impl std::ops::DerefMut for Program {
+    fn deref_mut(&mut self) -> &mut Vec<Body> {
+        &mut self.bodies
+    }
+}
+
+impl From<Vec<Body>> for Program {
+    /// Bodies with no tables.
+    fn from(bodies: Vec<Body>) -> Program {
+        Program {
+            bodies,
+            tables: Vec::new(),
+        }
+    }
+}
+
+impl IntoIterator for Program {
+    type Item = Body;
+    type IntoIter = std::vec::IntoIter<Body>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.bodies.into_iter()
+    }
+}
+
+/// The dispatch table of one concrete type as one interface: the body
+/// each of the interface's methods runs, in the interface's order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Table {
+    /// `Circle as Shape`, as conversions name it.
+    pub name: String,
+    pub concrete: Ty,
+    /// The concrete type's debug form, when it has one the MIR shows.
+    pub shapes: Option<Shapes>,
+    /// Each method's name and the body it runs.
+    pub methods: Vec<(String, String)>,
+}
 
 /// One function's body.
 #[derive(Debug, Clone, PartialEq)]
@@ -166,6 +222,9 @@ pub enum Projection {
     },
     /// Capture `index` of a closure's environment, read in its body.
     Capture { index: u32, name: String },
+    /// The value an interface value holds, as its concrete type: read only
+    /// where a `holds` test chose that type.
+    Inside(Ty),
 }
 
 impl Place {
@@ -201,6 +260,9 @@ pub enum Callee {
     Value(Place),
     /// An operation of the runtime's: one that may pause the task.
     Runtime(Op),
+    /// Method `name` of the interface value that is the first argument:
+    /// the body its table names, called with the value inside as `self`.
+    Dynamic(String),
 }
 
 /// How a block ends.

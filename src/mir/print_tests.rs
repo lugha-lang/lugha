@@ -186,7 +186,7 @@ bb10: release _4; release _11; resume
 fun check(_1: i64): i64
   let _2: bool
 bb0: _2 = gt _1, const 2; branch _2 -> bb1, bb2
-bb1: panic const \"too big\"
+bb1: panic const \"too big at test.la:2:16\"
 bb2: goto bb3
 bb3: _0 = _1; return
 ";

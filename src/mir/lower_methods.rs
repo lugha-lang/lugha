@@ -48,7 +48,12 @@ impl Lowerer<'_> {
     }
 
     /// Adds the named types a value of type `ty` reaches to `shapes`.
-    fn shape(&self, ty: &Type, span: Span, shapes: &mut Shapes) -> Result<(), Unsupported> {
+    pub(super) fn shape(
+        &self,
+        ty: &Type,
+        span: Span,
+        shapes: &mut Shapes,
+    ) -> Result<(), Unsupported> {
         let key = match ty {
             Type::Array(inner) | Type::Option(inner) => return self.shape(inner, span, shapes),
             Type::Struct(key, _) | Type::Enum(key, _) => key,

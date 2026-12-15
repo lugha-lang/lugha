@@ -30,7 +30,12 @@ impl Run<'_, '_> {
 
     /// `s.spawn(call)`: a new task running `closure`, queued behind the
     /// ready ones; its handle.
-    pub(super) fn spawn(&mut self, args: &[Value], name: &str, fails: bool) -> Result<Value, Stop> {
+    pub(super) fn spawn(
+        &mut self,
+        args: &[Value],
+        name: &str,
+        fails: Option<Option<String>>,
+    ) -> Result<Value, Stop> {
         let (Value::Int(scope), closure) = (&args[0], &args[1]) else {
             return Err(Stop::Bug(format!("a spawn in {:?}", args[0])));
         };
@@ -88,7 +93,7 @@ impl Run<'_, '_> {
         let current = self.sched.current;
         let task = &mut self.sched.tasks[current];
         let closure = std::mem::replace(&mut task.closure, Value::Unit);
-        let (name, fails) = (task.name.clone(), task.fails);
+        let (name, fails) = (task.name.clone(), task.fails.clone());
         let scope = task.started_in.expect("a spawned task has its scope");
         let cancelled = task.cancelled.take();
         self.heap.release(closure)?;
@@ -97,13 +102,18 @@ impl Run<'_, '_> {
             Value::Variant(ERR, vec![Value::Variant(how, vec![payload])])
         };
         let joined = match outcome {
-            Outcome::Returned(Value::Variant(ERR, mut payload)) if fails => {
+            Outcome::Returned(Value::Variant(ERR, mut payload)) if let Some(table) = fails => {
                 let error = payload.pop().expect("`Err` has its error");
                 if !independent {
                     self.heap.retain(&error)?;
                     let kind = Value::Variant(super::interp_scopes::ERROR, vec![error.clone()]);
                     self.scope_fail(scope, kind, name)?;
                 }
+                // `Stopped.Failed` holds an `Error`: the error, boxed.
+                let error = match table {
+                    Some(table) => super::interp_interfaces::boxed(&mut self.heap, &table, error)?,
+                    None => error,
+                };
                 stopped(FAILED, error)
             }
             Outcome::Returned(value) => Value::Variant(OK, vec![value]),

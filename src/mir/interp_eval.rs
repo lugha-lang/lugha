@@ -56,6 +56,17 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
                 }
             })
         }
+        Rvalue::Box(a, table) => {
+            let value = read(frame, heap, a)?;
+            super::interp_interfaces::boxed(heap, table, value)
+        }
+        // The same box: its table serves every method of an interface its
+        // own extends, by name.
+        Rvalue::Upcast(a, _) => read(frame, heap, a),
+        Rvalue::Holds(a, ty) => {
+            let value = read(frame, heap, a)?;
+            super::interp_interfaces::holds(heap, &value, ty)
+        }
         Rvalue::Debug(a, ty, shapes) => {
             let value = read(frame, heap, a)?;
             let mut text = String::new();

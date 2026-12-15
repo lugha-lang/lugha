@@ -72,14 +72,15 @@ pub(super) struct Frame<'a> {
     lent: Vec<(Place, Local)>,
 }
 
-/// Runs `main` from `bodies`, printing to `out`, and gives the exit code a
+/// Runs `main` from `program`, printing to `out`, and gives the exit code a
 /// compiled program would have.
 ///
 /// # Errors
 ///
 /// [`Stop::Panic`] where a compiled program panics; [`Stop::TooLong`] when
 /// the run takes too many steps; [`Stop::Bug`] when the MIR is wrong.
-pub fn run(bodies: &[Body], out: &mut dyn Write) -> Result<i32, Stop> {
+pub fn run(program: &super::Program, out: &mut dyn Write) -> Result<i32, Stop> {
+    let bodies = &program.bodies[..];
     let main = find(bodies, "main");
     // A `Console`, and the root scope, scope 0.
     let args = (1..=main.params as usize)
@@ -96,10 +97,14 @@ pub fn run(bodies: &[Body], out: &mut dyn Write) -> Result<i32, Stop> {
     starts.push((main, args));
     starts.reverse();
     let (first, args) = starts.pop().expect("`main` starts");
+    let mut heap = Heap::default();
+    for table in &program.tables {
+        (heap.tables).insert(table.name.clone(), Rc::new(table.clone()));
+    }
     let mut run = Run {
         bodies,
         out,
-        heap: Heap::default(),
+        heap,
         stack: vec![frame(first, args)],
         stack_bytes: first.frame_bytes,
         unwinding: None,
@@ -234,12 +239,25 @@ impl<'a> Run<'a, '_> {
                 mutable,
             } => {
                 let mut values = Vec::with_capacity(args.len());
+                // Through an interface value: the body its table names,
+                // and the value inside as `self`.
+                let mut dynamic = None;
                 for (i, arg) in args.iter().enumerate() {
+                    let through = i == 0 && matches!(callee, Callee::Dynamic(_));
+                    if through {
+                        let receiver = read(top, heap, arg)?;
+                        dynamic = Some(super::interp_interfaces::inside(heap, &receiver)?);
+                    }
                     values.push(match arg {
                         super::Operand::Place(place) if mutable.contains(&(i as u32)) => {
+                            let place = match through {
+                                true => place.project(super::Projection::Inside(super::Ty::Unit)),
+                                false => place.clone(),
+                            };
                             top.lent.push((place.clone(), Local(i as u32 + 1)));
-                            lend(top, heap, place)?
+                            lend(top, heap, &place)?
                         }
+                        _ if through => dynamic.as_ref().expect("read just above").1.clone(),
                         _ => read(top, heap, arg)?,
                     });
                 }
@@ -254,10 +272,14 @@ impl<'a> Run<'a, '_> {
                         }
                         other => return Err(Stop::Bug(format!("a call of {other:?}"))),
                     },
+                    Callee::Dynamic(method) => {
+                        let (table, _) = dynamic.expect("a dynamic call has a receiver");
+                        Some(super::interp_interfaces::method(&table, method)?)
+                    }
                     _ => None,
                 };
                 match callee {
-                    Callee::Value(_) | Callee::Fn(_) => {
+                    Callee::Value(_) | Callee::Fn(_) | Callee::Dynamic(_) => {
                         let key = match (callee, &key) {
                             (Callee::Fn(key), _) => key.as_str(),
                             (_, Some(name)) => name,

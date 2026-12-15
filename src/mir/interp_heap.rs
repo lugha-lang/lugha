@@ -23,6 +23,8 @@ pub(super) enum Contents {
     Items(Vec<Value>),
     /// A recursive enum's slot.
     Boxed(Value),
+    /// An interface value's box: its table and the value it holds.
+    Iface(Rc<super::Table>, Value),
     /// A task's handle: the task, and what `join` gives once it has
     /// finished.
     Task(usize, Option<Value>),
@@ -52,6 +54,8 @@ pub(super) struct Heap {
     pub copied: u64,
     /// The constants' values, each holding one holder until the run ends.
     pub globals: std::collections::HashMap<String, Value>,
+    /// The program's dispatch tables, by name.
+    pub tables: std::collections::HashMap<String, Rc<super::Table>>,
     /// Senders an unread channel let go of, for the scheduler to wake.
     pub woken: Vec<super::interp_chans::Waiter>,
 }
@@ -155,9 +159,9 @@ impl Heap {
             match contents {
                 Contents::Text(_) | Contents::Task(_, None) => {}
                 Contents::Items(items) => items.iter().for_each(|v| objects(v, &mut work)),
-                Contents::Boxed(inner) | Contents::Task(_, Some(inner)) => {
-                    objects(&inner, &mut work)
-                }
+                Contents::Boxed(inner)
+                | Contents::Iface(_, inner)
+                | Contents::Task(_, Some(inner)) => objects(&inner, &mut work),
                 Contents::Chan(chan) => {
                     chan.buf.iter().for_each(|v| objects(v, &mut work));
                     chan.sendq.iter().for_each(|(_, v)| objects(v, &mut work));
@@ -213,7 +217,7 @@ impl Heap {
         }
         match &contents {
             Contents::Items(items) => items.iter().try_for_each(|v| self.retain(v))?,
-            Contents::Boxed(inner) => self.retain(inner)?,
+            Contents::Boxed(inner) | Contents::Iface(_, inner) => self.retain(inner)?,
             _ => {}
         }
         self.slots[r.index as usize].count -= 1;

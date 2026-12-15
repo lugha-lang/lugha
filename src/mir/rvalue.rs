@@ -44,6 +44,14 @@ pub enum Rvalue {
     ParseInt(Operand),
     /// `string_from_utf8(bytes)`: a `Result<string, string>`.
     FromUtf8(Operand),
+    /// The value, held in a new box, as an interface value whose table is
+    /// the program's table of that name (`Circle as Shape`).
+    Box(Operand, String),
+    /// An interface value as an interface its own extends: the same box,
+    /// whose methods behave as they did.
+    Upcast(Operand, String),
+    /// Whether the interface value holds a value of the type.
+    Holds(Operand, Ty),
 }
 
 /// A number's built-in method.

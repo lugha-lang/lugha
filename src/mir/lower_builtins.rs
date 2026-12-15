@@ -33,8 +33,21 @@ impl Lowerer<'_> {
         }
     }
 
-    /// `to_string(x)`: a number's or `bool`'s text, or the string itself.
+    /// `to_string(x)`: a number's or `bool`'s text, the string itself, or
+    /// an interface value's `show`.
     fn text_of(&mut self, x: &Expr) -> Value {
+        // As its own type, not the `Display` it converts to.
+        self.unconverted.insert(x.id);
+        let text = self.own_text(x);
+        self.unconverted.remove(&x.id);
+        text
+    }
+
+    /// [`Self::text_of`], `x` lowered as its own type.
+    fn own_text(&mut self, x: &Expr) -> Value {
+        if Self::is_interface_value(&self.checked_ty(x)) {
+            return self.shown(x);
+        }
         let ty = self.value_ty(x)?;
         if !matches!(ty, Ty::Int(_) | Ty::Bool | Ty::Float(_) | Ty::Str) {
             return Err(unsupported("`to_string` of a value of this type", x.span));

@@ -78,8 +78,9 @@ pub(super) struct Task<'a> {
     /// The closure it runs, held until it ends.
     pub closure: Value,
     pub name: String,
-    /// Whether its call returns a `Result`, whose `Err` fails it.
-    pub fails: bool,
+    /// Whether its call returns a `Result`, whose `Err` fails it, and the
+    /// table making that error an `Error`, unless it is one.
+    pub fails: Option<Option<String>>,
     /// The tasks waiting to join it, with their waits.
     pub joiners: Vec<(usize, u32)>,
     /// The channels whose queues it waits in.
@@ -104,7 +105,7 @@ impl<'a> Task<'a> {
             handle: None,
             closure: Value::Unit,
             name: name.to_string(),
-            fails: false,
+            fails: None,
             joiners: Vec::new(),
             waits: Vec::new(),
             selected: None,
@@ -384,8 +385,9 @@ impl<'a> Run<'a, '_> {
                 }
                 _ => self.yield_turn(),
             },
-            Op::Spawn { name, fails } => {
-                let handle = self.spawn(&args, name, *fails)?;
+            Op::Spawn { name, fails, error } => {
+                let fails = fails.then(|| error.clone());
+                let handle = self.spawn(&args, name, fails)?;
                 self.complete(dest, next, handle)
             }
             Op::Join => self.join(&args[0], dest, next),

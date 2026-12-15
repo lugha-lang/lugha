@@ -66,6 +66,10 @@ pub(super) fn read_place(frame: &Frame, heap: &Heap, place: &Place) -> Result<Va
                     (true, other) => return Err(bug(step, other)),
                 }
             }
+            (Projection::Inside(_), Value::Obj(r)) => match heap.get(*r)? {
+                Contents::Iface(_, inner) => inner,
+                _ => return Err(bug(step, value)),
+            },
             (step, other) => return Err(bug(step, other)),
         };
     }
@@ -182,6 +186,11 @@ fn slot<'a>(
             }
             // The checker rejects a change to a captured name.
             Projection::Capture { .. } => return Err(Stop::Bug("a write into a capture".into())),
+            // A box with other holders is copied first: copy on write.
+            Projection::Inside(_) => {
+                root = Root::Obj(enter(frame, heap, root, &path)?);
+                path = vec![Step::Inner];
+            }
         }
     }
     at(frame, heap, root, &path)
@@ -210,7 +219,9 @@ fn at<'a>(
         Root::Local(i) => (&mut frame.locals[i], path),
         Root::Obj(r) => match (heap.get_mut(r)?, path.split_first()) {
             (Contents::Items(items), Some((Step::Element(i), rest))) => (&mut items[*i], rest),
-            (Contents::Boxed(inner), Some((Step::Inner, rest))) => (inner, rest),
+            (Contents::Boxed(inner) | Contents::Iface(_, inner), Some((Step::Inner, rest))) => {
+                (inner, rest)
+            }
             _ => return Err(Stop::Bug("a path that doesn't fit its object".into())),
         },
     };

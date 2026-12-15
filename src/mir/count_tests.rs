@@ -1,7 +1,7 @@
 use crate::mir::test_util::{bodies, ran};
 use crate::mir::{
-    Block, BlockId, Body, Const, Invalid, Local, LocalDecl, Operand, Place, Rvalue, Statement,
-    Stop, Terminator, Ty, print, run, verify,
+    Block, BlockId, Body, Const, Invalid, Local, LocalDecl, Operand, Place, Program, Rvalue,
+    Statement, Stop, Terminator, Ty, print, run, verify,
 };
 
 /// What `src` prints; `ran` also checks every object was freed.
@@ -141,7 +141,7 @@ fn read() -> Statement {
 fn balanced_counting_is_accepted_and_runs() {
     let body = main_of(vec![made(), read(), release(), unit()]);
     assert_eq!(verify(&body), Ok(()));
-    assert_eq!(run(&[body], &mut Vec::new()), Ok(0));
+    assert_eq!(run(&Program::from(vec![body]), &mut Vec::new()), Ok(0));
 }
 
 #[test]
@@ -153,15 +153,21 @@ fn a_leak_a_double_release_and_a_read_after_release_are_caught() {
     let leak = main_of(vec![made(), unit()]);
     assert_eq!(problem(&leak), "still held at `return`");
     assert_eq!(
-        run(&[leak], &mut Vec::new()),
+        run(&Program::from(vec![leak]), &mut Vec::new()),
         Err(Stop::Bug("1 objects leaked".into()))
     );
     let twice = main_of(vec![made(), release(), release(), unit()]);
     assert_eq!(problem(&twice), "released when it holds nothing");
-    assert!(matches!(run(&[twice], &mut Vec::new()), Err(Stop::Bug(_))));
+    assert!(matches!(
+        run(&Program::from(vec![twice]), &mut Vec::new()),
+        Err(Stop::Bug(_))
+    ));
     let after = main_of(vec![made(), release(), read(), unit()]);
     assert_eq!(problem(&after), "read when it holds nothing");
-    assert!(matches!(run(&[after], &mut Vec::new()), Err(Stop::Bug(_))));
+    assert!(matches!(
+        run(&Program::from(vec![after]), &mut Vec::new()),
+        Err(Stop::Bug(_))
+    ));
 }
 
 #[test]
@@ -338,7 +344,10 @@ fn a_cleanup_must_let_go_of_exactly_what_is_held() {
     assert_eq!(problem(&panics(extra)), "released when it holds nothing");
     let right = panics(vec![release()]);
     assert_eq!(verify(&right), Ok(()));
-    assert_eq!(run(&[right], &mut Vec::new()), Err(Stop::Panic("x".into())));
+    assert_eq!(
+        run(&Program::from(vec![right]), &mut Vec::new()),
+        Err(Stop::Panic("x".into()))
+    );
 }
 
 #[test]

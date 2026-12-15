@@ -1,11 +1,11 @@
 //! Lowering a source string, with the prelude, for the MIR's tests.
 
-use super::{Body, Unsupported};
+use super::{Program, Unsupported};
 use crate::{check, lexer, parser};
 
 /// `src` lexed, parsed and checked with the prelude, then lowered; `src`
 /// must type-check.
-pub fn lowered(src: &str) -> Result<Vec<Body>, Unsupported> {
+pub fn lowered(src: &str) -> Result<Program, Unsupported> {
     let (tokens, _) = lexer::lex(src).expect("test source lexes");
     let (mut program, _) = parser::parse(&tokens).expect("test source parses");
     crate::modules::impls::name_impls(&mut program, "");
@@ -36,18 +36,18 @@ pub fn lowered(src: &str) -> Result<Vec<Body>, Unsupported> {
         })
         .collect();
     let (checked, _) = check::check_modules(&units).unwrap_or_else(|e| panic!("{src:?}: {e:?}"));
-    super::lower(&units, &checked)
+    super::lower(&units, &checked, &modules)
 }
 
 /// `src` lowered, which must succeed.
-pub fn bodies(src: &str) -> Vec<Body> {
+pub fn bodies(src: &str) -> Program {
     lowered(src).unwrap_or_else(|e| panic!("{src:?}: unsupported {e:?}"))
 }
 
 /// What `src`'s `main` prints when interpreted, and its exit code.
 pub fn ran(src: &str) -> (String, i32) {
     let bodies = bodies(src);
-    for body in &bodies {
+    for body in bodies.iter() {
         super::verify(body).unwrap_or_else(|e| panic!("{}: {e:?}", super::print(&bodies)));
     }
     let mut out = Vec::new();

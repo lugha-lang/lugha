@@ -44,6 +44,8 @@ fn type_counts(ty: &Type, checked: &Checked, visiting: &mut Vec<String>) -> bool
     match ty {
         Type::String | Type::Array(_) | Type::Fun(..) | Type::Task(_) | Type::Chan(..) => true,
         Type::Option(inner) => type_counts(inner, checked, visiting),
+        // An interface value's box; `Console` is no object.
+        Type::Interface(key, _) => key != super::lower::CONSOLE,
         Type::Struct(..) | Type::Enum(..) => named_counts(&ty.to_string(), checked, visiting),
         _ => false,
     }
@@ -106,6 +108,7 @@ impl Pass<'_, '_> {
                 signed: false,
             }),
             (Projection::Payload { .. }, Ty::Option(inner)) => self.ty_in(inner, rest),
+            (Projection::Inside(inside), Ty::Interface(_)) => self.ty_in(inside, rest),
             (Projection::Capture { index, .. }, Ty::Env(_)) => {
                 self.ty_in(&self.body.env[*index as usize].1, rest)
             }
@@ -116,8 +119,10 @@ impl Pass<'_, '_> {
 
     /// [`Self::ty_in`] for a checked type.
     fn type_in(&self, mut at: Type, steps: &[Projection]) -> Ty {
-        for step in steps {
+        for (i, step) in steps.iter().enumerate() {
             at = match (step, &at) {
+                // The value inside has the MIR type the step names.
+                (Projection::Inside(inside), _) => return self.ty_in(inside, &steps[i + 1..]),
                 (Projection::Index(_), Type::Array(inner)) => (**inner).clone(),
                 (Projection::Index(_), Type::String) => Type::U8,
                 (Projection::Payload { .. }, Type::Option(inner)) => (**inner).clone(),
@@ -146,6 +151,7 @@ impl Pass<'_, '_> {
             }
             Projection::Index(_) => unreachable!("an index step goes into an array"),
             Projection::Capture { .. } => unreachable!("a capture step goes into an environment"),
+            Projection::Inside(_) => unreachable!("an inside step goes into an interface value"),
         }
     }
 
@@ -412,7 +418,10 @@ fn unwind_live<'l>(block: &Block, live_in: &'l [HashSet<Local>]) -> Option<&'l H
 fn stored_operands(rvalue: &mut Rvalue) -> Vec<&mut Operand> {
     match rvalue {
         // A closure keeps its environment as a copy keeps its value.
-        Rvalue::Use(operand) | Rvalue::Closure(_, operand) => vec![operand],
+        Rvalue::Use(operand)
+        | Rvalue::Closure(_, operand)
+        | Rvalue::Box(operand, _)
+        | Rvalue::Upcast(operand, _) => vec![operand],
         Rvalue::Aggregate(_, operands) => operands.iter_mut().collect(),
         _ => Vec::new(),
     }

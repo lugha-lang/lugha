@@ -27,11 +27,14 @@ pub(super) fn debug(
         (Ty::Bool, Value::Bool(b)) => out.push_str(&b.to_string()),
         (Ty::Float(_), Value::Float(x, float)) => out.push_str(&float_text(*x, *float)),
         (Ty::Unit, _) => out.push_str("()"),
-        // Which type an interface value holds isn't known here. Only a
-        // failed task's error is one (`Stopped.Failed`), shown by `unwrap`
-        // as it panics: the run ends as that panic would.
-        (Ty::Interface(name), _) => {
-            return Err(Stop::Panic(format!("the debug form of a `{name}` value")));
+        // Which function it is stays hidden, as compiled code hides it.
+        (Ty::Fun(..), _) => out.push_str("<fun>"),
+        // The value inside, by the type its table names.
+        (Ty::Interface(_), _) => {
+            let (table, inner) = super::interp_interfaces::inside(heap, value)?;
+            let shapes = (table.shapes.as_ref())
+                .ok_or_else(|| Stop::Bug(format!("no debug form for `{}`", table.name)))?;
+            return debug(&inner, &table.concrete, shapes, heap, out);
         }
         (Ty::Str, _) => quote(heap.text(value)?, out),
         (Ty::Array(element), Value::Obj(r)) => {

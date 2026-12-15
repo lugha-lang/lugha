@@ -40,12 +40,13 @@ impl Lowerer<'_> {
 type Called = Vec<(String, Vec<crate::check::Type>)>;
 
 /// Every constant's body, in the order they are computed, and the
-/// instances they call.
+/// instances and tables they use.
 pub(super) fn const_bodies(
     units: &[Unit],
     checked: &crate::check::Checked,
     funs: &std::collections::HashMap<String, super::lower_calls::Callable>,
-) -> Result<(Vec<Body>, Called), Unsupported> {
+    sources: &[crate::modules::Module],
+) -> Result<(Vec<Body>, Called, Vec<super::Table>), Unsupported> {
     let mut decls = std::collections::HashMap::new();
     for unit in units {
         for item in &unit.program.items {
@@ -54,7 +55,7 @@ pub(super) fn const_bodies(
             }
         }
     }
-    let (mut bodies, mut called) = (Vec::new(), Vec::new());
+    let (mut bodies, mut called, mut tables) = (Vec::new(), Vec::new(), Vec::new());
     for (key, _) in &checked.consts {
         let Some(decl) = decls.get(key) else {
             return Err(unsupported(
@@ -62,10 +63,15 @@ pub(super) fn const_bodies(
                 crate::span::Span { start: 0, end: 0 },
             ));
         };
-        let mut lowerer = Lowerer::new(checked, funs);
+        let mut lowerer = Lowerer::new(checked, funs, sources);
         bodies.push(lowerer.const_body(key, &decl.value)?);
         bodies.append(&mut lowerer.closures);
         called.append(&mut lowerer.called);
+        for table in lowerer.tables {
+            if !tables.iter().any(|t: &super::Table| t.name == table.name) {
+                tables.push(table);
+            }
+        }
     }
-    Ok((bodies, called))
+    Ok((bodies, called, tables))
 }

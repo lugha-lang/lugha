@@ -98,6 +98,25 @@ pub(super) fn callables<'a>(units: &'a [Unit], checked: &Checked) -> HashMap<Str
                     };
                     found.insert(qualify(unit.path, &f.name.name), callable);
                 }
+                // An interface's defaults: `Shape.describe`, whose
+                // instances take the type as `Self`, then the interface's
+                // arguments.
+                Item::Interface(i) => {
+                    let key = qualify(unit.path, &i.name.name);
+                    let block: Vec<String> = std::iter::once(crate::check::SELF.to_string())
+                        .chain(i.type_params.iter().map(|p| p.name.name.clone()))
+                        .collect();
+                    let this = Type::Param(crate::check::SELF.to_string());
+                    for f in i.items.iter().filter_map(|item| item.default.as_ref()) {
+                        let callable = Callable {
+                            decl: f,
+                            block: block.clone(),
+                            owner: Some((this.clone(), key.clone())),
+                            hidden: true,
+                        };
+                        found.insert(format!("{key}.{}", f.name.name), callable);
+                    }
+                }
                 // Another module's type's block and an actor's methods
                 // aren't lowered yet.
                 Item::Impl(i) if i.module.is_none() && !i.actor => {

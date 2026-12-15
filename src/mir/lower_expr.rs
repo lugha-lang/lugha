@@ -19,6 +19,17 @@ impl Lowerer<'_> {
                 .expect("a spawn binds what it evaluates first");
             return Ok(Some(Operand::Place(place)));
         }
+        if !self.unconverted.contains(&expr.id)
+            && let Some(to @ crate::check::Type::Interface(..)) =
+                self.checked.conversions.get(&expr.id)
+        {
+            return self.converted(expr, &to.clone());
+        }
+        self.plain(expr)
+    }
+
+    /// Lowers `expr` as its own type, any conversion aside.
+    pub(super) fn plain(&mut self, expr: &Expr) -> Value {
         match &expr.kind {
             ExprKind::Int(n) => match self.ty_of(expr)? {
                 Some(Ty::Int(ty)) => Ok(Some(Operand::Const(Const::Int(i128::from(*n), ty)))),
@@ -177,10 +188,24 @@ impl Lowerer<'_> {
         {
             return value;
         }
-        if let ExprKind::Field(base, name) = &callee.kind
-            && let Some(value) = self.method_call(call, base, name, args)
-        {
-            return value;
+        if let ExprKind::Field(base, name) = &callee.kind {
+            // `Shape.area(s)` is `s.area()`.
+            let (receiver, rest) = match args {
+                [first, rest @ ..] if self.checked.qualified.contains(&call.id) => (first, rest),
+                _ => (&**base, args),
+            };
+            if Self::is_interface_value(&self.checked_ty(receiver)) {
+                return self.dynamic_call(call, receiver, &name.name, rest);
+            }
+            if let Some(value) = self.method_call(call, base, name, args) {
+                return value;
+            }
+            // A type's item its interface's default gives.
+            if let Some(key) = self.checked.callees.get(&call.id).cloned()
+                && let Some(value) = self.default_call(call, &key, receiver, rest)
+            {
+                return value;
+            }
         }
         if let ExprKind::Name(name) = &callee.kind
             && name == "panic"
@@ -244,13 +269,17 @@ impl Lowerer<'_> {
         let Some(console) = self.expr(receiver)? else {
             return Ok(None);
         };
-        if !matches!(
-            self.ty_of(arg)?,
-            Some(Ty::Int(_) | Ty::Bool | Ty::Float(_) | Ty::Str)
-        ) {
-            return Err(unsupported("printing a value of this type", arg.span));
-        }
-        let Some(value) = self.expr(arg)? else {
+        // The argument prints as its own type: the interpreter prints
+        // these itself, not through `Display`.
+        self.unconverted.insert(arg.id);
+        let printed = self.ty_of(arg);
+        let value = match printed {
+            Ok(Some(Ty::Int(_) | Ty::Bool | Ty::Float(_) | Ty::Str)) => self.expr(arg),
+            Ok(_) => Err(unsupported("printing a value of this type", arg.span)),
+            Err(e) => Err(e),
+        };
+        self.unconverted.remove(&arg.id);
+        let Some(value) = value? else {
             return Ok(None);
         };
         self.finish_call(
@@ -266,10 +295,37 @@ impl Lowerer<'_> {
         let [message] = args else {
             return Err(unsupported("a `panic` call of this form", call.span));
         };
-        if let Some(message) = self.expr(message)? {
-            self.terminate(Terminator::Panic(message));
+        let Some(mut message) = self.expr(message)? else {
+            return Ok(None);
+        };
+        // Compiled code reports where the panic was written.
+        if !self.located {
+            let place = self.place_text(call.span.start);
+            message = match message {
+                Operand::Const(Const::Str(text)) => Operand::Const(Const::Str(text + &place)),
+                message => {
+                    let place = Operand::Const(Const::Str(place));
+                    self.temp(Ty::Str, Rvalue::Concat(message, place))
+                }
+            };
         }
+        self.terminate(Terminator::Panic(message));
         Ok(None)
+    }
+
+    /// ` at file:line:col` for offset `at`, as compiled code spells it.
+    fn place_text(&self, at: usize) -> String {
+        let Some(module) = (self.sources.iter())
+            .filter(|m| m.base <= at)
+            .max_by_key(|m| m.base)
+        else {
+            return String::new();
+        };
+        let text = &module.text.as_bytes()[..(at - module.base).min(module.text.len())];
+        let line = text.iter().filter(|&&b| b == b'\n').count() + 1;
+        let start = text.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+        let file = module.file.to_string_lossy();
+        format!(" at {file}:{line}:{}", text.len() - start + 1)
     }
 
     /// Ends the block with the call; its value is in a new local.
