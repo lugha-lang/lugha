@@ -67,7 +67,7 @@ Done: portable x86-64 binaries (`--cpu`), `$LUGHA_CC`, Linux on ARM64 with AAPCS
 
 ## Compiler internals
 
-- [ ] **MIR, next steps** (`docs/research/mir.md` §5; integers and control flow done, milestone 334; ranges and casts, 335; data and patterns, 336; strings and floats, 337; counting, 338; unwinding, 339; `defer`, 340; `debug` and array methods, 341; generics, 342; methods, 343). `tests/mir.rs` prints how many cases lower and the commonest gaps (method calls, tasks and generic calls lead). In order:
+- [ ] **MIR, next steps** (`docs/research/mir.md` §5; integers and control flow done, milestone 334; ranges and casts, 335; data and patterns, 336; strings and floats, 337; counting, 338; unwinding, 339; `defer`, 340; `debug` and array methods, 341; generics, 342; methods, 343; `mut` parameters, 344). `tests/mir.rs` prints how many cases lower and the commonest gaps (method calls, tasks and generic calls lead). In order:
   - [ ] Panic messages and locations compared on stderr, which needs source positions in the MIR.
   - [ ] Fix codegen rerunning defers when a deferred statement panics (BUGS.md).
   - [ ] Closures, interfaces, generics after monomorphisation; printing through `Display` instead of the interpreter's own.
