@@ -27,6 +27,12 @@ pub(super) fn debug(
         (Ty::Bool, Value::Bool(b)) => out.push_str(&b.to_string()),
         (Ty::Float(_), Value::Float(x, float)) => out.push_str(&float_text(*x, *float)),
         (Ty::Unit, _) => out.push_str("()"),
+        // Which type an interface value holds isn't known here. Only a
+        // failed task's error is one (`Stopped.Failed`), shown by `unwrap`
+        // as it panics: the run ends as that panic would.
+        (Ty::Interface(name), _) => {
+            return Err(Stop::Panic(format!("the debug form of a `{name}` value")));
+        }
         (Ty::Str, _) => quote(heap.text(value)?, out),
         (Ty::Array(element), Value::Obj(r)) => {
             let Contents::Items(items) = heap.get(*r)? else {

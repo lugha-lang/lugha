@@ -95,8 +95,10 @@ pub(super) fn terminator_reads(terminator: &Terminator) -> Box<dyn Iterator<Item
         Terminator::SwitchVariant { place, .. } => Box::new(place_reads(place)),
         Terminator::Return => Box::new(std::iter::once(Local(0))),
         Terminator::Panic(message) => operand_reads(message),
-        Terminator::Goto(_) | Terminator::Unreachable | Terminator::Resume => {
-            Box::new(std::iter::empty())
-        }
+        Terminator::Catch { scope, .. } => Box::new(std::iter::once(*scope)),
+        Terminator::Goto(_)
+        | Terminator::Unreachable
+        | Terminator::Resume
+        | Terminator::Tick { .. } => Box::new(std::iter::empty()),
     }
 }

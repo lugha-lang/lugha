@@ -23,6 +23,19 @@ pub enum Ty {
     /// A closure's counted environment: the named closure's, whose fields
     /// are its captures, or any closure's, opaque, where none is named.
     Env(Option<String>),
+    /// A task's counted handle, `Task<T>`.
+    Task(Box<Ty>),
+    /// A channel's sending end, counted: the channel itself.
+    Sender(Box<Ty>),
+    /// A channel's receiving end, counted: when the last goes, the channel
+    /// is unread.
+    Receiver(Box<Ty>),
+    /// A scope's handle, which lives only while its scope runs: never
+    /// counted.
+    Scope,
+    /// An interface value, by the interface: only inside a debug form's
+    /// shape, which can't show what it holds.
+    Interface(String),
 }
 
 /// A float type.

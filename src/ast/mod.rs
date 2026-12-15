@@ -12,8 +12,8 @@ mod types;
 
 pub use expr::{
     BinOp, Closure, Collection, Expr, ExprId, ExprKind, FormatCall, FormatText, IfLet, Part,
-    ScopeExpr, ScopeWord, SelectArm, SelectKind, StructLiteral, TypeArgs, UnOp, shield_parts,
-    spawned_call,
+    ScopeExpr, ScopeWord, SelectArm, SelectKind, StructLiteral, TypeArgs, UnOp, evaluated_first,
+    shield_parts, spawned_call, task_name,
 };
 pub use header::{
     Attribute, AttributeArg, Bound, EnumDecl, Field, Import, ImportItem, InterfaceDecl,

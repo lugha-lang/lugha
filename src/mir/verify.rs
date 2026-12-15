@@ -1,5 +1,6 @@
 //! The MIR's own rules, checked after lowering: every block a jump names
-//! exists and is reachable from `bb0`, and every local is assigned on
+//! exists and is reachable from `bb0`, a `catch` only by unwinding, and
+//! every local is assigned on
 //! every path before it is read, and every owned local is let go of
 //! exactly once on every path (`verify_own`). A block always ends in
 //! exactly one terminator by its type.
@@ -8,7 +9,7 @@ use std::collections::HashSet;
 
 use super::reads::{operand_reads as locals, place_reads, rvalue_reads as reads, terminator_reads};
 use super::unwind::may_panic;
-use super::{BlockId, Body, Local, Statement, Terminator};
+use super::{Block, BlockId, Body, Local, Statement, Terminator};
 
 /// A broken rule, with the block it is in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,6 +18,8 @@ pub enum Invalid {
     NoSuchBlock { from: BlockId, to: BlockId },
     /// A block nothing reaches from `bb0`.
     Unreachable(BlockId),
+    /// A `catch` that control reaches other than by unwinding.
+    CatchNotUnwinding(BlockId),
     /// A local read on some path before anything assigned it.
     ReadBeforeAssigned { block: BlockId, local: Local },
     /// A local that isn't declared.
@@ -48,16 +51,21 @@ pub fn verify(body: &Body) -> Result<(), Invalid> {
             }
         }
     }
-    let reached = reachable(body);
+    let reached = reachable(body, Block::successors);
     if let Some(i) = (0..count).find(|i| !reached[*i]) {
         return Err(Invalid::Unreachable(BlockId(i as u32)));
+    }
+    let plainly = reachable(body, |b: &Block| b.terminator.successors());
+    let catch = |i: &usize| matches!(body.blocks[*i].terminator, Terminator::Catch { .. });
+    if let Some(i) = (0..count).find(|i| plainly[*i] && catch(i)) {
+        return Err(Invalid::CatchNotUnwinding(BlockId(i as u32)));
     }
     assigned_before_read(body)?;
     super::verify_own::owned_once(body)
 }
 
-/// Which blocks control reaches from `bb0`.
-fn reachable(body: &Body) -> Vec<bool> {
+/// Which blocks control reaches from `bb0`, going on to `next`'s blocks.
+fn reachable(body: &Body, next: impl Fn(&Block) -> Vec<BlockId>) -> Vec<bool> {
     let mut reached = vec![false; body.blocks.len()];
     let mut work = vec![0usize];
     while let Some(b) = work.pop() {
@@ -65,7 +73,7 @@ fn reachable(body: &Body) -> Vec<bool> {
             continue;
         }
         reached[b] = true;
-        work.extend(body.blocks[b].successors().iter().map(|s| s.0 as usize));
+        work.extend(next(&body.blocks[b]).iter().map(|s| s.0 as usize));
     }
     reached
 }
@@ -176,7 +184,11 @@ fn assigned_before_read(body: &Body) -> Result<(), Invalid> {
             }
             Terminator::Return => check(&have, Local(0))?,
             Terminator::Panic(message) => locals(message).try_for_each(|l| check(&have, l))?,
-            Terminator::Goto(_) | Terminator::Unreachable | Terminator::Resume => {}
+            Terminator::Catch { scope, .. } => check(&have, *scope)?,
+            Terminator::Goto(_)
+            | Terminator::Unreachable
+            | Terminator::Resume
+            | Terminator::Tick { .. } => {}
         }
     }
     Ok(())
@@ -340,5 +352,43 @@ mod tests {
             ],
         );
         assert_eq!(verify(&b), Ok(()));
+    }
+
+    #[test]
+    fn a_catch_reached_without_unwinding_is_rejected() {
+        let catch = Terminator::Catch {
+            scope: Local(1),
+            next: BlockId(1),
+        };
+        let b = body(
+            2,
+            vec![
+                block(vec![], catch),
+                block(vec![set(0, 1)], Terminator::Return),
+            ],
+        );
+        assert_eq!(verify(&b), Err(Invalid::CatchNotUnwinding(BlockId(0))));
+    }
+
+    #[test]
+    fn a_runtime_call_reading_an_unassigned_local_is_rejected() {
+        let call = Terminator::Call {
+            callee: crate::mir::Callee::Runtime(crate::mir::Op::Sleep),
+            args: vec![Operand::local(Local(2))],
+            dest: Local(0),
+            next: BlockId(1),
+            mutable: Vec::new(),
+        };
+        let b = body(
+            3,
+            vec![block(vec![], call), block(vec![], Terminator::Return)],
+        );
+        assert_eq!(
+            verify(&b),
+            Err(Invalid::ReadBeforeAssigned {
+                block: BlockId(0),
+                local: Local(2)
+            })
+        );
     }
 }

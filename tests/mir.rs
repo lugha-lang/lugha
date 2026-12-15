@@ -7,6 +7,9 @@
 #[allow(dead_code, unused_imports)]
 mod support;
 
+#[path = "common/cli.rs"]
+mod cli;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -64,4 +67,72 @@ fn lowered_programs_match_the_compiled_ones() {
     }
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
     assert!(lowered > 0, "no program lowered");
+}
+
+/// Tasks, a channel, a failing scope, `select` and a deadlock, with
+/// `std.task`'s sleep and yield: as compiled lughac runs it on one worker.
+const TASKS: &str = r#"import std.task;
+
+fun produce(tx: Sender<i64>, n: i64) {
+    for i in 0..n {
+        tx.send(i);
+    }
+    tx.close();
+}
+
+fun square(x: i64): i64 = x * x;
+
+fun fail(): i64 {
+    task.sleep(5);
+    panic("boom");
+}
+
+fun main(console: Console) {
+    let total = scope s {
+        let (tx, rx) = Chan<i64>.new(1);
+        s.spawn(produce(tx, 4));
+        let t = s.spawn(square(7));
+        let mut sum = 0;
+        for x of rx {
+            console.println("got {x}");
+            sum += x;
+        }
+        sum + t.join().unwrap()
+    };
+    console.println(total.debug());
+    let r = scope s {
+        s.spawn(fail());
+        task.sleep(100);
+        console.println("never");
+    };
+    match r {
+        .Ok(_) => console.println("ok"),
+        .Err(f) => console.println("{f.task} failed"),
+    }
+    let (tx, rx) = Chan<string>.new(0);
+    let picked = scope s {
+        s.spawn(fun() { task.yield_now(); tx.send("late"); }());
+        select {
+            v = rx.recv() => v,
+            after(50) => None,
+        }
+    };
+    console.println(picked.debug());
+    let (_, never) = Chan<i64>.new(0);
+    console.println("waiting");
+    never.recv();
+}
+"#;
+
+#[test]
+fn tasks_and_channels_run_as_on_one_worker() {
+    let dir = cli::TempDir::with(&[("main.la", TASKS.as_bytes())]);
+    let printed = "got 0\ngot 1\ngot 2\ngot 3\nOk(55)\nfail failed\nOk(Some(\"late\"))\nwaiting\n";
+    assert_eq!(
+        interpret(&dir.0.join("main.la")),
+        Interpreted::Ran {
+            stdout: printed.into(),
+            code: 101
+        }
+    );
 }

@@ -169,7 +169,10 @@ impl Rule<'_, '_> {
                     return Err(self.broken(Local(0), "returned without a value"));
                 }
             }
-            Terminator::Goto(_) | Terminator::Unreachable => {}
+            Terminator::Goto(_)
+            | Terminator::Unreachable
+            | Terminator::Tick { .. }
+            | Terminator::Catch { .. } => {}
         }
         Ok(())
     }

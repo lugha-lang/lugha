@@ -12,6 +12,13 @@ pub(super) type Value = Result<Option<Operand>, Unsupported>;
 impl Lowerer<'_> {
     /// Lowers `expr`.
     pub fn expr(&mut self, expr: &Expr) -> Value {
+        // A spawned call's part its spawner evaluated.
+        if let Some(name) = self.presets.get(&expr.id) {
+            let place = self
+                .named(name)
+                .expect("a spawn binds what it evaluates first");
+            return Ok(Some(Operand::Place(place)));
+        }
         match &expr.kind {
             ExprKind::Int(n) => match self.ty_of(expr)? {
                 Some(Ty::Int(ty)) => Ok(Some(Operand::Const(Const::Int(i128::from(*n), ty)))),
@@ -63,6 +70,9 @@ impl Lowerer<'_> {
             ExprKind::Match(scrutinee, arms) => self.match_(expr, scrutinee, arms),
             ExprKind::IfLet(if_let) => self.if_let(expr, if_let),
             ExprKind::Try(inner) => self.try_(inner),
+            ExprKind::Scope(scope) => self.scope_expr(expr, scope),
+            ExprKind::Spawn(scope, closure) => self.spawn(expr, scope.as_deref(), closure),
+            ExprKind::Select(arms) => self.select(expr, arms),
             other => Err(unsupported(describe(other), expr.span)),
         }
     }
@@ -157,6 +167,9 @@ impl Lowerer<'_> {
             return value;
         }
         if let Some(value) = self.builtin_call(call, callee, args) {
+            return value;
+        }
+        if let Some(value) = self.runtime_call(call, callee, args) {
             return value;
         }
         if let ExprKind::Field(base, name) = &callee.kind
@@ -335,7 +348,6 @@ fn describe(kind: &ExprKind) -> &'static str {
         ExprKind::Closure(_) => "a closure",
         ExprKind::StructLit(_) => "a collection literal",
         ExprKind::Pass(..) => "an extern argument",
-        ExprKind::Spawn(..) | ExprKind::Scope(_) | ExprKind::Select(_) => "a task",
         ExprKind::Shield(_) => "`shield`",
         _ => "this expression",
     }

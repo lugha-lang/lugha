@@ -17,7 +17,7 @@ use super::CodegenError;
 use super::lower::{Lowerer, POSITIONED};
 use super::scope::Local;
 use super::value::Value;
-use crate::ast::{Expr, ExprKind, spawned_call};
+use crate::ast::{Expr, ExprKind, evaluated_first, spawned_call, task_name};
 use crate::check::Type;
 
 impl<'ctx> Lowerer<'ctx> {
@@ -341,59 +341,6 @@ impl<'ctx> Lowerer<'ctx> {
             .expect(POSITIONED);
         self.branch(go_on);
         self.builder.position_at_end(go_on);
-    }
-}
-
-/// A task's name before `t.name(…)`: the called function's simple name,
-/// `closure` for a closure called on the spot.
-fn task_name(call: &Expr) -> &str {
-    let ExprKind::Call(callee, _) = &call.kind else {
-        return "task";
-    };
-    match &callee.kind {
-        ExprKind::Name(name) => name,
-        ExprKind::Field(_, name) => &name.name,
-        ExprKind::Closure(_) => "closure",
-        _ => "task",
-    }
-}
-
-/// The parts of a spawned call that the spawning thread evaluates first
-/// (each is lowered through `expr`, where `preset` finds it): every
-/// argument that computes something, a receiver that is a call
-/// (`make().run()`), and a callee that is neither a name, a member nor a
-/// closure literal (`fs[i](x)`, `pick()(x)`). Literals, names and closure
-/// literals evaluate the same in either thread (captures are copies), so
-/// they stay where they are.
-fn evaluated_first(call: &Expr) -> Vec<&Expr> {
-    let ExprKind::Call(callee, args) = &call.kind else {
-        unreachable!("the parser checked that `spawn` has a call")
-    };
-    let mut early = Vec::new();
-    match &callee.kind {
-        ExprKind::Field(base, _) if matches!(base.kind, ExprKind::Call(..)) => early.push(&**base),
-        ExprKind::Field(..) | ExprKind::Name(_) | ExprKind::Closure(_) => {}
-        _ => early.push(&**callee),
-    }
-    early.extend(args.iter().filter(|a| computed(a)));
-    early
-}
-
-/// Whether evaluating `e` could do something or differ by when it runs.
-fn computed(e: &Expr) -> bool {
-    match &e.kind {
-        ExprKind::Int(_)
-        | ExprKind::Float(_)
-        | ExprKind::Bool(_)
-        | ExprKind::Char(_)
-        | ExprKind::Str(_)
-        | ExprKind::Name(_)
-        | ExprKind::Closure(_) => false,
-        // `-1` is one literal.
-        ExprKind::Unary(crate::ast::UnOp::Neg, inner) => {
-            !matches!(inner.kind, ExprKind::Int(_) | ExprKind::Float(_))
-        }
-        _ => true,
     }
 }
 

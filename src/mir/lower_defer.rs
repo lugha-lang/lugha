@@ -67,6 +67,8 @@ impl Lowerer<'_> {
     pub fn run_defers(&mut self, to: usize) -> Result<(), Unsupported> {
         let saved = self.unwind;
         for depth in (to..self.defers.len()).rev() {
+            // A scope's body left early: its tasks first, then its defers.
+            self.leave_scopes_at(depth);
             let pending: Vec<Deferred> = self.defers[depth].iter().rev().cloned().collect();
             for deferred in pending {
                 if self.current.is_none() {
@@ -91,9 +93,23 @@ impl Lowerer<'_> {
     ) -> Value {
         let ended = self.end_block(value);
         self.defers.pop();
-        let pending = self.defers.iter().rev().find_map(|block| block.last());
-        self.set_unwind(pending.and_then(|d| d.chain));
+        self.set_unwind(self.unwind_here());
         ended
+    }
+
+    /// Where a panic goes from the innermost block lowered: the chain of
+    /// its innermost pending `defer`, else the catch of the innermost
+    /// scope whose body it is in.
+    fn unwind_here(&self) -> Option<BlockId> {
+        for depth in (0..self.defers.len()).rev() {
+            if let Some(deferred) = self.defers[depth].last() {
+                return deferred.chain;
+            }
+            if let Some(catch) = self.catch_at(depth) {
+                return Some(catch);
+            }
+        }
+        None
     }
 
     fn end_block(&mut self, value: Result<Option<(Operand, Option<&Expr>)>, Unsupported>) -> Value {
@@ -117,7 +133,7 @@ impl Lowerer<'_> {
 
     /// Makes `unwind` where a panic goes from here on, starting a new block
     /// if code already lowered into this one panics elsewhere.
-    fn set_unwind(&mut self, unwind: Option<BlockId>) {
+    pub(super) fn set_unwind(&mut self, unwind: Option<BlockId>) {
         let unwind = if self.unwinding { None } else { unwind };
         if unwind == self.unwind {
             return;

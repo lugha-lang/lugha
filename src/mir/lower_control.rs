@@ -25,6 +25,7 @@ impl Lowerer<'_> {
     pub fn scoped(&mut self, block: &Block) -> Value {
         self.scopes.push(Vec::new());
         let value = self.block_value(block);
+        self.keep_receivers(self.scopes.len() - 1);
         self.scopes.pop();
         value
     }
@@ -37,7 +38,7 @@ impl Lowerer<'_> {
     }
 
     /// [`Self::block_value`] before its defers run.
-    fn block_inner<'b>(
+    pub(super) fn block_inner<'b>(
         &mut self,
         block: &'b Block,
     ) -> Result<Option<(Operand, Option<&'b Expr>)>, Unsupported> {
@@ -79,6 +80,7 @@ impl Lowerer<'_> {
                 if let Some(value) = value {
                     self.assign_local(Local(0), Rvalue::Use(value));
                     self.run_defers(0)?;
+                    self.keep_receivers(0);
                     if self.current.is_some() {
                         self.terminate(Terminator::Return);
                     }
@@ -202,6 +204,7 @@ impl Lowerer<'_> {
         let head = self.block();
         self.goto(head);
         self.enter(head);
+        self.tick();
         let Some(cond) = self.expr(cond)? else {
             return Ok(());
         };
@@ -251,6 +254,7 @@ impl Lowerer<'_> {
         let head = self.block();
         self.goto(head);
         self.enter(head);
+        self.tick();
         let more = self.local(Ty::Bool, None);
         let test = if inclusive { BinOp::Le } else { BinOp::Lt };
         self.assign_local(
@@ -306,6 +310,10 @@ impl Lowerer<'_> {
         body: &Block,
     ) -> Result<(), Unsupported> {
         let element = match &self.checked_ty(array) {
+            crate::check::Type::Chan(crate::check::End::Recv, element) => {
+                let element = self.convert_value(element, array.span)?;
+                return self.for_of_receiver(label, var, array, element, body);
+            }
             crate::check::Type::Array(element)
                 if !self.checked.iterations.contains_key(&array.id) =>
             {
@@ -331,6 +339,7 @@ impl Lowerer<'_> {
         let head = self.block();
         self.goto(head);
         self.enter(head);
+        self.tick();
         let more = self.temp(
             Ty::Bool,
             Rvalue::Binary(BinOp::Lt, i64_ty.clone(), Operand::local(counter), len),
@@ -373,6 +382,7 @@ impl Lowerer<'_> {
         let (head, exit) = (self.block(), self.block());
         self.goto(head);
         self.enter(head);
+        self.tick();
         self.in_loop(label, head, exit, result, body)?;
         if ty.is_none() {
             // Nothing breaks out: control never gets past the loop.
@@ -437,7 +447,12 @@ impl Lowerer<'_> {
     }
 
     /// The end of an arm: its value into `result`, then on to `join`.
-    fn arm_end(&mut self, value: Option<Operand>, result: Option<Local>, join: super::BlockId) {
+    pub(super) fn arm_end(
+        &mut self,
+        value: Option<Operand>,
+        result: Option<Local>,
+        join: super::BlockId,
+    ) {
         if let (Some(value), Some(result)) = (value, result) {
             self.assign_local(result, Rvalue::Use(value));
         }

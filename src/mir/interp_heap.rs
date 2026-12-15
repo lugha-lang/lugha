@@ -23,6 +23,14 @@ pub(super) enum Contents {
     Items(Vec<Value>),
     /// A recursive enum's slot.
     Boxed(Value),
+    /// A task's handle: the task, and what `join` gives once it has
+    /// finished.
+    Task(usize, Option<Value>),
+    /// A channel, which its senders hold.
+    Chan(Box<super::interp_chans::Chan>),
+    /// A channel's receiving end, holding the channel: when it goes, the
+    /// channel is unread.
+    Recv(ObjRef),
 }
 
 #[derive(Debug)]
@@ -44,6 +52,8 @@ pub(super) struct Heap {
     pub copied: u64,
     /// The constants' values, each holding one holder until the run ends.
     pub globals: std::collections::HashMap<String, Value>,
+    /// Senders an unread channel let go of, for the scheduler to wake.
+    pub woken: Vec<super::interp_chans::Waiter>,
 }
 
 impl Heap {
@@ -142,13 +152,51 @@ impl Heap {
             slot.generation += 1;
             self.free.push(r.index);
             self.live -= 1;
-            match &contents {
-                Contents::Text(_) => {}
+            match contents {
+                Contents::Text(_) | Contents::Task(_, None) => {}
                 Contents::Items(items) => items.iter().for_each(|v| objects(v, &mut work)),
-                Contents::Boxed(inner) => objects(inner, &mut work),
+                Contents::Boxed(inner) | Contents::Task(_, Some(inner)) => {
+                    objects(&inner, &mut work)
+                }
+                Contents::Chan(chan) => {
+                    chan.buf.iter().for_each(|v| objects(v, &mut work));
+                    chan.sendq.iter().for_each(|(_, v)| objects(v, &mut work));
+                }
+                // The last receiving end: the channel lets go of what it
+                // buffers, and its waiting senders go on, their values
+                // dropped.
+                Contents::Recv(chan) => {
+                    let Some(Contents::Chan(c)) = self.slots[chan.index as usize].contents.as_mut()
+                    else {
+                        return Err(Stop::Bug("a receiving end without its channel".into()));
+                    };
+                    c.unread = true;
+                    for v in std::mem::take(&mut c.buf) {
+                        objects(&v, &mut work);
+                    }
+                    for (w, v) in std::mem::take(&mut c.sendq) {
+                        objects(&v, &mut work);
+                        self.woken.push(w);
+                    }
+                    work.push(chan);
+                }
             }
         }
         Ok(())
+    }
+
+    /// The channel `value`, a sender or a receiving end, holds.
+    pub fn chan(&mut self, value: &Value) -> Result<&mut super::interp_chans::Chan, Stop> {
+        let &Value::Obj(mut r) = value else {
+            return Err(Stop::Bug(format!("a channel that is {value:?}")));
+        };
+        if let Contents::Recv(chan) = self.get(r)? {
+            r = *chan;
+        }
+        match self.get_mut(r)? {
+            Contents::Chan(chan) => Ok(chan),
+            other => Err(Stop::Bug(format!("a channel that is {other:?}"))),
+        }
     }
 
     /// `r`, or a copy of it when something else holds it too, so that it
@@ -164,9 +212,9 @@ impl Heap {
             self.copied += items.len() as u64;
         }
         match &contents {
-            Contents::Text(_) => {}
             Contents::Items(items) => items.iter().try_for_each(|v| self.retain(v))?,
             Contents::Boxed(inner) => self.retain(inner)?,
+            _ => {}
         }
         self.slots[r.index as usize].count -= 1;
         match self.alloc(contents) {

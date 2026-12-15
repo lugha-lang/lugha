@@ -72,7 +72,7 @@ impl Lowerer<'_> {
                 let mut fields = Vec::new();
                 for (field, t) in self.fields(ty, span)? {
                     self.shape(&t, span, shapes)?;
-                    fields.push((field, self.convert_value(&t, span)?));
+                    fields.push((field, self.shape_ty(&t, span)?));
                 }
                 Shape::Struct {
                     bare: bare(key),
@@ -86,7 +86,7 @@ impl Lowerer<'_> {
                     let mut types = Vec::new();
                     for t in &payloads {
                         self.shape(t, span, shapes)?;
-                        types.push(self.convert_value(t, span)?);
+                        types.push(self.shape_ty(t, span)?);
                     }
                     variants.push((variant, types));
                 }
@@ -95,6 +95,14 @@ impl Lowerer<'_> {
         };
         shapes.0.insert(name, shape);
         Ok(())
+    }
+
+    /// A part's type in a debug form's shape: an interface's by name.
+    fn shape_ty(&self, ty: &Type, span: Span) -> Result<Ty, Unsupported> {
+        match ty {
+            Type::Interface(..) => Ok(Ty::Interface(ty.to_string())),
+            _ => self.convert_value(ty, span),
+        }
     }
 
     /// `base.push(v)`, `base.pop()` or `base.clear()` on an array.

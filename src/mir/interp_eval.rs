@@ -166,7 +166,7 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
                 Value::Obj(r) => match heap.get(*r)? {
                     Contents::Items(items) => items.len(),
                     Contents::Text(text) => text.len(),
-                    Contents::Boxed(_) => return Err(Stop::Bug("`len` of a box".into())),
+                    other => return Err(Stop::Bug(format!("`len` of {other:?}"))),
                 },
                 Value::Str(text) => text.len(),
                 other => return Err(Stop::Bug(format!("`len` of {other:?}"))),

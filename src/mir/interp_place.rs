@@ -48,7 +48,7 @@ pub(super) fn read_place(frame: &Frame, heap: &Heap, place: &Place) -> Result<Va
                 }
                 // A string's byte, the last step: nothing projects into a `u8`.
                 Contents::Text(text) => return byte(frame, text, *at),
-                Contents::Boxed(_) => return Err(bug(step, value)),
+                _ => return Err(bug(step, value)),
             },
             (Projection::Index(at), Value::Str(text)) => return byte(frame, text, *at),
             (Projection::Capture { index, .. }, Value::Obj(r)) => match heap.get(*r)? {

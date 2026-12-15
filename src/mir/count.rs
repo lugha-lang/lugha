@@ -25,7 +25,14 @@ use crate::span::Span;
 pub(super) fn holds_counts(ty: &Ty, checked: &Checked) -> bool {
     match ty {
         // A closure's environment is counted; a named function's is none.
-        Ty::Str | Ty::Array(_) | Ty::Fun(..) | Ty::Env(_) => true,
+        Ty::Str
+        | Ty::Array(_)
+        | Ty::Fun(..)
+        | Ty::Env(_)
+        | Ty::Task(_)
+        | Ty::Sender(_)
+        | Ty::Receiver(_)
+        | Ty::Interface(_) => true,
         Ty::Option(inner) => holds_counts(inner, checked),
         Ty::Struct(name) | Ty::Enum(name) => named_counts(name, checked, &mut Vec::new()),
         _ => false,
@@ -35,7 +42,7 @@ pub(super) fn holds_counts(ty: &Ty, checked: &Checked) -> bool {
 /// [`holds_counts`] for a checked type.
 fn type_counts(ty: &Type, checked: &Checked, visiting: &mut Vec<String>) -> bool {
     match ty {
-        Type::String | Type::Array(_) | Type::Fun(..) => true,
+        Type::String | Type::Array(_) | Type::Fun(..) | Type::Task(_) | Type::Chan(..) => true,
         Type::Option(inner) => type_counts(inner, checked, visiting),
         Type::Struct(..) | Type::Enum(..) => named_counts(&ty.to_string(), checked, visiting),
         _ => false,
@@ -117,7 +124,7 @@ impl Pass<'_, '_> {
                 (step, ty) => self.part(&ty.to_string(), step),
             };
         }
-        super::lower::convert(&at, Span { start: 0, end: 0 })
+        super::lower_types::convert(&at, Span { start: 0, end: 0 })
             .ok()
             .flatten()
             .expect("lowering converted the type of every place it reads or writes")
@@ -424,7 +431,9 @@ fn retarget(terminator: &mut Terminator, old: BlockId, new: BlockId) {
             swap(then);
             swap(else_);
         }
-        Terminator::Call { next, .. } => swap(next),
+        Terminator::Call { next, .. }
+        | Terminator::Tick { next }
+        | Terminator::Catch { next, .. } => swap(next),
         Terminator::SwitchVariant {
             targets, otherwise, ..
         } => {

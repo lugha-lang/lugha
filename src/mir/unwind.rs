@@ -27,9 +27,13 @@ pub(super) fn may_panic(statement: &Statement) -> bool {
     }
 }
 
-/// Whether `terminator` can panic: a call, or `panic` itself.
+/// Whether `terminator` can panic: a call, `panic` itself, or a
+/// preemption point, where a cancelled task starts unwinding.
 pub(super) fn terminator_may_panic(terminator: &Terminator) -> bool {
-    matches!(terminator, Terminator::Call { .. } | Terminator::Panic(_))
+    matches!(
+        terminator,
+        Terminator::Call { .. } | Terminator::Panic(_) | Terminator::Tick { .. }
+    )
 }
 
 fn rvalue_may_panic(rvalue: &Rvalue) -> bool {
@@ -278,7 +282,9 @@ fn renumber_terminator(terminator: &mut Terminator, new: &impl Fn(BlockId) -> Bl
             *then = new(*then);
             *else_ = new(*else_);
         }
-        Terminator::Call { next, .. } => *next = new(*next),
+        Terminator::Call { next, .. }
+        | Terminator::Tick { next }
+        | Terminator::Catch { next, .. } => *next = new(*next),
         Terminator::SwitchVariant {
             targets, otherwise, ..
         } => {

@@ -100,6 +100,7 @@ impl Lowerer<'_> {
         let head = self.block();
         self.goto(head);
         self.enter(head);
+        self.tick();
         let Some((place, ty)) = self.scrutinee(scrutinee)? else {
             return Ok(());
         };
@@ -384,7 +385,7 @@ impl Lowerer<'_> {
 
 /// The integer type of a literal or range pattern's scrutinee.
 fn int_of(ty: &Type, span: crate::span::Span) -> Result<IntTy, Unsupported> {
-    match super::lower::convert(ty, span)? {
+    match super::lower_types::convert(ty, span)? {
         Some(Ty::Int(int)) => Ok(int),
         _ => Err(unsupported("a pattern of this type", span)),
     }

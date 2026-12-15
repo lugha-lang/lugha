@@ -25,7 +25,10 @@ impl Lowerer<'_> {
     ) -> Result<Body, Unsupported> {
         let entry = self.block();
         self.current = Some(entry);
-        if let Some(value) = self.block_value(block)? {
+        self.tick();
+        let value = self.block_value(block)?;
+        self.keep_receivers(0);
+        if let Some(value) = value {
             self.assign_local(Local(0), Rvalue::Use(value));
             self.terminate(Terminator::Return);
         }
@@ -94,7 +97,7 @@ impl Lowerer<'_> {
         }
         let wrapper = format!("$ref.{name}");
         let mut inner = Lowerer::new(self.checked, self.funs);
-        let ret = super::lower::convert(&self.concrete(&ret), expr.span)?.unwrap_or(Ty::Unit);
+        let ret = super::lower_types::convert(&self.concrete(&ret), expr.span)?.unwrap_or(Ty::Unit);
         inner.local(ret, None);
         inner.local(Ty::Env(None), None);
         let mut args = Vec::new();
@@ -156,6 +159,12 @@ impl Lowerer<'_> {
     /// `fun(x) = …`: its body, lowered now, and a value whose environment
     /// holds copies of what it mentions, in order of first mention.
     pub fn closure(&mut self, expr: &Expr, closure: &Closure) -> Value {
+        self.closure_with(expr, closure, &[])
+    }
+
+    /// [`Self::closure`], capturing the names `hidden` too: a spawned
+    /// call's arguments, evaluated by the spawner.
+    pub fn closure_with(&mut self, expr: &Expr, closure: &Closure, hidden: &[String]) -> Value {
         let Type::Fun(params, ret) = self.checked_ty(expr) else {
             return Err(unsupported("a closure of a non-function type", expr.span));
         };
@@ -163,18 +172,20 @@ impl Lowerer<'_> {
         self.closure_count += 1;
         let mut inner = Lowerer::new(self.checked, self.funs);
         inner.subst = self.subst.clone();
+        inner.presets = self.presets.clone();
         inner.name = name.clone();
         inner.ret = self.concrete(&ret);
-        let ret_ty = super::lower::convert(&inner.ret, expr.span)?.unwrap_or(Ty::Unit);
+        let ret_ty = super::lower_types::convert(&inner.ret, expr.span)?.unwrap_or(Ty::Unit);
         inner.local(ret_ty.clone(), None);
         inner.local(Ty::Env(Some(name.clone())), None);
         let mut captures = Vec::new();
-        let names = self
+        let mut names = self
             .checked
             .captures
             .get(&expr.id)
             .cloned()
             .unwrap_or_default();
+        names.extend(hidden.iter().cloned());
         for captured in &names {
             let Some(outer) = self.named(captured) else {
                 return Err(unsupported(&format!("capturing `{captured}`"), expr.span));

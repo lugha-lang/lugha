@@ -8,15 +8,20 @@
 
 mod count;
 mod interp;
+mod interp_chans;
 mod interp_debug;
 mod interp_eval;
 mod interp_heap;
 mod interp_numbers;
 mod interp_place;
+mod interp_scopes;
+mod interp_spawn;
+mod interp_tasks;
 mod interp_text;
 mod lower;
 mod lower_builtins;
 mod lower_calls;
+mod lower_channels;
 mod lower_closures;
 mod lower_consts;
 mod lower_control;
@@ -29,7 +34,10 @@ mod lower_methods;
 mod lower_mut_loop;
 mod lower_numbers;
 mod lower_operators;
+mod lower_tasks;
 mod lower_text;
+mod lower_types;
+mod ops;
 mod print;
 mod reads;
 mod rvalue;
@@ -40,6 +48,7 @@ mod verify_own;
 
 pub use interp::{Stop, run};
 pub use lower::lower;
+pub use ops::{Arm, Op};
 pub use print::print;
 pub use rvalue::{
     Aggregate, BinOp, Const, Conversion, NumberOp, Operand, Rvalue, Shape, Shapes, UnOp,
@@ -190,6 +199,8 @@ pub enum Callee {
     Print { newline: bool },
     /// The function value at the place: its body, its captures first.
     Value(Place),
+    /// An operation of the runtime's: one that may pause the task.
+    Runtime(Op),
 }
 
 /// How a block ends.
@@ -225,6 +236,18 @@ pub enum Terminator {
     /// Control never gets here: after a `match` whose arms cover every
     /// value. Reaching it is a bug in lughac.
     Unreachable,
+    /// A preemption point, in a program that spawns: at a body's start and
+    /// a loop's head. A task whose turn is spent gives way here, and a
+    /// cancelled one starts unwinding.
+    Tick {
+        next: BlockId,
+    },
+    /// The end of a scope's unwinding, reached only from cleanup: a panic
+    /// of the body fails the scope `scope` holds, and unwinding stops.
+    Catch {
+        scope: Local,
+        next: BlockId,
+    },
 }
 
 impl Terminator {
@@ -233,7 +256,9 @@ impl Terminator {
         match self {
             Terminator::Goto(b) => vec![*b],
             Terminator::Branch { then, else_, .. } => vec![*then, *else_],
-            Terminator::Call { next, .. } => vec![*next],
+            Terminator::Call { next, .. }
+            | Terminator::Tick { next }
+            | Terminator::Catch { next, .. } => vec![*next],
             Terminator::SwitchVariant {
                 targets, otherwise, ..
             } => targets

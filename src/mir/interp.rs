@@ -10,6 +10,7 @@ use std::rc::Rc;
 use super::interp_eval::evaluate;
 use super::interp_heap::{Heap, ObjRef};
 use super::interp_place::{items, lend, read, read_place, take, write};
+use super::interp_tasks::{Outcome, Sched};
 use super::lower_consts::CONST_PREFIX;
 use super::{Body, Callee, Local, Place, Statement, Terminator};
 
@@ -61,7 +62,7 @@ pub(super) enum Value {
 pub(super) struct Frame<'a> {
     pub body: &'a Body,
     pub locals: Vec<Value>,
-    block: usize,
+    pub block: usize,
     /// Where the value of the call this frame is waiting on goes.
     waiting: Option<Local>,
     /// Where a panic in that call goes on unwinding in this frame.
@@ -80,10 +81,13 @@ pub(super) struct Frame<'a> {
 /// the run takes too many steps; [`Stop::Bug`] when the MIR is wrong.
 pub fn run(bodies: &[Body], out: &mut dyn Write) -> Result<i32, Stop> {
     let main = find(bodies, "main");
-    let mut args = Vec::new();
-    if main.params == 1 {
-        args.push(Value::Console);
-    }
+    // A `Console`, and the root scope, scope 0.
+    let args = (1..=main.params as usize)
+        .map(|i| match main.locals[i].ty {
+            super::Ty::Scope => Value::Int(0),
+            _ => Value::Console,
+        })
+        .collect();
     // The constants, in the order they are computed, then `main`.
     let mut starts: Vec<(&Body, Vec<Value>)> = (bodies.iter())
         .filter(|b| b.name.starts_with(CONST_PREFIX))
@@ -98,74 +102,72 @@ pub fn run(bodies: &[Body], out: &mut dyn Write) -> Result<i32, Stop> {
         heap: Heap::default(),
         stack: vec![frame(first, args)],
         stack_bytes: first.frame_bytes,
-        panicking: None,
+        unwinding: None,
+        sched: Sched::new(),
     };
     let mut steps = 0u64;
+    let mut flow = Ok(Flow::Next);
     loop {
-        let top = run
-            .stack
-            .last()
-            .expect("main's frame is there until it ends");
-        steps += top.body.blocks[top.block].statements.len() as u64 + 1;
-        if steps + run.heap.copied > MAX_STEPS {
-            return Err(Stop::TooLong);
-        }
-        match run.block() {
-            Ok(Flow::Next) => {}
+        flow = match flow {
+            Ok(Flow::Next) => {
+                let top = run.stack.last().expect("a running task has a frame");
+                steps += top.body.blocks[top.block].statements.len() as u64 + 1;
+                if steps + run.heap.copied > MAX_STEPS {
+                    return Err(Stop::TooLong);
+                }
+                run.block()
+            }
+            Ok(Flow::Pause) => run.switch(),
             Ok(Flow::Start) => {
                 let (body, args) = starts.pop().expect("`main` comes after the constants");
                 run.stack_bytes = body.frame_bytes;
                 run.stack.push(frame(body, args));
+                Ok(Flow::Next)
             }
-            Ok(Flow::Exit(code)) => return run.finish().map(|()| code),
-            Ok(Flow::Resume) => {
-                if let Some(stop) = run.leave() {
-                    return stop;
-                }
-            }
-            Err(Stop::Panic(message)) => {
-                // A panic while unwinding ends the program at once, as a
-                // compiled one's second panic does.
-                if let Some(first) = run.panicking.take() {
-                    return Err(Stop::Panic(first));
-                }
-                run.panicking = Some(message);
-                let top = run.stack.last_mut().expect("the panicking frame is live");
-                match top.body.blocks[top.block].unwind {
-                    Some(cleanup) => top.block = cleanup.0 as usize,
-                    None => {
-                        if let Some(stop) = run.leave() {
-                            return stop;
-                        }
-                    }
-                }
-            }
+            Ok(Flow::End(end)) => return end,
+            Ok(Flow::Resume) => run.leave(),
+            Ok(Flow::Cancel) => run.unwind(Unwinding::Cancel),
+            Err(Stop::Panic(message)) => run.unwind(Unwinding::Panic(message)),
             Err(other) => return Err(other),
-        }
+        };
     }
 }
 
+/// Why a task unwinds.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum Unwinding {
+    /// A panic, with its message.
+    Panic(String),
+    /// A cancellation: silent, and stopped at the scope that made it.
+    Cancel,
+}
+
 /// How running a block ended.
-enum Flow {
+pub(super) enum Flow {
     /// Go on with the top frame's block.
     Next,
-    /// `main` returned this exit code.
-    Exit(i32),
+    /// The run is over: `main` returned this exit code, or it stopped.
+    End(Result<i32, Stop>),
+    /// The running task waits, yields or has ended: another runs.
+    Pause,
+    /// The running task starts unwinding from here, cancelled.
+    Cancel,
     /// A constant's value is kept: the next constant, or `main`, starts.
     Start,
     /// A cleanup block finished: unwinding goes on in the caller.
     Resume,
 }
 
-/// A run in progress.
-struct Run<'a, 'o> {
-    bodies: &'a [Body],
+/// A run in progress: the running task's frames, and every task.
+pub(super) struct Run<'a, 'o> {
+    pub bodies: &'a [Body],
     out: &'o mut dyn Write,
-    heap: Heap,
-    stack: Vec<Frame<'a>>,
-    stack_bytes: u64,
-    /// The message of the panic being unwound, if any.
-    panicking: Option<String>,
+    pub heap: Heap,
+    pub stack: Vec<Frame<'a>>,
+    pub stack_bytes: u64,
+    /// Why the running task unwinds, if it does.
+    pub unwinding: Option<Unwinding>,
+    pub sched: Sched<'a>,
 }
 
 impl<'a> Run<'a, '_> {
@@ -271,6 +273,7 @@ impl<'a> Run<'a, '_> {
                         top.block = next.0 as usize;
                         self.stack.push(frame(callee, args));
                     }
+                    Callee::Runtime(op) => return self.runtime(op, args, *dest, *next, false),
                     Callee::Print { newline } => {
                         print(self.out, heap, &args[1], *newline)?;
                         write(top, heap, &Place::local(*dest), Value::Unit)?;
@@ -283,6 +286,8 @@ impl<'a> Run<'a, '_> {
                 return Err(Stop::Panic(heap.text(&message)?.to_string()));
             }
             Terminator::Resume => return Ok(Flow::Resume),
+            Terminator::Tick { next } => return self.tick(*next),
+            Terminator::Catch { scope, next } => return self.catch(*scope, *next),
             Terminator::Unreachable => {
                 return Err(Stop::Bug(format!("`{}` reached `unreachable`", body.name)));
             }
@@ -299,17 +304,22 @@ impl<'a> Run<'a, '_> {
                         caller.unwind = None;
                         caller.locals[dest.0 as usize] = value;
                     }
+                    // A spawned task's call returned.
+                    None if self.sched.current != 0 => {
+                        return self.task_done(Outcome::Returned(value));
+                    }
                     // A constant's body: its value is kept for the run.
                     None if let Some(key) = done.body.name.strip_prefix(CONST_PREFIX) => {
                         self.heap.globals.insert(key.to_string(), value);
                         return Ok(Flow::Start);
                     }
                     None => {
-                        return Ok(Flow::Exit(match value {
-                            // A process's exit status is the low byte of what `main` returns.
+                        // A process's exit status is the low byte of what `main` returns.
+                        let code = match value {
                             Value::Int(code) => (code & 0xff) as i32,
                             _ => 0,
-                        }));
+                        };
+                        return self.main_done(Ok(code));
                     }
                 }
             }
@@ -317,32 +327,59 @@ impl<'a> Run<'a, '_> {
         Ok(Flow::Next)
     }
 
+    /// The running task starts unwinding from the top frame's block. A
+    /// panic while it unwinds ends the program at once, as a compiled
+    /// one's second panic does.
+    fn unwind(&mut self, why: Unwinding) -> Result<Flow, Stop> {
+        if let Some(first) = self.unwinding.take() {
+            let message = match first {
+                Unwinding::Panic(message) => message,
+                Unwinding::Cancel => message_of(why),
+            };
+            return Ok(Flow::End(Err(Stop::Panic(message))));
+        }
+        self.unwinding = Some(why);
+        let top = self.stack.last_mut().expect("the unwinding frame is live");
+        match top.body.blocks[top.block].unwind {
+            Some(cleanup) => {
+                top.block = cleanup.0 as usize;
+                Ok(Flow::Next)
+            }
+            None => self.leave(),
+        }
+    }
+
     /// Leaves the top frame while unwinding and goes on in the first caller
-    /// whose call has an unwind block; past `main`, the run ends with the
-    /// panic, once nothing is left live.
-    fn leave(&mut self) -> Option<Result<i32, Stop>> {
+    /// whose call has an unwind block. Past a spawned task's first frame,
+    /// the task has ended; past `main`'s, the run ends with the panic,
+    /// once nothing is left live.
+    fn leave(&mut self) -> Result<Flow, Stop> {
         loop {
             let done = self.stack.pop().expect("a frame unwinds only while live");
             self.stack_bytes -= done.body.frame_bytes;
             let Some(caller) = self.stack.last_mut() else {
-                let message = self.panicking.take().unwrap_or_default();
-                return Some(self.finish().and(Err(Stop::Panic(message))));
+                let why = self.unwinding.take().unwrap_or(Unwinding::Cancel);
+                if self.sched.current != 0 {
+                    return self.task_done(match why {
+                        Unwinding::Panic(message) => Outcome::Panicked(message),
+                        Unwinding::Cancel => Outcome::Cancelled,
+                    });
+                }
+                return self.main_done(Err(Stop::Panic(message_of(why))));
             };
             caller.waiting = None;
             // What a `mut` parameter held when the panic left goes back:
             // the caller's cleanup and `defer`s see the call's changes.
-            if let Err(stop) = give_back(caller, &mut self.heap, &done) {
-                return Some(Err(stop));
-            }
+            give_back(caller, &mut self.heap, &done)?;
             if let Some(cleanup) = caller.unwind.take() {
                 caller.block = cleanup.0 as usize;
-                return None;
+                return Ok(Flow::Next);
             }
         }
     }
 
     /// The end of the run: every object must have been let go of.
-    fn finish(&mut self) -> Result<(), Stop> {
+    pub(super) fn finish(&mut self) -> Result<(), Stop> {
         for (_, value) in std::mem::take(&mut self.heap.globals) {
             self.heap.release(value)?;
         }
@@ -353,8 +390,16 @@ impl<'a> Run<'a, '_> {
     }
 }
 
+/// A panic's message; a cancellation has none.
+fn message_of(why: Unwinding) -> String {
+    match why {
+        Unwinding::Panic(message) => message,
+        Unwinding::Cancel => String::new(),
+    }
+}
+
 /// The body named `key`; lowering lowers every function a body calls.
-fn find<'a>(bodies: &'a [Body], key: &str) -> &'a Body {
+pub(super) fn find<'a>(bodies: &'a [Body], key: &str) -> &'a Body {
     bodies
         .iter()
         .find(|b| b.name == key)
@@ -362,7 +407,7 @@ fn find<'a>(bodies: &'a [Body], key: &str) -> &'a Body {
 }
 
 /// A new frame for `body`, its parameters set to `args`.
-fn frame(body: &Body, args: Vec<Value>) -> Frame<'_> {
+pub(super) fn frame(body: &Body, args: Vec<Value>) -> Frame<'_> {
     let mut locals = vec![Value::Unset; body.locals.len()];
     for (i, arg) in args.into_iter().enumerate() {
         locals[i + 1] = arg;

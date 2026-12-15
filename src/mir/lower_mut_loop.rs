@@ -38,6 +38,7 @@ impl Lowerer<'_> {
         let head = self.block();
         self.goto(head);
         self.enter(head);
+        self.tick();
         let len = self.temp(I64, Rvalue::Len(items.clone()));
         let more = self.temp(
             Ty::Bool,

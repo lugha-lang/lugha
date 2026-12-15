@@ -32,8 +32,14 @@ impl Lowerer<'_> {
             Ty::Bool => 1,
             Ty::Unit => 0,
             Ty::Str => 16,
-            Ty::Console | Ty::Array(_) | Ty::Env(_) => 8,
-            Ty::Enum(_) => 16,
+            Ty::Console
+            | Ty::Array(_)
+            | Ty::Env(_)
+            | Ty::Task(_)
+            | Ty::Sender(_)
+            | Ty::Receiver(_)
+            | Ty::Scope => 8,
+            Ty::Enum(_) | Ty::Interface(_) => 16,
             Ty::Option(inner) => 8 + self.bytes(inner),
             // A code pointer and an environment.
             Ty::Fun(..) => 16,
