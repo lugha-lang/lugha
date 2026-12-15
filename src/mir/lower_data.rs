@@ -41,7 +41,7 @@ impl Lowerer<'_> {
     /// `T { f: v, … }` or `T { f: v, ..base }`: the written fields in
     /// order, then `base`, as compiled code evaluates them.
     pub fn struct_literal(&mut self, expr: &Expr, lit: &StructLiteral) -> Value {
-        let ty = self.checked_ty(expr);
+        let ty = &self.checked_ty(expr);
         let fields = self.fields(ty, expr.span)?;
         let mut later: Vec<&Expr> = lit.fields.iter().map(|(_, e)| e).collect();
         later.extend(lit.base.as_deref());
@@ -93,7 +93,7 @@ impl Lowerer<'_> {
         if items.is_empty() {
             return Ok(Some(super::lower::unit()));
         }
-        let ty = self.checked_ty(expr);
+        let ty = &self.checked_ty(expr);
         let fields = self.fields(ty, expr.span)?;
         let Some(ops) = self.operands(items)? else {
             return Ok(None);
@@ -153,7 +153,7 @@ impl Lowerer<'_> {
             {
                 Some(name.clone())
             }
-            ExprKind::Field(base, variant) if *self.checked_ty(base) == Type::Unit => {
+            ExprKind::Field(base, variant) if self.checked_ty(base) == Type::Unit => {
                 Some(variant.name.clone())
             }
             _ => None,
@@ -162,7 +162,7 @@ impl Lowerer<'_> {
 
     /// Variant `variant` of `expr`'s enum type, its payloads `args`.
     pub fn construct(&mut self, expr: &Expr, variant: &str, args: &[Expr]) -> Value {
-        let ty = self.checked_ty(expr);
+        let ty = &self.checked_ty(expr);
         let variants = self.variants(ty, expr.span)?;
         let Some(index) = variants.iter().position(|(v, _)| v == variant) else {
             return Err(unsupported("a variant used as a function", expr.span));
@@ -190,7 +190,7 @@ impl Lowerer<'_> {
         if self.checked.callees.contains_key(&expr.id) {
             return Err(unsupported("a method used as a value", expr.span));
         }
-        let base_ty = self.checked_ty(base);
+        let base_ty = &self.checked_ty(base);
         match base_ty {
             Type::Unit => return self.construct(expr, &field.name, &[]),
             Type::Array(_) | Type::String if field.name == "len" => {
@@ -241,7 +241,7 @@ impl Lowerer<'_> {
                 None => Err(unsupported("an assignment to a constant", expr.span)),
             },
             ExprKind::Field(base, field) => {
-                let fields = self.fields(self.checked_ty(base), base.span)?;
+                let fields = self.fields(&self.checked_ty(base), base.span)?;
                 let index = field_index(&fields, &field.name, field)?;
                 let Some(place) = self.place_of(base)? else {
                     return Ok(None);
@@ -268,7 +268,7 @@ impl Lowerer<'_> {
     /// Refuses `base[…]` unless it indexes an array directly.
     fn indexable(&self, expr: &Expr, base: &Expr) -> Result<(), Unsupported> {
         let through = self.checked.through_index.contains(&expr.id);
-        match self.checked_ty(base) {
+        match &self.checked_ty(base) {
             Type::Array(_) | Type::String if !through => Ok(()),
             other => Err(unsupported(&format!("indexing a `{other}`"), expr.span)),
         }

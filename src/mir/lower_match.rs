@@ -159,7 +159,7 @@ impl Lowerer<'_> {
             return Ok(None);
         };
         let place = self.held_place(op, expr)?;
-        Ok(Some((place, self.checked_ty(expr).clone())))
+        Ok(Some((place, self.checked_ty(expr))))
     }
 
     /// `inner?`: the `Some` or `Ok` payload, or an early return of the

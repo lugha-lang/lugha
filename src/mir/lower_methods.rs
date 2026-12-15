@@ -34,7 +34,7 @@ impl Lowerer<'_> {
 
     /// `base.debug()`.
     fn debug(&mut self, base: &Expr) -> Value {
-        let ty = self.checked_ty(base).clone();
+        let ty = self.checked_ty(base);
         let mut shapes = Shapes::default();
         self.shape(&ty, base.span, &mut shapes)?;
         let of = self.value_ty(base)?;
@@ -96,7 +96,7 @@ impl Lowerer<'_> {
 
     /// `base.push(v)`, `base.pop()` or `base.clear()` on an array.
     fn array_method(&mut self, call: &Expr, base: &Expr, name: &str, args: &[Expr]) -> Value {
-        let Type::Array(element) = self.checked_ty(base).clone() else {
+        let Type::Array(element) = self.checked_ty(base) else {
             return Err(unsupported("a method call", call.span));
         };
         let Some(place) = self.place_of(base)? else {

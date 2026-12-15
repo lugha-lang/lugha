@@ -87,10 +87,9 @@ impl Lowerer<'_> {
 
     /// `inner as T` between integer types.
     fn cast(&mut self, expr: &Expr, inner: &Expr) -> Value {
-        let types = &self.checked.types;
         let integers = [inner, expr]
             .iter()
-            .all(|e| types[e.id.0 as usize].is_integer());
+            .all(|e| self.checked_ty(e).is_integer());
         if !integers {
             return Err(unsupported(
                 "`as` to or from a type other than an integer",
@@ -156,9 +155,13 @@ impl Lowerer<'_> {
         if let Some(variant) = self.constructed_variant(callee) {
             return self.construct(call, &variant, args);
         }
-        let generic = self.checked.instances.contains_key(&call.id);
+        // A generic function's instance, at the arguments this one gives.
+        let targs: Vec<crate::check::Type> = match self.checked.instances.get(&call.id) {
+            Some(args) => args.iter().map(|a| self.concrete(a)).collect(),
+            None => Vec::new(),
+        };
         let decl = match self.funs.get(key.as_str()) {
-            Some(decl) if !generic && decl.type_params.is_empty() => *decl,
+            Some(decl) if decl.type_params.len() == targs.len() => *decl,
             Some(_) => return Err(unsupported("a call of a generic function", call.span)),
             None => {
                 return Err(unsupported(
@@ -185,10 +188,12 @@ impl Lowerer<'_> {
             let later: Vec<&Expr> = args[i + 1..].iter().collect();
             operands.push(self.settle(value, &later, ty));
         }
-        if !self.called.contains(&key) {
-            self.called.push(key.clone());
+        let name = super::lower::instance_name(&key, &targs);
+        let instance = (key, targs);
+        if !self.called.contains(&instance) {
+            self.called.push(instance);
         }
-        self.finish_call(call, Callee::Fn(key), operands)
+        self.finish_call(call, Callee::Fn(name), operands)
     }
 
     /// `console.print(x)` or `console.println(x)` of an integer, a `bool`,
@@ -298,3 +303,7 @@ fn describe(kind: &ExprKind) -> &'static str {
         _ => "this expression",
     }
 }
+
+#[cfg(test)]
+#[path = "generics_tests.rs"]
+mod tests;

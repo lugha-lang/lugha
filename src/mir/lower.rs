@@ -36,12 +36,19 @@ pub fn lower(units: &[Unit], checked: &Checked) -> Result<Vec<Body>, Unsupported
         });
     }
     let mut bodies = Vec::new();
-    let mut queue = vec!["main".to_string()];
-    let mut seen: Vec<String> = queue.clone();
-    while let Some(key) = queue.pop() {
+    // Instances to lower: a function's key and its type arguments.
+    let mut queue: Vec<(String, Vec<Type>)> = vec![("main".to_string(), Vec::new())];
+    let mut seen = vec!["main".to_string()];
+    while let Some((key, args)) = queue.pop() {
         let decl = funs[&key];
         let mut lowerer = Lowerer::new(checked, &funs);
-        let body = lowerer.function(&key, decl)?;
+        lowerer.subst = decl
+            .type_params
+            .iter()
+            .map(|p| p.name.name.clone())
+            .zip(args.iter().cloned())
+            .collect();
+        let body = lowerer.function(&instance_name(&key, &args), decl)?;
         // The interpreter hands `main` a `Console` and nothing else.
         if key == "main"
             && let Some(p) = (0..decl.params.len()).find(|&i| body.locals[i + 1].ty != Ty::Console)
@@ -51,10 +58,11 @@ pub fn lower(units: &[Unit], checked: &Checked) -> Result<Vec<Body>, Unsupported
                 decl.params[p].name.span,
             ));
         }
-        for called in lowerer.called {
-            if !seen.contains(&called) {
-                seen.push(called.clone());
-                queue.insert(0, called);
+        for (key, args) in lowerer.called {
+            let name = instance_name(&key, &args);
+            if !seen.contains(&name) {
+                seen.push(name);
+                queue.insert(0, (key, args));
             }
         }
         bodies.push(body);
@@ -93,8 +101,11 @@ pub(super) struct Lowerer<'a> {
     /// Names in scope, innermost last.
     pub scopes: Vec<Vec<(String, Local)>>,
     pub loops: Vec<Loop>,
-    /// The functions this one calls, in order.
-    pub called: Vec<String>,
+    /// The instances this body calls, in order: keys and type arguments.
+    pub called: Vec<(String, Vec<Type>)>,
+    /// The instance's type parameters, by name, and the types replacing
+    /// them: every type lowering reads goes through it.
+    pub subst: HashMap<String, Type>,
     /// Locals assigned once, by [`Self::temp`], and never again: a value
     /// read from one can't be changed by what follows.
     pub fixed: std::collections::HashSet<Local>,
@@ -122,6 +133,7 @@ impl<'a> Lowerer<'a> {
             scopes: vec![Vec::new()],
             loops: Vec::new(),
             called: Vec::new(),
+            subst: HashMap::new(),
             fixed: std::collections::HashSet::new(),
             ret: Type::Unit,
             defers: Vec::new(),
@@ -133,12 +145,9 @@ impl<'a> Lowerer<'a> {
 
     /// Lowers function `decl`, whose key is `key`.
     fn function(&mut self, key: &str, decl: &FunDecl) -> Result<Body, Unsupported> {
-        if !decl.type_params.is_empty() {
-            return Err(unsupported("a generic function", decl.name.span));
-        }
         let ret = match &decl.ret {
             Some(t) => {
-                self.ret = self.checked.annotations[&t.span].clone();
+                self.ret = self.concrete(&self.checked.annotations[&t.span]);
                 self.written(t)?
             }
             None => Ty::Unit,
@@ -263,12 +272,21 @@ impl<'a> Lowerer<'a> {
 
     /// The checker's type of `expr`, as a MIR type; `None` for `Never`.
     pub fn ty_of(&self, expr: &Expr) -> Result<Option<Ty>, Unsupported> {
-        convert(self.checked_ty(expr), expr.span)
+        convert(&self.checked_ty(expr), expr.span)
     }
 
-    /// The checker's own type of `expr`.
-    pub fn checked_ty(&self, expr: &Expr) -> &'a Type {
-        &self.checked.types[expr.id.0 as usize]
+    /// The checker's own type of `expr`, in this instance.
+    pub fn checked_ty(&self, expr: &Expr) -> Type {
+        self.concrete(&self.checked.types[expr.id.0 as usize])
+    }
+
+    /// `ty` with this instance's type parameters replaced.
+    pub fn concrete(&self, ty: &Type) -> Type {
+        if self.subst.is_empty() {
+            ty.clone()
+        } else {
+            ty.substitute(&self.subst)
+        }
     }
 
     /// The variants of enum or `Option` type `ty`, with their payload
@@ -310,7 +328,8 @@ impl<'a> Lowerer<'a> {
             .annotations
             .get(&ty.span)
             .expect("the checker resolves every written type");
-        convert(resolved, ty.span)?.ok_or_else(|| unsupported("`Never` as a type", ty.span))
+        convert(&self.concrete(resolved), ty.span)?
+            .ok_or_else(|| unsupported("`Never` as a type", ty.span))
     }
 
     /// `operand` in a fresh local when `later` may change a local before
@@ -378,6 +397,16 @@ pub(super) fn convert(ty: &Type, span: Span) -> Result<Option<Ty>, Unsupported> 
 /// `ty` as a MIR type, which must have values.
 fn value(ty: &Type, span: Span) -> Result<Ty, Unsupported> {
     convert(ty, span)?.ok_or_else(|| unsupported("a value that never exists", span))
+}
+
+/// An instance's name, as codegen names its symbol: `size<string>`, or
+/// the key alone for a function without type parameters.
+pub(super) fn instance_name(key: &str, args: &[Type]) -> String {
+    if args.is_empty() {
+        return key.to_string();
+    }
+    let args: Vec<String> = args.iter().map(Type::to_string).collect();
+    format!("{key}<{}>", args.join(", "))
 }
 
 /// The prelude's `Console`.

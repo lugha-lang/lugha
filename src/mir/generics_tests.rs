@@ -1,0 +1,60 @@
+use crate::mir::test_util::{bodies, lowered, ran};
+
+const OBJECTIVE: &str = "struct Pair<A, B> { first: A, second: B }\n\nenum Tree<T> { Leaf, Node(Tree<T>, T, Tree<T>) }\n\nfun flip<A, B>(p: Pair<A, B>): Pair<B, A> = Pair { first: p.second, second: p.first };\n\nfun size<T>(t: Tree<T>): i64 = match t {\n    .Leaf => 0,\n    .Node(left, _, right) => size(left) + 1 + size(right),\n};\n\nfun main(console: Console) {\n    let p = flip(Pair { first: 1, second: \"one\" + \"\" });\n    console.println(p.first);\n    console.println(flip(p).second);\n    let words: Tree<string> = Tree.Node(Tree.Leaf, \"x\" + \"\", Tree.Node(Tree.Leaf, \"y\", Tree.Leaf));\n    console.println(size(words));\n    let floats: Tree<f64> = Tree.Node(Tree.Leaf, 2.5, Tree.Leaf);\n    console.println(size(floats));\n    console.println(words.debug());\n}\n";
+
+#[test]
+fn each_instance_is_its_own_body_and_runs_as_compiled_code() {
+    let names: Vec<String> = bodies(OBJECTIVE).into_iter().map(|b| b.name).collect();
+    assert_eq!(
+        names,
+        [
+            "main",
+            "flip<i64, string>",
+            "flip<string, i64>",
+            "size<string>",
+            "size<f64>"
+        ]
+    );
+    let printed = "one\none\n2\n1\nNode(Leaf, \"x\", Node(Leaf, \"y\", Leaf))\n";
+    assert_eq!(ran(OBJECTIVE), (printed.into(), 0));
+}
+
+#[test]
+fn an_instance_at_a_string_counts_where_one_at_an_integer_does_not() {
+    let src = "fun keep<T>(x: T): T { let y = x; y }\n\
+               fun main(console: Console) { console.println(keep(1)); console.println(keep(\"a\" + \"b\")); }";
+    let text = crate::mir::print(&bodies(src));
+    let body = |name: &str| {
+        let start = text.find(&format!("fn {name}(")).expect("lowered");
+        let rest = &text[start + 1..];
+        rest[..rest.find("\nfn ").unwrap_or(rest.len())].to_string()
+    };
+    assert!(!body("keep<i64>").contains("retain"), "{text}");
+    assert!(body("keep<string>").contains("retain"), "{text}");
+    assert_eq!(ran(src), ("1\nab\n".into(), 0));
+}
+
+#[test]
+fn instances_call_instances_at_their_own_parameters() {
+    let src = "struct Two<T> { a: T, b: T }\n\
+               fun both<T>(x: T): Two<T> = Two { a: x, b: x };\n\
+               fun twice<T>(x: T): Two<Two<T>> = both(both(x));\n\
+               fun pick<T>(xs: T[], i: i64): T = xs[i];\n\
+               fun depth<T>(n: i64, x: T): T = if n == 0 { x } else { depth(n - 1, x) };\n\
+               fun main(console: Console) { \
+               console.println(twice(\"s\" + \"\").debug()); \
+               console.println(pick<i64>([4, 5], 1)); \
+               console.println(depth(3, \"deep\" + \"\")); }";
+    let printed = "Two { a: Two { a: \"s\", b: \"s\" }, b: Two { a: \"s\", b: \"s\" } }\n5\ndeep\n";
+    assert_eq!(ran(src), (printed.into(), 0));
+}
+
+#[test]
+fn a_call_through_a_bound_stays_unsupported() {
+    let src = "fun show<T: Display>(x: T): string = x.show();\n\
+               fun main(console: Console) { console.println(show(1)); }";
+    match lowered(src) {
+        Err(e) => assert_eq!(e.what, "a method call"),
+        Ok(b) => panic!("lowered: {}", crate::mir::print(&b)),
+    }
+}

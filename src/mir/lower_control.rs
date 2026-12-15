@@ -279,7 +279,7 @@ impl Lowerer<'_> {
         array: &Expr,
         body: &Block,
     ) -> Result<(), Unsupported> {
-        let element = match self.checked_ty(array) {
+        let element = match &self.checked_ty(array) {
             crate::check::Type::Array(element)
                 if !self.checked.iterations.contains_key(&array.id) =>
             {
