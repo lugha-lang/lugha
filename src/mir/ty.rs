@@ -1,0 +1,75 @@
+//! The MIR's types: what a local holds.
+
+/// The types the MIR knows so far.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ty {
+    Int(IntTy),
+    Bool,
+    Unit,
+    Float(FloatTy),
+    /// `string`: immutable UTF-8 bytes.
+    Str,
+    /// `main`'s `Console`.
+    Console,
+    /// A struct or tuple, by its type as the checker shows it (`Pair<i64>`).
+    Struct(String),
+    /// An enum, by its type as the checker shows it.
+    Enum(String),
+    /// `Option<T>`: `None` is variant 0, `Some` variant 1.
+    Option(Box<Ty>),
+    Array(Box<Ty>),
+    /// A function value: its code, and a closure's environment.
+    Fun(Vec<Ty>, Box<Ty>),
+    /// A closure's counted environment: the named closure's, whose fields
+    /// are its captures, or any closure's, opaque, where none is named.
+    Env(Option<String>),
+}
+
+/// A float type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FloatTy {
+    F32,
+    F64,
+}
+
+impl FloatTy {
+    /// The type as Lugha writes it: `f32` or `f64`.
+    pub fn name(self) -> &'static str {
+        match self {
+            FloatTy::F32 => "f32",
+            FloatTy::F64 => "f64",
+        }
+    }
+}
+
+/// An integer type: its width in bits and whether it is signed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IntTy {
+    pub bits: u8,
+    pub signed: bool,
+}
+
+impl IntTy {
+    /// The smallest value of the type.
+    pub fn min(self) -> i128 {
+        if self.signed {
+            -(1i128 << (self.bits - 1))
+        } else {
+            0
+        }
+    }
+
+    /// The largest value of the type.
+    pub fn max(self) -> i128 {
+        if self.signed {
+            (1i128 << (self.bits - 1)) - 1
+        } else {
+            (1i128 << self.bits) - 1
+        }
+    }
+
+    /// The type as Lugha writes it: `i64`, `u8`.
+    pub fn name(self) -> String {
+        format!("{}{}", if self.signed { 'i' } else { 'u' }, self.bits)
+    }
+}
