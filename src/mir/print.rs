@@ -21,7 +21,7 @@ fn body(body: &Body) -> String {
         Ty::Unit => String::new(),
         other => format!(": {}", ty(other)),
     };
-    out.push_str(&format!("fn {}({}){ret}\n", body.name, params.join(", ")));
+    out.push_str(&format!("fun {}({}){ret}\n", body.name, params.join(", ")));
     for (i, local) in body
         .locals
         .iter()
@@ -216,14 +216,14 @@ mod tests {
                    while i < n { s += i; i += 1; }\n    s\n}\n\
                    fun main(console: Console) { console.println(sum_to(10)); }\n";
         let expected = "\
-fn main(_1: Console)
+fun main(_1: Console)
   let _2: i64
   let _3: ()
 bb0: _2 = call sum_to(const 10) -> bb1
 bb1: _3 = call Console.println(_1, _2) -> bb2
 bb2: _0 = const (); return
 
-fn sum_to(_1: i64): i64
+fun sum_to(_1: i64): i64
   let _2: i64  // i
   let _3: i64  // s
   let _4: bool
@@ -241,7 +241,7 @@ bb3: _0 = _3; return
                    for i in 0..=last {\n        total += (i * i) as i64;\n    }\n    \
                    console.println(total);\n}\n";
         let expected = "\
-fn main(_1: Console)
+fun main(_1: Console)
   let _2: i32  // last
   let _3: i64  // total
   let _4: i32
@@ -267,7 +267,7 @@ bb6: _4 = add _4, const 1; goto bb1
     fn data_and_patterns_print_with_places_and_switches() {
         let src = "enum Shape { Square(i64), Rect(i64, i64) }\nstruct Box { shape: Shape, count: i64 }\n\nfun area(s: Shape): i64 = match s {\n    .Square(n) => n * n,\n    .Rect(w, h) => w * h,\n};\n\nfun main(console: Console) {\n    let boxes = [Box { shape: Shape.Square(3), count: 2 }, Box { shape: Shape.Rect(2, 5), count: 1 }];\n    let mut total = 0;\n    for b of boxes { total += area(b.shape) * b.count; }\n    console.println(total);\n}\n";
         let expected = "\
-fn main(_1: Console)
+fun main(_1: Console)
   let _2: Shape
   let _3: Box
   let _4: Shape
@@ -292,7 +292,7 @@ bb5: _0 = const (); return
 bb6 (unwind bb7): _11 = add _11, const 1; goto bb1
 bb7: release _9; resume
 
-fn area(_1: Shape): i64
+fun area(_1: Shape): i64
   let _2: i64
   let _3: i64  // n
   let _4: i64
@@ -313,7 +313,7 @@ bb5: unreachable
     fn strings_and_floats_print_with_concat_and_text() {
         let src = "struct Item { name: string, price: f64 }\n\nfun label(i: Item): string = match i.name {\n    \"tea\" => \"hot\",\n    _ => \"cold\",\n};\n\nfun main(console: Console) {\n    let items = [Item { name: \"tea\", price: 2.5 }, Item { name: \"juice\", price: 1.25 }];\n    let mut total = 0.0;\n    let mut names = \"\";\n    for i of items {\n        total += i.price;\n        names += i.name;\n    }\n    console.println(\"{names} {names.len} {total} {label(items[1])}\");\n    console.println(\"ab\" < \"abc\");\n}\n";
         let expected = "\
-fn main(_1: Console)
+fun main(_1: Console)
   let _2: Item
   let _3: Item
   let _4: Item[]
@@ -352,7 +352,7 @@ bb8: release _5; release _7; release _8; resume
 bb9: release _5; release _20; resume
 bb10: release _23; resume
 
-fn label(_1: Item): string
+fun label(_1: Item): string
   let _2: string
   let _3: bool
 bb0: _3 = eq _1.name, const \"tea\"; branch _3 -> bb1, bb2
@@ -367,7 +367,7 @@ bb3: _0 = move _2; return
     fn a_panic_unwinds_through_cleanup_blocks() {
         let src = "fun check(n: i64): i64 {\n    if n > 2 { panic(\"too big\"); }\n    n\n}\n\nfun main(console: Console) {\n    let names = [\"a\" + \"b\", \"c\"];\n    for i in 0..5 {\n        let label = names[0] + \"!\";\n        console.println(check(i));\n        console.println(label);\n    }\n}\n";
         let expected = "\
-fn main(_1: Console)
+fun main(_1: Console)
   let _2: string
   let _3: string[]
   let _4: string[]  // names
@@ -393,7 +393,7 @@ bb8 (unwind bb9): _5 = add _5, const 1; goto bb1
 bb9: release _4; resume
 bb10: release _4; release _11; resume
 
-fn check(_1: i64): i64
+fun check(_1: i64): i64
   let _2: bool
 bb0: _2 = gt _1, const 2; branch _2 -> bb1, bb2
 bb1: panic const \"too big\"

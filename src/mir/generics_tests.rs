@@ -25,9 +25,9 @@ fn an_instance_at_a_string_counts_where_one_at_an_integer_does_not() {
                fun main(console: Console) { console.println(keep(1)); console.println(keep(\"a\" + \"b\")); }";
     let text = crate::mir::print(&bodies(src));
     let body = |name: &str| {
-        let start = text.find(&format!("fn {name}(")).expect("lowered");
+        let start = text.find(&format!("fun {name}(")).expect("lowered");
         let rest = &text[start + 1..];
-        rest[..rest.find("\nfn ").unwrap_or(rest.len())].to_string()
+        rest[..rest.find("\nfun ").unwrap_or(rest.len())].to_string()
     };
     assert!(!body("keep<i64>").contains("retain"), "{text}");
     assert!(body("keep<string>").contains("retain"), "{text}");

@@ -12,7 +12,7 @@ fn a_program_it_lowers_prints_as_blocks() {
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     assert_eq!(
         text(&out.stdout),
-        "fn main(): i32\n  let _1: i32\n  let _2: i32\nbb0: _1 = mul const 3, const 4; _2 = add const 2, _1; _0 = _2; return\n"
+        "fun main(): i32\n  let _1: i32\n  let _2: i32\nbb0: _1 = mul const 3, const 4; _2 = add const 2, _1; _0 = _2; return\n"
     );
     assert_eq!(dir.entries(), ["arith.la"]);
 }

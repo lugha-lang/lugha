@@ -12,7 +12,7 @@ fn a_panic_runs_the_pending_defers_of_every_frame() {
 #[test]
 fn chains_print_as_unwind_blocks() {
     let expected = "\
-fn main(_1: Console)
+fun main(_1: Console)
   let _2: i64
   let _3: i64
   let _4: bool
@@ -39,7 +39,7 @@ bb10: release _12; resume
 bb11: release _7; resume
 bb12: release _7; resume
 
-fn check(_1: Console, _2: i64): i64
+fun check(_1: Console, _2: i64): i64
   let _3: string
   let _4: string
   let _5: string  // label
