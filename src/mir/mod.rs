@@ -14,6 +14,7 @@ mod interp_heap;
 mod interp_place;
 mod interp_text;
 mod lower;
+mod lower_calls;
 mod lower_control;
 mod lower_data;
 mod lower_defer;

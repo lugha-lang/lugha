@@ -132,6 +132,11 @@ impl Lowerer<'_> {
         {
             return value;
         }
+        if let ExprKind::Field(base, name) = &callee.kind
+            && let Some(value) = self.method_call(call, base, name, args)
+        {
+            return value;
+        }
         if let ExprKind::Name(name) = &callee.kind
             && name == "panic"
             && !self.checked.callees.contains_key(&call.id)
@@ -160,8 +165,8 @@ impl Lowerer<'_> {
             Some(args) => args.iter().map(|a| self.concrete(a)).collect(),
             None => Vec::new(),
         };
-        let decl = match self.funs.get(key.as_str()) {
-            Some(decl) if decl.type_params.len() == targs.len() => *decl,
+        match self.funs.get(key.as_str()) {
+            Some(f) if f.owner.is_none() && f.decl.type_params.len() == targs.len() => {}
             Some(_) => return Err(unsupported("a call of a generic function", call.span)),
             None => {
                 return Err(unsupported(
@@ -169,31 +174,11 @@ impl Lowerer<'_> {
                     call.span,
                 ));
             }
-        };
-        if decl.params.len() != args.len() {
-            return Err(unsupported(
-                "a call leaving out default arguments",
-                call.span,
-            ));
         }
         if !matches!(callee.kind, ExprKind::Name(_) | ExprKind::Field(..)) {
             return Err(unsupported("a call of a computed function", call.span));
         }
-        let mut operands = Vec::new();
-        for (i, arg) in args.iter().enumerate() {
-            let ty = self.value_ty(arg)?;
-            let Some(value) = self.expr(arg)? else {
-                return Ok(None);
-            };
-            let later: Vec<&Expr> = args[i + 1..].iter().collect();
-            operands.push(self.settle(value, &later, ty));
-        }
-        let name = super::lower::instance_name(&key, &targs);
-        let instance = (key, targs);
-        if !self.called.contains(&instance) {
-            self.called.push(instance);
-        }
-        self.finish_call(call, Callee::Fn(name), operands)
+        self.call_instance(call, key, targs, None, args)
     }
 
     /// `console.print(x)` or `console.println(x)` of an integer, a `bool`,
@@ -235,7 +220,7 @@ impl Lowerer<'_> {
     }
 
     /// Ends the block with the call; its value is in a new local.
-    fn finish_call(&mut self, call: &Expr, callee: Callee, args: Vec<super::Operand>) -> Value {
+    pub fn finish_call(&mut self, call: &Expr, callee: Callee, args: Vec<super::Operand>) -> Value {
         let Some(ty) = self.ty_of(call)? else {
             return Err(unsupported("a call that never returns", call.span));
         };

@@ -8,8 +8,8 @@ use super::{
     Block, BlockId, Body, Const, IntTy, Local, LocalDecl, Operand, Place, Rvalue, Statement,
     Terminator, Ty, Unsupported,
 };
-use crate::ast::{Expr, ExprKind, FunDecl, Item};
-use crate::check::{Checked, Type, Unit, qualify};
+use crate::ast::{Expr, ExprKind, FunDecl};
+use crate::check::{Checked, Type, Unit};
 use crate::span::Span;
 
 /// `main` and every function it reaches, `main` first, each lowered to a
@@ -19,16 +19,7 @@ use crate::span::Span;
 ///
 /// The first construct the MIR can't lower yet, with its span.
 pub fn lower(units: &[Unit], checked: &Checked) -> Result<Vec<Body>, Unsupported> {
-    let mut funs: HashMap<String, &FunDecl> = HashMap::new();
-    for unit in units.iter().filter(|u| !is_library(u)) {
-        for item in &unit.program.items {
-            if let Item::Fun(f) = item
-                && f.test.is_none()
-            {
-                funs.insert(qualify(unit.path, &f.name.name), f);
-            }
-        }
-    }
+    let funs = super::lower_calls::callables(units);
     if !funs.contains_key("main") {
         return Err(Unsupported {
             what: "a program without `main`".to_string(),
@@ -40,15 +31,18 @@ pub fn lower(units: &[Unit], checked: &Checked) -> Result<Vec<Body>, Unsupported
     let mut queue: Vec<(String, Vec<Type>)> = vec![("main".to_string(), Vec::new())];
     let mut seen = vec!["main".to_string()];
     while let Some((key, args)) = queue.pop() {
-        let decl = funs[&key];
+        let callable = &funs[&key];
+        let decl = callable.decl;
         let mut lowerer = Lowerer::new(checked, &funs);
-        lowerer.subst = decl
-            .type_params
-            .iter()
-            .map(|p| p.name.name.clone())
-            .zip(args.iter().cloned())
-            .collect();
-        let body = lowerer.function(&instance_name(&key, &args), decl)?;
+        // A method's block's parameters come first, then its own.
+        let params = callable.block.iter().cloned();
+        let params = params.chain(decl.type_params.iter().map(|p| p.name.name.clone()));
+        lowerer.subst = params.zip(args.iter().cloned()).collect();
+        let receiver = (callable.owner.as_ref())
+            .filter(|_| decl.receiver.is_some())
+            .map(|(ty, _)| lowerer.concrete(ty));
+        let name = super::lower_calls::body_name(&key, callable, &args);
+        let body = lowerer.function(&name, decl, receiver)?;
         // The interpreter hands `main` a `Console` and nothing else.
         if key == "main"
             && let Some(p) = (0..decl.params.len()).find(|&i| body.locals[i + 1].ty != Ty::Console)
@@ -59,7 +53,7 @@ pub fn lower(units: &[Unit], checked: &Checked) -> Result<Vec<Body>, Unsupported
             ));
         }
         for (key, args) in lowerer.called {
-            let name = instance_name(&key, &args);
+            let name = super::lower_calls::body_name(&key, &funs[&key], &args);
             if !seen.contains(&name) {
                 seen.push(name);
                 queue.insert(0, (key, args));
@@ -71,7 +65,7 @@ pub fn lower(units: &[Unit], checked: &Checked) -> Result<Vec<Body>, Unsupported
 }
 
 /// The prelude and std: compiled only where reached, and not lowered.
-fn is_library(unit: &Unit) -> bool {
+pub(super) fn is_library(unit: &Unit) -> bool {
     (unit.path.len() == 1 && unit.path[0] == crate::modules::PRELUDE_PATH)
         || unit.path.first().is_some_and(|p| p == "std")
 }
@@ -91,7 +85,7 @@ pub(super) struct Loop {
 /// The state of lowering one function.
 pub(super) struct Lowerer<'a> {
     pub checked: &'a Checked,
-    pub funs: &'a HashMap<String, &'a FunDecl>,
+    pub funs: &'a HashMap<String, super::lower_calls::Callable<'a>>,
     pub locals: Vec<LocalDecl>,
     /// Blocks being built: a block gets its terminator when it ends.
     pub blocks: Vec<(Vec<Statement>, Option<Terminator>)>,
@@ -123,7 +117,10 @@ pub(super) struct Lowerer<'a> {
 }
 
 impl<'a> Lowerer<'a> {
-    fn new(checked: &'a Checked, funs: &'a HashMap<String, &'a FunDecl>) -> Self {
+    fn new(
+        checked: &'a Checked,
+        funs: &'a HashMap<String, super::lower_calls::Callable<'a>>,
+    ) -> Self {
         Lowerer {
             checked,
             funs,
@@ -144,7 +141,12 @@ impl<'a> Lowerer<'a> {
     }
 
     /// Lowers function `decl`, whose key is `key`.
-    fn function(&mut self, key: &str, decl: &FunDecl) -> Result<Body, Unsupported> {
+    fn function(
+        &mut self,
+        key: &str,
+        decl: &FunDecl,
+        receiver: Option<Type>,
+    ) -> Result<Body, Unsupported> {
         let ret = match &decl.ret {
             Some(t) => {
                 self.ret = self.concrete(&self.checked.annotations[&t.span]);
@@ -153,6 +155,16 @@ impl<'a> Lowerer<'a> {
             None => Ty::Unit,
         };
         self.local(ret, None);
+        if let Some(ty) = receiver {
+            if decl.receiver.as_ref().is_some_and(|r| r.mutable) {
+                return Err(unsupported("a `mut self` method", decl.name.span));
+            }
+            let local = self.local(
+                self.convert_value(&ty, decl.name.span)?,
+                Some("self".into()),
+            );
+            self.bind("self", local);
+        }
         for param in &decl.params {
             let ty = self.written(&param.ty)?;
             let local = self.local(ty, Some(param.name.name.clone()));
@@ -169,7 +181,7 @@ impl<'a> Lowerer<'a> {
         let frame_bytes = 32 + locals.iter().map(|l| self.bytes(&l.ty)).sum::<u64>();
         let mut body = Body {
             name: key.to_string(),
-            params: decl.params.len() as u32,
+            params: (decl.params.len() + usize::from(decl.receiver.is_some())) as u32,
             locals,
             blocks: self.finish(),
             frame_bytes,
@@ -399,16 +411,6 @@ fn value(ty: &Type, span: Span) -> Result<Ty, Unsupported> {
     convert(ty, span)?.ok_or_else(|| unsupported("a value that never exists", span))
 }
 
-/// An instance's name, as codegen names its symbol: `size<string>`, or
-/// the key alone for a function without type parameters.
-pub(super) fn instance_name(key: &str, args: &[Type]) -> String {
-    if args.is_empty() {
-        return key.to_string();
-    }
-    let args: Vec<String> = args.iter().map(Type::to_string).collect();
-    format!("{key}<{}>", args.join(", "))
-}
-
 /// The prelude's `Console`.
 pub(super) const CONSOLE: &str = "$prelude.Console";
 
@@ -439,7 +441,7 @@ mod tests {
     }
 
     #[test]
-    fn struct_equality_methods_chars_and_format_specs_are_unsupported() {
+    fn struct_equality_mut_self_chars_and_format_specs_are_unsupported() {
         let cases = [
             (
                 "struct P { x: i64 } with Eq\nfun main(console: Console) { let same = P { x: 1 } == P { x: 1 }; }",
@@ -447,10 +449,10 @@ mod tests {
                 "an operator on this type",
             ),
             (
-                "struct P { x: i64 }\nimpl P { fun get(self): i64 = self.x; }\n\
-                 fun main(console: Console) { let n = P { x: 1 }.get(); }",
-                "P { x: 1 }.get()",
-                "a method call",
+                "struct P { x: i64 }\nimpl P { fun set(mut self) { self.x = 2; } }\n\
+                 fun main(console: Console) { let mut p = P { x: 1 }; p.set(); }",
+                "p.set()",
+                "a `mut self` method",
             ),
             (
                 "fun main(console: Console) { let c = 'x'; }",

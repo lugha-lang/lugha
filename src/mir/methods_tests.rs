@@ -85,7 +85,7 @@ fn a_push_into_a_local_holding_nothing_is_rejected() {
 }
 
 #[test]
-fn a_hand_written_debug_or_own_debug_method_is_unsupported() {
+fn a_hand_written_impl_debug_is_unsupported_and_an_own_debug_method_runs() {
     let unsupported = |src: &str| match lowered(src) {
         Err(e) => e.what,
         Ok(b) => panic!("lowered: {}", crate::mir::print(&b)),
@@ -95,5 +95,6 @@ fn a_hand_written_debug_or_own_debug_method_is_unsupported() {
     assert_eq!(unsupported(by_impl), "a hand-written `impl Debug`");
     let own = "struct P { x: i64 }\nimpl P { fun debug(self): string = \"p\"; }\n\
                fun main(console: Console) { console.println(P { x: 1 }.debug()); }";
-    assert_ne!(unsupported(own), "a hand-written `impl Debug`");
+    // A type's own `debug` wins over the debug form, as any own method.
+    assert_eq!(crate::mir::test_util::ran(own), ("p\n".into(), 0));
 }

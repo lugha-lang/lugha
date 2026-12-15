@@ -1,0 +1,204 @@
+//! Lowering calls of the program's own functions and methods. A method is a
+//! function whose first parameter is its receiver; a call names the method
+//! of the receiver's type as codegen does: the type's own block, or the
+//! `impl I for T` block the checker's nominal call names. Each instance is
+//! named as its symbol is: `size<string>`, `Circle.area@Shape`,
+//! `Stack<string>.tag<f64>`.
+
+use std::collections::HashMap;
+
+use super::Callee;
+use super::lower::{Lowerer, unsupported};
+use super::lower_expr::Value;
+use crate::ast::{Expr, FunDecl, Ident, Item};
+use crate::check::{Type, Unit, qualify};
+
+/// A function or method the lowering can call.
+pub(super) struct Callable<'a> {
+    pub decl: &'a FunDecl,
+    /// A method's `impl` block's type parameters, which its instances'
+    /// arguments give first.
+    pub block: Vec<String>,
+    /// A method's type, in the block's parameters, and its own key.
+    pub owner: Option<(Type, String)>,
+}
+
+/// The program's functions and the methods of its `impl` blocks, by key:
+/// `geometry.dist`, `Circle.new`, `Circle.area@Shape`.
+pub(super) fn callables<'a>(units: &'a [Unit]) -> HashMap<String, Callable<'a>> {
+    let mut enums = Vec::new();
+    for unit in units {
+        for item in &unit.program.items {
+            if let Item::Enum(e) = item {
+                enums.push(qualify(unit.path, &e.name.name));
+            }
+        }
+    }
+    let mut found = HashMap::new();
+    for unit in units.iter().filter(|u| !super::lower::is_library(u)) {
+        for item in &unit.program.items {
+            match item {
+                Item::Fun(f) if f.test.is_none() => {
+                    let callable = Callable {
+                        decl: f,
+                        block: Vec::new(),
+                        owner: None,
+                    };
+                    found.insert(qualify(unit.path, &f.name.name), callable);
+                }
+                // Another module's type's block and an actor's methods
+                // aren't lowered yet.
+                Item::Impl(i) if i.module.is_none() && !i.actor => {
+                    let key = qualify(unit.path, &i.ty.name);
+                    let block: Vec<String> = i.params.iter().map(|p| p.name.name.clone()).collect();
+                    let args = block.iter().map(|p| Type::Param(p.clone())).collect();
+                    let ty = if enums.contains(&key) {
+                        Type::Enum(key.clone(), args)
+                    } else {
+                        Type::Struct(key.clone(), args)
+                    };
+                    for f in &i.methods {
+                        let callable = Callable {
+                            decl: f,
+                            block: block.clone(),
+                            owner: Some((ty.clone(), key.clone())),
+                        };
+                        found.insert(format!("{key}.{}", f.name.name), callable);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    found
+}
+
+/// The body name of `key`'s instance at `args`, as its symbol is spelled.
+pub(super) fn body_name(key: &str, callable: &Callable, args: &[Type]) -> String {
+    let spell = |args: &[Type]| {
+        let args: Vec<String> = args.iter().map(Type::to_string).collect();
+        if args.is_empty() {
+            String::new()
+        } else {
+            format!("<{}>", args.join(", "))
+        }
+    };
+    match &callable.owner {
+        Some((_, owner)) => {
+            let (block, own) = args.split_at(callable.block.len().min(args.len()));
+            let method = &key[owner.len() + 1..];
+            format!("{owner}{}.{method}{}", spell(block), spell(own))
+        }
+        None => format!("{key}{}", spell(args)),
+    }
+}
+
+impl Lowerer<'_> {
+    /// `base.name(args)` when it calls one of the program's methods or
+    /// associated functions; `None` for anything else.
+    pub fn method_call(
+        &mut self,
+        call: &Expr,
+        base: &Expr,
+        name: &Ident,
+        args: &[Expr],
+    ) -> Option<Value> {
+        // `Shape.area(c, …)` is `c.area(…)`.
+        let (receiver, rest) = match args {
+            [first, rest @ ..] if self.checked.qualified.contains(&call.id) => (first, rest),
+            _ => (base, args),
+        };
+        let receiver_ty = self.checked_ty(receiver);
+        let (key, receiver, targs) = match &receiver_ty {
+            Type::Struct(owner, targs) | Type::Enum(owner, targs)
+                if owner != super::lower::CONSOLE =>
+            {
+                let chosen = self.impl_method(call, &receiver_ty, &name.name);
+                (format!("{owner}.{chosen}"), Some(receiver), targs.clone())
+            }
+            // `T.f(…)`: the checker names the associated function.
+            Type::Unit => (
+                self.checked.callees.get(&call.id)?.clone(),
+                None,
+                Vec::new(),
+            ),
+            _ => return None,
+        };
+        let callable = self.funs.get(&key)?;
+        // A function of the same name isn't a method.
+        callable.owner.as_ref()?;
+        let (block, own) = (callable.block.len(), callable.decl.type_params.len());
+        let given: Vec<Type> = self
+            .checked
+            .instances
+            .get(&call.id)
+            .map(|a| a.iter().map(|t| self.concrete(t)).collect())
+            .unwrap_or_default();
+        // Through a bound the checker may record no instance: the
+        // receiver's own type arguments name it.
+        let instance = if given.len() == block + own {
+            given
+        } else if targs.len() == block && given.len() == own {
+            targs.into_iter().chain(given).collect()
+        } else {
+            return Some(Err(unsupported("a call of a generic method", call.span)));
+        };
+        if callable.decl.receiver.as_ref().is_some_and(|r| r.mutable) {
+            return Some(Err(unsupported("a `mut self` method", call.span)));
+        }
+        Some(self.call_instance(call, key, instance, receiver, rest))
+    }
+
+    /// The name of the method of `ty`'s blocks that a call of `name`
+    /// reaches: an `impl I for T` block's when the checker found the call
+    /// to be an interface's item, else the type's own.
+    fn impl_method(&self, call: &Expr, ty: &Type, name: &str) -> String {
+        let (Some((key, args)), Type::Struct(owner, targs) | Type::Enum(owner, targs)) =
+            (self.checked.nominal_calls.get(&call.id), ty)
+        else {
+            return name.to_string();
+        };
+        let args: Vec<Type> = args.iter().map(|a| self.concrete(a)).collect();
+        match crate::check::find_impl(&self.checked.impls, owner, targs, key, &args) {
+            Some(entry) => entry.method(name),
+            None => name.to_string(),
+        }
+    }
+
+    /// A call of `key`'s instance at `targs`, the receiver (if any) first.
+    pub fn call_instance(
+        &mut self,
+        call: &Expr,
+        key: String,
+        targs: Vec<Type>,
+        receiver: Option<&Expr>,
+        args: &[Expr],
+    ) -> Value {
+        let callable = &self.funs[&key];
+        if callable.decl.params.len() != args.len() {
+            return Err(unsupported(
+                "a call leaving out default arguments",
+                call.span,
+            ));
+        }
+        let name = body_name(&key, callable, &targs);
+        let all: Vec<&Expr> = receiver.into_iter().chain(args).collect();
+        let mut operands = Vec::new();
+        for (i, arg) in all.iter().enumerate() {
+            let ty = self.value_ty(arg)?;
+            let Some(value) = self.expr(arg)? else {
+                return Ok(None);
+            };
+            operands.push(self.settle(value, &all[i + 1..], ty));
+        }
+        let instance = (key, targs);
+        if !self.called.contains(&instance) {
+            self.called.push(instance);
+        }
+        self.finish_call(call, Callee::Fn(name), operands)
+    }
+}
+
+#[cfg(test)]
+#[path = "calls_tests.rs"]
+mod tests;
