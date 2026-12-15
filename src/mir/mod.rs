@@ -50,6 +50,9 @@ pub struct Body {
     /// and a call's own cost. The interpreter overflows where these pass
     /// a task's stack, as compiled code would near there.
     pub frame_bytes: u64,
+    /// The parameters taken `mut` (`mut self` among them): each holds the
+    /// caller's value, lent for the call, and gives it back at the end.
+    pub mutable: Vec<Local>,
 }
 
 /// A local's type, the name it was written with, if any, and whether its
@@ -372,6 +375,9 @@ pub enum Terminator {
         args: Vec<Operand>,
         dest: Local,
         next: BlockId,
+        /// The arguments passed `mut`, by index: each a place whose value
+        /// goes to the call and comes back when it returns or unwinds.
+        mutable: Vec<u32>,
     },
     /// Returns `_0`.
     Return,

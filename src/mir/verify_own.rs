@@ -1,7 +1,9 @@
 //! The ownership rule: every owned local (a counted local other than a
 //! parameter) is let go of, by a `release` or a `move`, exactly once on
 //! every path, and never read after; at `return` only `_0` still holds a
-//! value. Every path into a block agrees on what is held.
+//! value. Every path into a block agrees on what is held. A `mut`
+//! parameter is lent: it holds its caller's value on entry, may let it go
+//! and take another, and holds one again at `return` and `resume`.
 
 use super::reads::place_reads;
 use super::unwind::{may_panic, terminator_may_panic};
@@ -15,7 +17,11 @@ use super::{BlockId, Body, Local, Operand, Rvalue, Statement, Terminator};
 /// The first place it is broken.
 pub(super) fn owned_once(body: &Body) -> Result<(), Invalid> {
     let mut entry: Vec<Option<Vec<bool>>> = vec![None; body.blocks.len()];
-    entry[0] = Some(vec![false; body.locals.len()]);
+    let mut start = vec![false; body.locals.len()];
+    for lent in &body.mutable {
+        start[lent.0 as usize] = true;
+    }
+    entry[0] = Some(start);
     // Breadth first, so the paths into a block are usually all seen before
     // anything past it: a mismatch is reported where the paths meet.
     let mut work = std::collections::VecDeque::from([0usize]);
@@ -32,8 +38,11 @@ pub(super) fn owned_once(body: &Body) -> Result<(), Invalid> {
         let block = &body.blocks[b];
         let unwinding = match (block.unwind, at_panic) {
             (Some(u), Some(state)) => Some((u, state)),
-            (None, Some(state)) if state.contains(&true) => {
-                let i = state.iter().position(|h| *h).expect("checked above");
+            // A lent parameter goes back to its caller, unwinding or not.
+            (None, Some(state)) if (0..state.len()).any(|i| state[i] && !lent(body, i)) => {
+                let i = (0..state.len())
+                    .find(|&i| state[i] && !lent(body, i))
+                    .expect("checked above");
                 return Err(Invalid::Ownership {
                     block: BlockId(b as u32),
                     local: Local(i as u32),
@@ -70,6 +79,11 @@ pub(super) fn owned_once(body: &Body) -> Result<(), Invalid> {
         }
     }
     Ok(())
+}
+
+/// Whether local `i` is one of `body`'s `mut` parameters.
+fn lent(body: &Body, i: usize) -> bool {
+    body.mutable.contains(&Local(i as u32))
 }
 
 /// Walking one block: which owned locals hold a value.
@@ -118,20 +132,31 @@ impl Rule<'_, '_> {
             Terminator::Branch { cond, .. } => self.operand(cond)?,
             Terminator::Panic(message) => self.operand(message)?,
             Terminator::Resume => {
-                if let Some(i) = self.held.iter().position(|h| *h) {
+                if let Some(i) = (0..self.held.len()).find(|&i| self.held[i] && !lent(self.body, i))
+                {
                     return Err(self.broken(Local(i as u32), "still held at `resume`"));
                 }
+                self.lent_given_back()?;
             }
-            Terminator::Call { args, dest, .. } => {
-                for arg in args {
+            Terminator::Call {
+                args,
+                dest,
+                mutable,
+                ..
+            } => {
+                for (i, arg) in args.iter().enumerate() {
+                    if mutable.contains(&(i as u32)) && !matches!(arg, Operand::Place(_)) {
+                        return Err(self.broken(*dest, "a `mut` argument that isn't a place"));
+                    }
                     self.operand(arg)?;
                 }
                 self.fill(*dest)?;
             }
             Terminator::SwitchVariant { place, .. } => self.read_all(place_reads(place))?,
             Terminator::Return => {
+                self.lent_given_back()?;
                 for i in 1..self.held.len() {
-                    if self.held[i] {
+                    if self.held[i] && !lent(self.body, i) {
                         return Err(self.broken(Local(i as u32), "still held at `return`"));
                     }
                 }
@@ -162,14 +187,34 @@ impl Rule<'_, '_> {
         Ok(())
     }
 
-    /// Whether `local` owns what it holds.
+    /// Whether the rule follows what `local` holds: an owned local, or a
+    /// lent parameter.
     fn owned(&self, local: Local) -> bool {
-        self.body.locals[local.0 as usize].counted && (local.0 == 0 || local.0 > self.body.params)
+        let i = local.0 as usize;
+        self.body.locals[i].counted
+            && (i == 0 || i > self.body.params as usize || lent(self.body, i))
     }
 
     /// Whether `local` is a counted parameter, which borrows.
     fn borrowed(&self, local: Local) -> bool {
-        self.body.locals[local.0 as usize].counted && local.0 >= 1 && local.0 <= self.body.params
+        let i = local.0 as usize;
+        self.body.locals[i].counted
+            && i >= 1
+            && i <= self.body.params as usize
+            && !lent(self.body, i)
+    }
+
+    /// At an exit, each lent parameter must hold a value for its caller.
+    fn lent_given_back(&self) -> Result<(), Invalid> {
+        match self
+            .body
+            .mutable
+            .iter()
+            .find(|l| self.owned(**l) && !self.held[l.0 as usize])
+        {
+            Some(l) => Err(self.broken(*l, "a `mut` parameter left holding nothing")),
+            None => Ok(()),
+        }
     }
 
     fn broken(&self, local: Local, problem: &'static str) -> Invalid {

@@ -205,7 +205,12 @@ impl Lowerer<'_> {
         let Some(value) = self.expr(arg)? else {
             return Ok(None);
         };
-        self.finish_call(call, Callee::Print { newline }, vec![console, value])
+        self.finish_call(
+            call,
+            Callee::Print { newline },
+            vec![console, value],
+            Vec::new(),
+        )
     }
 
     /// `panic(msg)`: control leaves here, unwinding.
@@ -220,7 +225,13 @@ impl Lowerer<'_> {
     }
 
     /// Ends the block with the call; its value is in a new local.
-    pub fn finish_call(&mut self, call: &Expr, callee: Callee, args: Vec<super::Operand>) -> Value {
+    pub fn finish_call(
+        &mut self,
+        call: &Expr,
+        callee: Callee,
+        args: Vec<super::Operand>,
+        mutable: Vec<u32>,
+    ) -> Value {
         let Some(ty) = self.ty_of(call)? else {
             return Err(unsupported("a call that never returns", call.span));
         };
@@ -233,6 +244,7 @@ impl Lowerer<'_> {
             args,
             dest,
             next,
+            mutable,
         });
         self.enter(next);
         Ok(Some(Operand::local(dest)))

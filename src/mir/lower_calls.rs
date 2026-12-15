@@ -8,9 +8,10 @@
 use std::collections::HashMap;
 
 use super::Callee;
+use super::Operand;
 use super::lower::{Lowerer, unsupported};
 use super::lower_expr::Value;
-use crate::ast::{Expr, FunDecl, Ident, Item};
+use crate::ast::{Expr, ExprKind, FunDecl, Ident, Item, PassMode};
 use crate::check::{Type, Unit, qualify};
 
 /// A function or method the lowering can call.
@@ -143,9 +144,6 @@ impl Lowerer<'_> {
         } else {
             return Some(Err(unsupported("a call of a generic method", call.span)));
         };
-        if callable.decl.receiver.as_ref().is_some_and(|r| r.mutable) {
-            return Some(Err(unsupported("a `mut self` method", call.span)));
-        }
         Some(self.call_instance(call, key, instance, receiver, rest))
     }
 
@@ -182,9 +180,33 @@ impl Lowerer<'_> {
             ));
         }
         let name = body_name(&key, callable, &targs);
+        // Which operands are lent, a `mut self` receiver first.
+        let decl = callable.decl;
+        let lent_self = decl.receiver.as_ref().is_some_and(|r| r.mutable);
+        let lent: Vec<bool> = (receiver.map(|_| lent_self).into_iter())
+            .chain(
+                decl.params
+                    .iter()
+                    .map(|p| matches!(p.mode, Some((PassMode::Mut, _)))),
+            )
+            .collect();
         let all: Vec<&Expr> = receiver.into_iter().chain(args).collect();
         let mut operands = Vec::new();
+        let mut mutable = Vec::new();
         for (i, arg) in all.iter().enumerate() {
+            if lent.get(i).copied().unwrap_or(false) {
+                // `mut c` and a `mut self` receiver lend their place.
+                let at = match &arg.kind {
+                    ExprKind::Pass(PassMode::Mut, place) => place,
+                    _ => *arg,
+                };
+                let Some(place) = self.place_of(at)? else {
+                    return Ok(None);
+                };
+                mutable.push(i as u32);
+                operands.push(Operand::Place(place));
+                continue;
+            }
             let ty = self.value_ty(arg)?;
             let Some(value) = self.expr(arg)? else {
                 return Ok(None);
@@ -195,10 +217,14 @@ impl Lowerer<'_> {
         if !self.called.contains(&instance) {
             self.called.push(instance);
         }
-        self.finish_call(call, Callee::Fn(name), operands)
+        self.finish_call(call, Callee::Fn(name), operands, mutable)
     }
 }
 
 #[cfg(test)]
 #[path = "calls_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "mut_tests.rs"]
+mod mut_tests;

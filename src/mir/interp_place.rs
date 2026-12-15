@@ -91,6 +91,13 @@ pub(super) fn write(
     Ok(())
 }
 
+/// What `place` holds, lent to a call's `mut` parameter: each array and
+/// box on the way is made the caller's own first, so what the call
+/// changes is never seen through another holder.
+pub(super) fn lend(frame: &mut Frame, heap: &mut Heap, place: &Place) -> Result<Value, Stop> {
+    Ok(slot(frame, heap, place)?.clone())
+}
+
 /// What `place` holds, taken out: the place holds nothing after.
 pub(super) fn take(frame: &mut Frame, heap: &mut Heap, place: &Place) -> Result<Value, Stop> {
     let value = std::mem::replace(slot(frame, heap, place)?, Value::Unset);

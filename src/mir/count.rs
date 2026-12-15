@@ -6,7 +6,8 @@
 //! or at the start of a successor where it is no longer live, an edge to a
 //! block with several predecessors getting a block of its own. Writing a
 //! field or element first releases what it held. Parameters borrow:
-//! nothing releases them.
+//! nothing releases them; a `mut` parameter replaced whole releases what
+//! it held, as a field does.
 
 use std::collections::HashSet;
 
@@ -330,8 +331,11 @@ impl Pass<'_, '_> {
                 out.push(Statement::Retain(p.clone()));
             }
         }
+        // A `mut` parameter replaced whole lets go of what it held first,
+        // as a field does: nothing releases it at its last use.
+        let lent = self.body.mutable.contains(&target);
         if let Statement::Assign(dst, _) = &statement
-            && !whole
+            && (!whole || lent)
             && self.place_counts(dst)
         {
             out.push(Statement::Release(dst.clone()));

@@ -1,4 +1,4 @@
-use crate::mir::test_util::{bodies, lowered, ran};
+use crate::mir::test_util::{bodies, ran};
 
 const OBJECTIVE: &str = "interface Shape {\n    fun area(self): f64;\n    fun name(self): string;\n}\n\nstruct Circle { r: f64 }\nstruct Rect { w: f64, h: f64 }\n\nimpl Circle {\n    fun new(r: f64): Circle = Circle { r: r };\n}\n\nimpl Shape for Circle {\n    fun area(self): f64 = 3.0 * self.r * self.r;\n    fun name(self): string = \"circle\";\n}\n\nimpl Shape for Rect {\n    fun area(self): f64 = self.w * self.h;\n    fun name(self): string = \"rect\";\n}\n\nstruct Stack<T> { items: T[] }\n\nimpl<T> Stack<T> {\n    fun size(self): i64 = self.items.len;\n    fun top(self): Option<T> = if self.items.len > 0 { Some(self.items[self.items.len - 1]) } else { None };\n}\n\nfun describe<S: Shape>(s: S): string = s.name() + \" {s.area()}\";\n\nfun main(console: Console) {\n    let c = Circle.new(2.0);\n    console.println(c.area());\n    console.println(describe(c));\n    console.println(describe(Rect { w: 2.0, h: 3.5 }));\n    console.println(Shape.area(Rect { w: 1.0, h: 0.5 }));\n    let s = Stack { items: [\"a\" + \"b\", \"c\"] };\n    console.println(s.size());\n    console.println(s.top().debug());\n}\n";
 
@@ -46,14 +46,4 @@ fn one_generic_function_reaches_two_types_implementations() {
                fun main(console: Console) { console.println(both(A { n: 1 }, B.Two(\"t\" + \"\"))); \
                console.println(Label.label(B.One)); }";
     assert_eq!(ran(src), ("A1t!\none\n".into(), 0));
-}
-
-#[test]
-fn a_mut_self_method_stays_unsupported() {
-    let src = "struct C { n: i64 }\nimpl C { fun bump(mut self) { self.n += 1; } }\n\
-               fun main(console: Console) { let mut c = C { n: 0 }; c.bump(); console.println(c.n); }";
-    match lowered(src) {
-        Err(e) => assert_eq!(e.what, "a `mut self` method"),
-        Ok(b) => panic!("lowered: {}", crate::mir::print(&b)),
-    }
 }

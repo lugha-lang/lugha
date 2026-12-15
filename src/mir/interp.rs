@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use super::interp_eval::evaluate;
 use super::interp_heap::{Heap, ObjRef};
-use super::interp_place::{items, read, read_place, take, write};
+use super::interp_place::{items, lend, read, read_place, take, write};
 use super::{Body, Callee, Local, Place, Statement, Terminator};
 
 /// A task's stack on a 64-bit machine: live frames past this overflow it.
@@ -62,6 +62,9 @@ pub(super) struct Frame<'a> {
     waiting: Option<Local>,
     /// Where a panic in that call goes on unwinding in this frame.
     unwind: Option<super::BlockId>,
+    /// The places that lent their values to that call's `mut` parameters,
+    /// each with the parameter that gives it back.
+    lent: Vec<(Place, Local)>,
 }
 
 /// Runs `main` from `bodies`, printing to `out`, and gives the exit code a
@@ -201,11 +204,19 @@ impl<'a> Run<'a, '_> {
                 args,
                 dest,
                 next,
+                mutable,
             } => {
-                let args: Vec<Value> = args
-                    .iter()
-                    .map(|a| read(top, heap, a))
-                    .collect::<Result<_, _>>()?;
+                let mut values = Vec::with_capacity(args.len());
+                for (i, arg) in args.iter().enumerate() {
+                    values.push(match arg {
+                        super::Operand::Place(place) if mutable.contains(&(i as u32)) => {
+                            top.lent.push((place.clone(), Local(i as u32 + 1)));
+                            lend(top, heap, place)?
+                        }
+                        _ => read(top, heap, arg)?,
+                    });
+                }
+                let args = values;
                 match callee {
                     Callee::Print { newline } => {
                         print(self.out, heap, &args[1], *newline)?;
@@ -241,6 +252,7 @@ impl<'a> Run<'a, '_> {
                 let value = done.locals[0].clone();
                 match self.stack.last_mut() {
                     Some(caller) => {
+                        give_back(caller, &mut self.heap, &done)?;
                         let dest = caller.waiting.take().expect("a caller waits on its call");
                         caller.unwind = None;
                         caller.locals[dest.0 as usize] = value;
@@ -270,6 +282,11 @@ impl<'a> Run<'a, '_> {
                 return Some(self.finish().and(Err(Stop::Panic(message))));
             };
             caller.waiting = None;
+            // What a `mut` parameter held when the panic left goes back:
+            // the caller's cleanup and `defer`s see the call's changes.
+            if let Err(stop) = give_back(caller, &mut self.heap, &done) {
+                return Some(Err(stop));
+            }
             if let Some(cleanup) = caller.unwind.take() {
                 caller.block = cleanup.0 as usize;
                 return None;
@@ -306,7 +323,18 @@ fn frame(body: &Body, args: Vec<Value>) -> Frame<'_> {
         block: 0,
         waiting: None,
         unwind: None,
+        lent: Vec::new(),
     }
+}
+
+/// Writes each `mut` parameter of the call `done` made back into the
+/// caller's place that lent it. The place's old value went to the call,
+/// so nothing is released.
+fn give_back(caller: &mut Frame, heap: &mut Heap, done: &Frame) -> Result<(), Stop> {
+    for (place, param) in std::mem::take(&mut caller.lent) {
+        write(caller, heap, &place, done.locals[param.0 as usize].clone())?;
+    }
+    Ok(())
 }
 
 /// Prints `value` as `Display` shows it.

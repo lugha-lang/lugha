@@ -205,6 +205,7 @@ mod tests {
             ],
             blocks,
             frame_bytes: 0,
+            mutable: Vec::new(),
         }
     }
 

@@ -14,7 +14,14 @@ pub fn print(bodies: &[Body]) -> String {
 fn body(body: &Body) -> String {
     let mut out = String::new();
     let params: Vec<String> = (1..=body.params as usize)
-        .map(|i| format!("_{i}: {}", ty(&body.locals[i].ty)))
+        .map(|i| {
+            let lent = if body.mutable.contains(&super::Local(i as u32)) {
+                "mut "
+            } else {
+                ""
+            };
+            format!("{lent}_{i}: {}", ty(&body.locals[i].ty))
+        })
         .collect();
     // Written as Lugha writes a signature: no type for one returning `()`.
     let ret = match &body.locals[0].ty {
@@ -171,13 +178,23 @@ fn terminator(terminator: &Terminator) -> String {
             args,
             dest,
             next,
+            mutable,
         } => {
             let name = match callee {
                 Callee::Fn(key) => key.as_str(),
                 Callee::Print { newline: true } => "Console.println",
                 Callee::Print { newline: false } => "Console.print",
             };
-            let args: Vec<String> = args.iter().map(operand).collect();
+            let args: Vec<String> = (args.iter().enumerate())
+                .map(|(i, a)| {
+                    let lent = if mutable.contains(&(i as u32)) {
+                        "mut "
+                    } else {
+                        ""
+                    };
+                    format!("{lent}{}", operand(a))
+                })
+                .collect();
             format!(
                 "_{} = call {name}({}) -> bb{}",
                 dest.0,

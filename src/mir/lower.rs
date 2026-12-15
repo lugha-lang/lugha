@@ -155,20 +155,25 @@ impl<'a> Lowerer<'a> {
             None => Ty::Unit,
         };
         self.local(ret, None);
+        // `mut self` and `mut` parameters hold their caller's lent value.
+        let mut mutable = Vec::new();
         if let Some(ty) = receiver {
-            if decl.receiver.as_ref().is_some_and(|r| r.mutable) {
-                return Err(unsupported("a `mut self` method", decl.name.span));
-            }
             let local = self.local(
                 self.convert_value(&ty, decl.name.span)?,
                 Some("self".into()),
             );
             self.bind("self", local);
+            mutable.extend(decl.receiver.as_ref().filter(|r| r.mutable).map(|_| local));
         }
         for param in &decl.params {
             let ty = self.written(&param.ty)?;
             let local = self.local(ty, Some(param.name.name.clone()));
             self.bind(&param.name.name, local);
+            match &param.mode {
+                Some((crate::ast::PassMode::Mut, _)) => mutable.push(local),
+                Some((_, at)) => return Err(unsupported("a parameter passed to C", *at)),
+                None => {}
+            }
         }
         let entry = self.block();
         self.current = Some(entry);
@@ -185,6 +190,7 @@ impl<'a> Lowerer<'a> {
             locals,
             blocks: self.finish(),
             frame_bytes,
+            mutable,
         };
         super::unwind::renumber(&mut body);
         super::count::count(&mut body, self.checked);
@@ -441,18 +447,12 @@ mod tests {
     }
 
     #[test]
-    fn struct_equality_mut_self_chars_and_format_specs_are_unsupported() {
+    fn struct_equality_chars_and_format_specs_are_unsupported() {
         let cases = [
             (
                 "struct P { x: i64 } with Eq\nfun main(console: Console) { let same = P { x: 1 } == P { x: 1 }; }",
                 "P { x: 1 } == P { x: 1 }",
                 "an operator on this type",
-            ),
-            (
-                "struct P { x: i64 }\nimpl P { fun set(mut self) { self.x = 2; } }\n\
-                 fun main(console: Console) { let mut p = P { x: 1 }; p.set(); }",
-                "p.set()",
-                "a `mut self` method",
             ),
             (
                 "fun main(console: Console) { let c = 'x'; }",

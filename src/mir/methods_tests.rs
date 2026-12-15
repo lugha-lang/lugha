@@ -75,6 +75,7 @@ fn a_push_into_a_local_holding_nothing_is_rejected() {
             unwind: None,
         }],
         frame_bytes: 64,
+        mutable: Vec::new(),
     };
     match verify(&body) {
         Err(Invalid::Ownership { problem, .. }) => {
