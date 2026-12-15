@@ -12,7 +12,8 @@ use super::Operand;
 use super::lower::{Lowerer, unsupported};
 use super::lower_expr::Value;
 use crate::ast::{Expr, ExprKind, FunDecl, Ident, Item, PassMode};
-use crate::check::{Type, Unit, qualify};
+use crate::check::{Checked, Type, Unit, qualify};
+use crate::modules::impls::item_name;
 
 /// A function or method the lowering can call.
 pub(super) struct Callable<'a> {
@@ -22,11 +23,17 @@ pub(super) struct Callable<'a> {
     pub block: Vec<String>,
     /// A method's type, in the block's parameters, and its own key.
     pub owner: Option<(Type, String)>,
+    /// A method of a block whose owner is hidden: a built-in type's
+    /// `impl` (`Label@f64`) or the prelude's `Option` block. Its body is
+    /// named as a function's is, `Label@f64.label`, the block's arguments
+    /// after the item.
+    pub hidden: bool,
 }
 
-/// The program's functions and the methods of its `impl` blocks, by key:
-/// `geometry.dist`, `Circle.new`, `Circle.area@Shape`.
-pub(super) fn callables<'a>(units: &'a [Unit]) -> HashMap<String, Callable<'a>> {
+/// The program's functions and the methods of its and the prelude's
+/// `impl` blocks, by key: `geometry.dist`, `Circle.new`,
+/// `Circle.area@Shape`, `Label@f64.label`, `$prelude.$option.unwrap`.
+pub(super) fn callables<'a>(units: &'a [Unit], checked: &Checked) -> HashMap<String, Callable<'a>> {
     let mut enums = Vec::new();
     for unit in units {
         for item in &unit.program.items {
@@ -36,14 +43,35 @@ pub(super) fn callables<'a>(units: &'a [Unit]) -> HashMap<String, Callable<'a>> 
         }
     }
     let mut found = HashMap::new();
-    for unit in units.iter().filter(|u| !super::lower::is_library(u)) {
+    // The prelude's blocks are lowered where reached, as codegen compiles
+    // them; std's modules aren't lowered yet.
+    let std = |u: &Unit| u.path.first().is_some_and(|p| p == "std");
+    for unit in units.iter().filter(|u| !std(u)) {
+        let library = super::lower::is_library(unit);
         for item in &unit.program.items {
             match item {
-                Item::Fun(f) if f.test.is_none() => {
+                Item::Impl(i) if let Some(owner) = checked.derives.owner_at(i.span) => {
+                    let block = checked.derives.params_of(owner).unwrap_or_default();
+                    let params: Vec<Type> = block.iter().map(|p| Type::Param(p.clone())).collect();
+                    let Some(ty) = checked.derives.self_type(owner, &params) else {
+                        continue;
+                    };
+                    for f in &i.methods {
+                        let callable = Callable {
+                            decl: f,
+                            block: block.clone(),
+                            owner: Some((ty.clone(), owner.to_string())),
+                            hidden: true,
+                        };
+                        found.insert(format!("{owner}.{}", item_name(&f.name.name)), callable);
+                    }
+                }
+                Item::Fun(f) if f.test.is_none() && !library => {
                     let callable = Callable {
                         decl: f,
                         block: Vec::new(),
                         owner: None,
+                        hidden: false,
                     };
                     found.insert(qualify(unit.path, &f.name.name), callable);
                 }
@@ -63,6 +91,7 @@ pub(super) fn callables<'a>(units: &'a [Unit]) -> HashMap<String, Callable<'a>> 
                             decl: f,
                             block: block.clone(),
                             owner: Some((ty.clone(), key.clone())),
+                            hidden: false,
                         };
                         found.insert(format!("{key}.{}", f.name.name), callable);
                     }
@@ -85,12 +114,12 @@ pub(super) fn body_name(key: &str, callable: &Callable, args: &[Type]) -> String
         }
     };
     match &callable.owner {
-        Some((_, owner)) => {
+        Some((_, owner)) if !callable.hidden => {
             let (block, own) = args.split_at(callable.block.len().min(args.len()));
             let method = &key[owner.len() + 1..];
             format!("{owner}{}.{method}{}", spell(block), spell(own))
         }
-        None => format!("{key}{}", spell(args)),
+        _ => format!("{key}{}", spell(args)),
     }
 }
 
@@ -110,6 +139,13 @@ impl Lowerer<'_> {
             _ => (base, args),
         };
         let receiver_ty = self.checked_ty(receiver);
+        // Through a derivable bound, or on a built-in type: the item of the
+        // block covering the type, unless the type has its own.
+        if let Some(interface) = self.checked.derived.get(&call.id)
+            && let Some(target) = self.block_item(call, interface, &receiver_ty, &name.name)
+        {
+            return Some(self.call_instance(call, target.key, target.args, Some(receiver), rest));
+        }
         let (key, receiver, targs) = match &receiver_ty {
             Type::Struct(owner, targs) | Type::Enum(owner, targs)
                 if owner != super::lower::CONSOLE =>
@@ -123,7 +159,13 @@ impl Lowerer<'_> {
                 None,
                 Vec::new(),
             ),
-            _ => return None,
+            // `o.unwrap()`: a method of a block with a hidden owner.
+            _ => match self.checked.callees.get(&call.id) {
+                Some(key) if self.funs.get(key).is_some_and(|c| c.hidden) => {
+                    (key.clone(), Some(receiver), Vec::new())
+                }
+                _ => return None,
+            },
         };
         let callable = self.funs.get(&key)?;
         // A function of the same name isn't a method.
@@ -145,6 +187,22 @@ impl Lowerer<'_> {
             return Some(Err(unsupported("a call of a generic method", call.span)));
         };
         Some(self.call_instance(call, key, instance, receiver, rest))
+    }
+
+    /// The item of interface `interface`'s block covering `ty` that a call
+    /// of `name` reaches, when the program or prelude has one written.
+    fn block_item(
+        &self,
+        call: &Expr,
+        interface: &str,
+        ty: &Type,
+        name: &str,
+    ) -> Option<crate::check::Instance> {
+        let at: Option<Vec<Type>> = (self.checked.nominal_calls.get(&call.id))
+            .map(|(_, a)| a.iter().map(|t| self.concrete(t)).collect());
+        let derives = &self.checked.derives;
+        let target = derives.target_at(interface, at.as_deref(), name, ty, |_| false)?;
+        self.funs.contains_key(&target.key).then_some(target)
     }
 
     /// The name of the method of `ty`'s blocks that a call of `name`

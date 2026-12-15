@@ -11,6 +11,7 @@ mod interp;
 mod interp_debug;
 mod interp_eval;
 mod interp_heap;
+mod interp_numbers;
 mod interp_place;
 mod interp_text;
 mod lower;
@@ -21,6 +22,7 @@ mod lower_defer;
 mod lower_expr;
 mod lower_match;
 mod lower_methods;
+mod lower_numbers;
 mod lower_text;
 mod print;
 mod reads;
@@ -258,6 +260,48 @@ pub enum Rvalue {
     /// `xs.pop()`: the last element taken out of the array at the place,
     /// made unique, as `Some`, or `None`; `true` when `Some` boxes its slot.
     Pop(Place, bool),
+    /// A number's built-in method on the operands, the receiver first, whose
+    /// type is given: `x.truncate<u8>()`, `a.wrapping_add(b)`.
+    Number(NumberOp, Ty, Vec<Operand>),
+}
+
+/// A number's built-in method.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NumberOp {
+    /// A conversion to the given type.
+    Convert(Conversion, Ty),
+    /// `wrapping_add` and kin: the result modulo 2^width; never panics.
+    Wrapping(BinOp),
+    /// `checked_add` and kin: `None` where the operator would panic.
+    Checked(BinOp),
+    /// `saturating_add` and kin: the result clamped to the type's range.
+    Saturating(BinOp),
+    /// `rotate_left` when `true`, else `rotate_right`, by an `i64` count
+    /// taken modulo the width.
+    Rotate(bool),
+    CountOnes,
+    LeadingZeros,
+    TrailingZeros,
+    /// A float's IEEE 754 bits.
+    ToBits,
+    /// `f64.from_bits(b)`: the float of the given type with those bits.
+    FromBits(FloatTy),
+}
+
+/// How a conversion method converts.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Conversion {
+    /// `Some` exactly when the target holds the value exactly.
+    TryInto,
+    /// Integers' low bits, two's complement.
+    Truncate,
+    /// The nearest value in the target's range; NaN to an integer is 0.
+    Saturate,
+    /// Halves away from zero; these three panic where the target can't
+    /// hold the result.
+    Round,
+    Floor,
+    Ceil,
 }
 
 /// The structs and enums a debug form reaches, by type name.

@@ -127,6 +127,9 @@ impl Lowerer<'_> {
 
     /// A call of a function lowered beside this one, or `console.print`.
     fn call(&mut self, call: &Expr, callee: &Expr, args: &[Expr]) -> Value {
+        if let Some(value) = self.float_from_bits(call, callee, args) {
+            return value;
+        }
         if let ExprKind::Field(base, name) = &callee.kind
             && let Some(value) = self.builtin_method(call, base, name, args)
         {

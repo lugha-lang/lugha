@@ -8,8 +8,8 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{
-    BinOp, Block, BlockId, Body, Local, Operand, Place, Projection, Rvalue, Statement, Terminator,
-    Ty, UnOp,
+    BinOp, Block, BlockId, Body, Conversion, Local, NumberOp, Operand, Place, Projection, Rvalue,
+    Statement, Terminator, Ty, UnOp,
 };
 
 /// Whether `statement` can panic: integer arithmetic (overflow, division
@@ -49,6 +49,14 @@ fn rvalue_may_panic(rvalue: &Rvalue) -> bool {
         | Rvalue::Debug(a, ..) => operand(a),
         Rvalue::Binary(_, _, a, b) | Rvalue::Concat(a, b) => operand(a) || operand(b),
         Rvalue::Aggregate(_, operands) => operands.iter().any(operand),
+        // Rounding to a type that can't hold the result panics.
+        Rvalue::Number(NumberOp::Convert(how, _), _, operands) => {
+            matches!(
+                how,
+                Conversion::Round | Conversion::Floor | Conversion::Ceil
+            ) || operands.iter().any(operand)
+        }
+        Rvalue::Number(_, _, operands) => operands.iter().any(operand),
         Rvalue::Len(place) | Rvalue::Pop(place, _) => indexes(place),
     }
 }

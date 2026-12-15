@@ -238,7 +238,9 @@ impl Rule<'_, '_> {
                 self.operand(a)?;
                 self.operand(b)
             }
-            Rvalue::Aggregate(_, operands) => operands.iter().try_for_each(|o| self.operand(o)),
+            Rvalue::Aggregate(_, operands) | Rvalue::Number(_, _, operands) => {
+                operands.iter().try_for_each(|o| self.operand(o))
+            }
             Rvalue::Len(place) => self.read_all(place_reads(place)),
         }
     }

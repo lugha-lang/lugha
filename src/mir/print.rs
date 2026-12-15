@@ -121,6 +121,10 @@ fn statement(statement: &Statement) -> String {
         Rvalue::Text(of, _) => format!("text {}", operand(of)),
         Rvalue::Debug(of, ..) => format!("debug {}", operand(of)),
         Rvalue::Pop(of, _) => format!("pop {}", place(of)),
+        Rvalue::Number(op, _, ops) => {
+            let ops: Vec<String> = ops.iter().map(operand).collect();
+            format!("{} {}", number(op), ops.join(", "))
+        }
         Rvalue::Cast(a, to) => format!("cast {} as {}", operand(a), to.name()),
         Rvalue::Unary(op, _, a) => {
             let op = match op {
@@ -131,6 +135,35 @@ fn statement(statement: &Statement) -> String {
         }
     };
     format!("{} = {value}", place(target))
+}
+
+/// A number method as it is called: `truncate<u8>`, `wrapping_add`.
+fn number(op: &super::NumberOp) -> String {
+    use super::{Conversion, NumberOp};
+    let with = |prefix: &str, o: &BinOp| format!("{prefix}_{}", binary(*o));
+    match op {
+        NumberOp::Convert(how, to) => {
+            let name = match how {
+                Conversion::TryInto => "try_into",
+                Conversion::Truncate => "truncate",
+                Conversion::Saturate => "saturate",
+                Conversion::Round => "round",
+                Conversion::Floor => "floor",
+                Conversion::Ceil => "ceil",
+            };
+            format!("{name}<{}>", ty(to))
+        }
+        NumberOp::Wrapping(o) => with("wrapping", o),
+        NumberOp::Checked(o) => with("checked", o),
+        NumberOp::Saturating(o) => with("saturating", o),
+        NumberOp::Rotate(true) => "rotate_left".into(),
+        NumberOp::Rotate(false) => "rotate_right".into(),
+        NumberOp::CountOnes => "count_ones".into(),
+        NumberOp::LeadingZeros => "leading_zeros".into(),
+        NumberOp::TrailingZeros => "trailing_zeros".into(),
+        NumberOp::ToBits => "to_bits".into(),
+        NumberOp::FromBits(float) => format!("{}.from_bits", float.name()),
+    }
 }
 
 fn binary(op: BinOp) -> &'static str {

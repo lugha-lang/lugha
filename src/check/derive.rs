@@ -288,6 +288,13 @@ impl Derives {
         Some(&block.owner)
     }
 
+    /// The parameter names of the block whose hidden owner is `owner`, in
+    /// the order its instances' arguments give them.
+    pub fn params_of(&self, owner: &str) -> Option<Vec<String>> {
+        let block = self.blocks.iter().find(|b| b.owner == owner)?;
+        Some(block.generics.iter().map(|g| g.name.clone()).collect())
+    }
+
     /// The type a block's items take as `self`, at the block's arguments.
     pub fn self_type(&self, owner: &str, args: &[Type]) -> Option<Type> {
         let block = self.blocks.iter().find(|b| b.owner == owner)?;

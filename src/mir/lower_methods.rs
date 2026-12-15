@@ -24,6 +24,9 @@ impl Lowerer<'_> {
         {
             return Some(self.debug(base));
         }
+        if let Some(value) = self.number_method(call, base, name, args) {
+            return Some(value);
+        }
         let array = matches!(self.checked_ty(base), Type::Array(_));
         let builtin = matches!(name.name.as_str(), "push" | "pop" | "clear");
         if array && builtin && !self.checked.callees.contains_key(&call.id) {

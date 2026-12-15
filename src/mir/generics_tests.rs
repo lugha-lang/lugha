@@ -50,11 +50,16 @@ fn instances_call_instances_at_their_own_parameters() {
 }
 
 #[test]
-fn a_call_through_a_bound_stays_unsupported() {
+fn a_call_through_a_bound_reaches_the_prelude_block_for_its_type() {
     let src = "fun show<T: Display>(x: T): string = x.show();\n\
-               fun main(console: Console) { console.println(show(1)); }";
-    match lowered(src) {
-        Err(e) => assert_eq!(e.what, "a method call"),
-        Ok(b) => panic!("lowered: {}", crate::mir::print(&b)),
-    }
+               fun main(console: Console) { console.println(show(true)); }";
+    // The call reaches `impl Display for bool`, whose body calls the
+    // prelude's `to_string`, which isn't lowered yet.
+    let e = lowered(src).expect_err("the prelude's body stops it");
+    assert_eq!(e.what, "a call of a function value");
+    assert!(
+        e.span.start > src.len(),
+        "inside the prelude, not at {:?}",
+        e.span
+    );
 }

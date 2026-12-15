@@ -19,7 +19,7 @@ use crate::span::Span;
 ///
 /// The first construct the MIR can't lower yet, with its span.
 pub fn lower(units: &[Unit], checked: &Checked) -> Result<Vec<Body>, Unsupported> {
-    let funs = super::lower_calls::callables(units);
+    let funs = super::lower_calls::callables(units, checked);
     if !funs.contains_key("main") {
         return Err(Unsupported {
             what: "a program without `main`".to_string(),
@@ -463,11 +463,6 @@ mod tests {
                 "fun main(console: Console) { let x = 2.5; console.println(\"{x:.1}\"); }",
                 ":.1",
                 "a format spec",
-            ),
-            (
-                "fun main(console: Console) { let x = 2.5; let n = x.round<i64>(); }",
-                "x.round<i64>()",
-                "a method call",
             ),
         ];
         for (src, at, what) in cases {
