@@ -16,17 +16,11 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
     match rvalue {
         // The checker allows only casts that keep the value.
         Rvalue::Use(a) | Rvalue::Cast(a, _) => read(frame, heap, a),
-        Rvalue::Closure(name, ops) => {
-            let captures = ops
-                .iter()
-                .map(|o| read(frame, heap, o))
-                .collect::<Result<_, _>>()?;
-            let env = match heap.alloc(Contents::Items(captures)) {
-                Value::Obj(r) => r,
-                _ => unreachable!("`alloc` gives an object"),
-            };
-            Ok(Value::Fun(Rc::from(name.as_str()), Some(env)))
-        }
+        // The environment's holder becomes the function value's.
+        Rvalue::Closure(name, env) => match read(frame, heap, env)? {
+            Value::Obj(r) => Ok(Value::Fun(Rc::from(name.as_str()), Some(r))),
+            other => Err(Stop::Bug(format!("a closure of {other:?}"))),
+        },
         Rvalue::ParseInt(a) => {
             let value = read(frame, heap, a)?;
             Ok(match super::interp_text::parse_i64(heap.text(&value)?) {
@@ -108,7 +102,7 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
                     Value::Variant(*index, payloads)
                 }
                 Aggregate::Struct { .. } => Value::Parts(parts),
-                Aggregate::Array => heap.alloc(Contents::Items(parts)),
+                Aggregate::Array | Aggregate::Env(..) => heap.alloc(Contents::Items(parts)),
             })
         }
         Rvalue::Repeat(value, count) => {

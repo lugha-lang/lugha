@@ -64,6 +64,8 @@ fn ty(ty: &Ty) -> String {
         Ty::Option(inner) => format!("Option<{}>", self::ty(inner)),
         Ty::Array(inner) if matches!(**inner, Ty::Fun(..)) => format!("({})[]", self::ty(inner)),
         Ty::Array(inner) => format!("{}[]", self::ty(inner)),
+        Ty::Env(Some(name)) => format!("env {name}"),
+        Ty::Env(None) => "env".to_string(),
         Ty::Fun(params, ret) => {
             let params: Vec<String> = params.iter().map(self::ty).collect();
             match &**ret {
@@ -78,7 +80,9 @@ fn place(place: &Place) -> String {
     let mut out = format!("_{}", place.local.0);
     for step in &place.projection {
         match step {
-            Projection::Field { name, .. } => out.push_str(&format!(".{name}")),
+            Projection::Field { name, .. } | Projection::Capture { name, .. } => {
+                out.push_str(&format!(".{name}"));
+            }
             Projection::Index(l) => out.push_str(&format!("[_{}]", l.0)),
             Projection::Payload { variant, index, .. } => {
                 out.push_str(&format!(".{variant}.{index}"));
@@ -108,6 +112,15 @@ fn aggregate(kind: &Aggregate, ops: &[Operand]) -> String {
             format!("{name}.{variant}({})", parts.join(", "))
         }
         Aggregate::Array => format!("[{}]", parts.join(", ")),
+        Aggregate::Env(name, fields) => {
+            let pairs: Vec<String> = (fields.iter().zip(&parts))
+                .map(|((f, _), v)| format!("{f}: {v}"))
+                .collect();
+            match pairs.is_empty() {
+                true => format!("env {name} {{}}"),
+                false => format!("env {name} {{ {} }}", pairs.join(", ")),
+            }
+        }
     }
 }
 
@@ -124,10 +137,7 @@ fn statement(statement: &Statement) -> String {
         Rvalue::Use(a) => operand(a),
         Rvalue::Binary(op, _, a, b) => format!("{} {}, {}", binary(*op), operand(a), operand(b)),
         Rvalue::Aggregate(kind, ops) => aggregate(kind, ops),
-        Rvalue::Closure(name, ops) => {
-            let ops: Vec<String> = ops.iter().map(operand).collect();
-            format!("closure {name}({})", ops.join(", "))
-        }
+        Rvalue::Closure(name, env) => format!("closure {name}({})", operand(env)),
         Rvalue::ParseInt(a) => format!("parse_i64 {}", operand(a)),
         Rvalue::FromUtf8(a) => format!("string_from_utf8 {}", operand(a)),
         Rvalue::Repeat(value, count) => format!("[{}; {}]", operand(value), operand(count)),

@@ -62,7 +62,12 @@ pub fn lower(units: &[Unit], checked: &Checked) -> Result<Vec<Body>, Unsupported
             }
         }
         bodies.push(body);
-        bodies.append(&mut lowerer.closures);
+        // A named function's wrapper is made wherever it is used as a value.
+        for made in lowerer.closures {
+            if !bodies.iter().any(|b| b.name == made.name) {
+                bodies.push(made);
+            }
+        }
     }
     Ok(bodies)
 }
@@ -85,6 +90,8 @@ pub(super) struct Lowerer<'a> {
     pub current: Option<BlockId>,
     /// Names in scope, innermost last.
     pub scopes: Vec<Vec<(String, Local)>>,
+    /// A closure's captures, by name: fields of the environment in `_1`.
+    pub captured: Vec<(String, Ty)>,
     pub loops: Vec<Loop>,
     /// The instances this body calls, in order: keys and type arguments.
     pub called: Vec<(String, Vec<Type>)>,
@@ -125,6 +132,7 @@ impl<'a> Lowerer<'a> {
             blocks: Vec::new(),
             current: None,
             scopes: vec![Vec::new()],
+            captured: Vec::new(),
             loops: Vec::new(),
             called: Vec::new(),
             subst: HashMap::new(),

@@ -91,8 +91,7 @@ impl Heap {
         }
     }
 
-    /// A copy of the values an array or a closure's environment holds: no
-    /// holder is added.
+    /// A copy of the values an array holds: no holder is added.
     pub fn items_of(&self, r: ObjRef) -> Result<Vec<Value>, Stop> {
         match self.get(r)? {
             Contents::Items(items) => Ok(items.clone()),

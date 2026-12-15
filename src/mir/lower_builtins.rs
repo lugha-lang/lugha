@@ -15,7 +15,7 @@ impl Lowerer<'_> {
         let ExprKind::Name(name) = &callee.kind else {
             return None;
         };
-        if self.lookup(name).is_some() || self.checked.callees.contains_key(&call.id) {
+        if self.named(name).is_some() || self.checked.callees.contains_key(&call.id) {
             return None;
         }
         match (name.as_str(), args) {

@@ -1,12 +1,16 @@
-//! Lowering function values: a named function or a generic instance used
-//! as a value is a constant naming its body (`const double`); a closure is
-//! a body of its own (`main.0`) whose first parameters are its captures,
-//! made by a `closure` rvalue that copies them; and a call of a value
-//! calls the body it names, its captures first.
+//! Lowering function values. Every function value's code takes an
+//! environment first: a closure (`main.0`) its own, a counted object
+//! holding copies of its captures that its body reads as fields (`_1.tag`);
+//! a named function or generic instance none, through a wrapper
+//! (`$ref.double`) that calls it. A call of a value passes the value's
+//! environment, then its arguments.
 
 use super::lower::{Lowerer, unsupported};
 use super::lower_expr::Value;
-use super::{Body, Callee, Const, Local, Operand, Rvalue, Terminator, Ty, Unsupported};
+use super::{
+    Aggregate, Body, Callee, Const, Local, Operand, Place, Projection, Rvalue, Terminator, Ty,
+    Unsupported,
+};
 use crate::ast::{Closure, Expr};
 use crate::check::Type;
 
@@ -25,6 +29,11 @@ impl Lowerer<'_> {
             self.assign_local(Local(0), Rvalue::Use(value));
             self.terminate(Terminator::Return);
         }
+        Ok(self.seal(name, params, mutable))
+    }
+
+    /// The body lowered so far, named `name`, counted.
+    fn seal(&mut self, name: &str, params: u32, mutable: Vec<Local>) -> Body {
         let locals = std::mem::take(&mut self.locals);
         // A call's return address and saved registers, then its locals.
         let frame_bytes = 32 + locals.iter().map(|l| self.bytes(&l.ty)).sum::<u64>();
@@ -35,10 +44,26 @@ impl Lowerer<'_> {
             blocks: self.finish(),
             frame_bytes,
             mutable,
+            env: std::mem::take(&mut self.captured),
         };
         super::unwind::renumber(&mut body);
         super::count::count(&mut body, self.checked);
-        Ok(body)
+        body
+    }
+
+    /// What `name` means here: a local, else one of a closure's captures.
+    pub fn named(&self, name: &str) -> Option<Place> {
+        if let Some(local) = self.lookup(name) {
+            return Some(Place::local(local));
+        }
+        let index = self.captured.iter().position(|(n, _)| n == name)?;
+        Some(Place {
+            local: Local(1),
+            projection: vec![Projection::Capture {
+                index: index as u32,
+                name: name.to_string(),
+            }],
+        })
     }
 
     /// A function used as a value: the checker named it.
@@ -53,16 +78,45 @@ impl Lowerer<'_> {
         if targs.len() != callable.block.len() + callable.decl.type_params.len() {
             return Err(unsupported("a generic function's value", expr.span));
         }
+        let Type::Fun(params, ret) = self.checked_ty(expr) else {
+            return Err(unsupported(
+                "a function value of a non-function type",
+                expr.span,
+            ));
+        };
         let name = super::lower_calls::body_name(&key, callable, &targs);
         let instance = (key, targs);
         if !self.called.contains(&instance) {
             self.called.push(instance);
         }
-        Ok(Some(Operand::Const(Const::Fn(name))))
+        let wrapper = format!("$ref.{name}");
+        let mut inner = Lowerer::new(self.checked, self.funs);
+        let ret = super::lower::convert(&self.concrete(&ret), expr.span)?.unwrap_or(Ty::Unit);
+        inner.local(ret, None);
+        inner.local(Ty::Env(None), None);
+        let mut args = Vec::new();
+        for ty in &params {
+            let ty = inner.convert_value(&self.concrete(ty), expr.span)?;
+            args.push(Operand::local(inner.local(ty, None)));
+        }
+        let (entry, next) = (inner.block(), inner.block());
+        inner.current = Some(entry);
+        inner.terminate(Terminator::Call {
+            callee: Callee::Fn(name),
+            args,
+            dest: Local(0),
+            next,
+            mutable: Vec::new(),
+        });
+        inner.current = Some(next);
+        inner.terminate(Terminator::Return);
+        let body = inner.seal(&wrapper, params.len() as u32 + 1, Vec::new());
+        self.closures.push(body);
+        Ok(Some(Operand::Const(Const::Fn(wrapper))))
     }
 
-    /// `fun(x) = …`: its body, lowered now, and a value capturing copies
-    /// of the locals it mentions, in order of first mention.
+    /// `fun(x) = …`: its body, lowered now, and a value whose environment
+    /// holds copies of what it mentions, in order of first mention.
     pub fn closure(&mut self, expr: &Expr, closure: &Closure) -> Value {
         let Type::Fun(params, ret) = self.checked_ty(expr) else {
             return Err(unsupported("a closure of a non-function type", expr.span));
@@ -75,6 +129,7 @@ impl Lowerer<'_> {
         inner.ret = self.concrete(&ret);
         let ret_ty = super::lower::convert(&inner.ret, expr.span)?.unwrap_or(Ty::Unit);
         inner.local(ret_ty.clone(), None);
+        inner.local(Ty::Env(Some(name.clone())), None);
         let mut captures = Vec::new();
         let names = self
             .checked
@@ -83,13 +138,15 @@ impl Lowerer<'_> {
             .cloned()
             .unwrap_or_default();
         for captured in &names {
-            let Some(outer) = self.lookup(captured) else {
+            let Some(outer) = self.named(captured) else {
                 return Err(unsupported(&format!("capturing `{captured}`"), expr.span));
             };
-            let ty = self.locals[outer.0 as usize].ty.clone();
-            let local = inner.local(ty, Some(captured.clone()));
-            inner.bind(captured, local);
-            captures.push(Operand::local(outer));
+            let ty = match outer.projection.first() {
+                Some(Projection::Capture { index, .. }) => self.captured[*index as usize].1.clone(),
+                _ => self.locals[outer.local.0 as usize].ty.clone(),
+            };
+            inner.captured.push((captured.clone(), ty));
+            captures.push(Operand::Place(outer));
         }
         let mut param_tys = Vec::new();
         for ((param, _), ty) in closure.params.iter().zip(&params) {
@@ -98,7 +155,8 @@ impl Lowerer<'_> {
             let local = inner.local(ty, Some(param.name.clone()));
             inner.bind(&param.name, local);
         }
-        let count = (names.len() + params.len()) as u32;
+        let fields = inner.captured.clone();
+        let count = params.len() as u32 + 1;
         let body = inner.body_of(&closure.body, &name, count, Vec::new())?;
         for instance in inner.called {
             if !self.called.contains(&instance) {
@@ -107,8 +165,10 @@ impl Lowerer<'_> {
         }
         self.closures.append(&mut inner.closures);
         self.closures.push(body);
+        let env = Rvalue::Aggregate(Aggregate::Env(name.clone(), fields), captures);
+        let env = self.temp(Ty::Env(Some(name.clone())), env);
         let ty = Ty::Fun(param_tys, Box::new(ret_ty));
-        Ok(Some(self.temp(ty, Rvalue::Closure(name, captures))))
+        Ok(Some(self.temp(ty, Rvalue::Closure(name, env))))
     }
 
     /// `f(args)` where `f` is a value of function type.

@@ -32,7 +32,7 @@ impl Lowerer<'_> {
             Ty::Bool => 1,
             Ty::Unit => 0,
             Ty::Str => 16,
-            Ty::Console | Ty::Array(_) => 8,
+            Ty::Console | Ty::Array(_) | Ty::Env(_) => 8,
             Ty::Enum(_) => 16,
             Ty::Option(inner) => 8 + self.bytes(inner),
             // A code pointer and an environment.
@@ -151,7 +151,7 @@ impl Lowerer<'_> {
             ExprKind::Name(name)
                 if matches!(name.as_str(), "Some" | "Ok" | "Err")
                     && !self.funs.contains_key(name.as_str())
-                    && self.lookup(name).is_none() =>
+                    && self.named(name).is_none() =>
             {
                 Some(name.clone())
             }
@@ -238,8 +238,8 @@ impl Lowerer<'_> {
     /// element of an array in one, to any depth.
     pub fn place_of(&mut self, expr: &Expr) -> Result<Option<Place>, Unsupported> {
         match &expr.kind {
-            ExprKind::Name(name) => match self.lookup(name) {
-                Some(local) => Ok(Some(Place::local(local))),
+            ExprKind::Name(name) => match self.named(name) {
+                Some(place) => Ok(Some(place)),
                 None => Err(unsupported("an assignment to a constant", expr.span)),
             },
             ExprKind::Field(base, field) => {

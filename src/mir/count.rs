@@ -25,7 +25,7 @@ use crate::span::Span;
 pub(super) fn holds_counts(ty: &Ty, checked: &Checked) -> bool {
     match ty {
         // A closure's environment is counted; a named function's is none.
-        Ty::Str | Ty::Array(_) | Ty::Fun(..) => true,
+        Ty::Str | Ty::Array(_) | Ty::Fun(..) | Ty::Env(_) => true,
         Ty::Option(inner) => holds_counts(inner, checked),
         Ty::Struct(name) | Ty::Enum(name) => named_counts(name, checked, &mut Vec::new()),
         _ => false,
@@ -99,6 +99,9 @@ impl Pass<'_, '_> {
                 signed: false,
             }),
             (Projection::Payload { .. }, Ty::Option(inner)) => self.ty_in(inner, rest),
+            (Projection::Capture { index, .. }, Ty::Env(_)) => {
+                self.ty_in(&self.body.env[*index as usize].1, rest)
+            }
             (step, Ty::Struct(name) | Ty::Enum(name)) => self.type_in(self.part(name, step), rest),
             (step, other) => unreachable!("lowering never projects {step:?} into {other:?}"),
         }
@@ -135,6 +138,7 @@ impl Pass<'_, '_> {
                 payloads[*index as usize].clone()
             }
             Projection::Index(_) => unreachable!("an index step goes into an array"),
+            Projection::Capture { .. } => unreachable!("a capture step goes into an environment"),
         }
     }
 
@@ -400,11 +404,9 @@ fn unwind_live<'l>(block: &Block, live_in: &'l [HashSet<Local>]) -> Option<&'l H
 /// The operands a store keeps: a copied value or an aggregate's parts.
 fn stored_operands(rvalue: &mut Rvalue) -> Vec<&mut Operand> {
     match rvalue {
-        Rvalue::Use(operand) => vec![operand],
-        // A closure keeps its captures as an aggregate keeps its parts.
-        Rvalue::Aggregate(_, operands) | Rvalue::Closure(_, operands) => {
-            operands.iter_mut().collect()
-        }
+        // A closure keeps its environment as a copy keeps its value.
+        Rvalue::Use(operand) | Rvalue::Closure(_, operand) => vec![operand],
+        Rvalue::Aggregate(_, operands) => operands.iter_mut().collect(),
         _ => Vec::new(),
     }
 }

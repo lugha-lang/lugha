@@ -51,6 +51,10 @@ pub(super) fn read_place(frame: &Frame, heap: &Heap, place: &Place) -> Result<Va
                 Contents::Boxed(_) => return Err(bug(step, value)),
             },
             (Projection::Index(at), Value::Str(text)) => return byte(frame, text, *at),
+            (Projection::Capture { index, .. }, Value::Obj(r)) => match heap.get(*r)? {
+                Contents::Items(items) => &items[*index as usize],
+                _ => return Err(bug(step, value)),
+            },
             (Projection::Payload { index, boxed, .. }, Value::Variant(_, payloads)) => {
                 let payload = &payloads[*index as usize];
                 match (boxed, payload) {
@@ -176,6 +180,8 @@ fn slot<'a>(
                 root = Root::Obj(r);
                 path = vec![Step::Element(i)];
             }
+            // The checker rejects a change to a captured name.
+            Projection::Capture { .. } => return Err(Stop::Bug("a write into a capture".into())),
         }
     }
     at(frame, heap, root, &path)

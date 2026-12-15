@@ -226,14 +226,12 @@ impl<'a> Run<'a, '_> {
                     });
                 }
                 let mut args = values;
-                // A function value: its body, a closure's captures first.
+                // A function value: its code, its environment first, a
+                // named function's none.
                 let key = match callee {
                     Callee::Value(place) => match read_place(top, heap, place)? {
                         Value::Fun(name, env) => {
-                            if let Some(env) = env {
-                                let captures = heap.items_of(env)?;
-                                args.splice(0..0, captures);
-                            }
+                            args.insert(0, env.map_or(Value::Unit, Value::Obj));
                             Some(name)
                         }
                         other => return Err(Stop::Bug(format!("a call of {other:?}"))),

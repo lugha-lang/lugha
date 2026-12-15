@@ -57,6 +57,9 @@ pub struct Body {
     /// The parameters taken `mut` (`mut self` among them): each holds the
     /// caller's value, lent for the call, and gives it back at the end.
     pub mutable: Vec<Local>,
+    /// A closure body's environment fields, its captures, which its first
+    /// parameter holds.
+    pub env: Vec<(String, Ty)>,
 }
 
 /// A local's type, the name it was written with, if any, and whether its
@@ -115,8 +118,11 @@ pub enum Ty {
     /// `Option<T>`: `None` is variant 0, `Some` variant 1.
     Option(Box<Ty>),
     Array(Box<Ty>),
-    /// A function value: a body's name, with a closure's captures.
+    /// A function value: its code, and a closure's environment.
     Fun(Vec<Ty>, Box<Ty>),
+    /// A closure's counted environment: the named closure's, whose fields
+    /// are its captures, or any closure's, opaque, where none is named.
+    Env(Option<String>),
 }
 
 /// A float type.
@@ -213,6 +219,8 @@ pub enum Projection {
         index: u32,
         boxed: bool,
     },
+    /// Capture `index` of a closure's environment, read in its body.
+    Capture { index: u32, name: String },
 }
 
 impl Place {
@@ -269,8 +277,8 @@ pub enum Rvalue {
     /// A number's built-in method on the operands, the receiver first, whose
     /// type is given: `x.truncate<u8>()`, `a.wrapping_add(b)`.
     Number(NumberOp, Ty, Vec<Operand>),
-    /// A closure of the named body, capturing copies of the operands.
-    Closure(String, Vec<Operand>),
+    /// A closure: the named body's code with the environment given.
+    Closure(String, Operand),
     /// `parse_i64(s)`: `Some` for an optional `-` and digits that fit.
     ParseInt(Operand),
     /// `string_from_utf8(bytes)`: a `Result<string, string>`.
@@ -352,6 +360,8 @@ pub enum Aggregate {
         boxed: Vec<bool>,
     },
     Array,
+    /// Closure `name`'s environment: a counted object of its captures.
+    Env(String, Vec<(String, Ty)>),
 }
 
 /// An input to an rvalue, a branch or a call.

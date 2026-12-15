@@ -67,8 +67,8 @@ impl Lowerer<'_> {
         if self.checked.const_uses.contains_key(&expr.id) {
             return Err(unsupported("a constant", expr.span));
         }
-        match self.lookup(name) {
-            Some(local) => Ok(Some(Operand::local(local))),
+        match self.named(name) {
+            Some(place) => Ok(Some(Operand::Place(place))),
             None if name == "None" => self.construct(expr, "None", &[]),
             None => Err(unsupported("a function used as a value", expr.span)),
         }
@@ -158,7 +158,7 @@ impl Lowerer<'_> {
         if let ExprKind::Name(name) = &callee.kind
             && name == "panic"
             && !self.checked.callees.contains_key(&call.id)
-            && self.lookup(name).is_none()
+            && self.named(name).is_none()
         {
             return self.panic(call, args);
         }

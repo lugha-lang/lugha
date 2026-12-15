@@ -113,6 +113,7 @@ fn main_with(blocks: Vec<Block>) -> Body {
         blocks,
         frame_bytes: 0,
         mutable: Vec::new(),
+        env: Vec::new(),
     }
 }
 
