@@ -194,3 +194,36 @@ prints `0`, `3`, `2`, then panics. The unwind then prints `3` and `2` again, and
 
 - The program above printing `0`, `3`, `2`, `1` and exiting 101, as a case in `tests/programs/control/defer/`.
 - The same with the defers in nested blocks and with a `return` exit.
+
+---
+
+## `Rng.between` panics on a range wider than `i64.MAX`
+
+**Status:** open, found 2026-12-15 (lughac 0.18.44 and since), while drawing random integers for a library.
+
+### What happens
+
+```lugha
+import std.random;
+
+fun main(console: Console) {
+    let mut rng = random.seeded(1);
+    console.println(rng.between(i64.MIN, i64.MAX));
+}
+```
+
+panics with `integer overflow at <std>/random.la:85:28` and exits 101. Any range whose width `hi - lo` passes `i64.MAX` does the same, such as `between(-10, i64.MAX)`. The range isn't empty, so the method's doc promises a value: an `i64` in `lo..hi`, each equally likely.
+
+### Why
+
+`between` works out the width as `hi - lo` in `i64` and hands it to `below(n: i64)`. Every non-empty range's width fits in a `u64`, but not in an `i64` once the range holds more than half of all `i64`s, and Lugha's overflow check panics.
+
+### Ways to fix it
+
+1. **Take the width as a `u64`:** `hi.wrapping_sub(lo).truncate<u64>()` is the exact width of every non-empty range. Run `below`'s unbiased draw on that `u64` (a private helper both share), and give back `lo.wrapping_add(r.truncate<i64>())`. A probe of this, 20 000 draws over ranges that work today, gave the same values as the current `between` for the same seed, so seeded programs don't change. It also returned values across the whole of `i64.MIN..i64.MAX`.
+2. Draw `next_u64().truncate<i64>()` until it lands in `lo..hi` when the width overflows: a range that wide holds over half of all `i64`s, so under two tries on average. This is simpler, but it takes a second path for wide ranges.
+
+### Tests a fix needs
+
+- The program above printing a value and exiting 0, as a case beside `std.random`'s others in `tests/programs/`.
+- `between(-10, i64.MAX)` and `between(i64.MIN, 0)` staying in range, and a range that works today giving the same values as before for a fixed seed.
