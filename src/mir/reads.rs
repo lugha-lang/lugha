@@ -57,13 +57,14 @@ pub(super) fn rvalue_reads(rvalue: &Rvalue) -> Vec<Local> {
         Rvalue::Binary(_, _, a, b)
         | Rvalue::Repeat(a, b)
         | Rvalue::Concat(a, b)
+        | Rvalue::HashChunk(a, b)
         | Rvalue::Same(a, b) => operand_reads(a).chain(operand_reads(b)).collect(),
         Rvalue::Aggregate(_, operands) | Rvalue::Number(_, _, operands) => {
             operands.iter().flat_map(operand_reads).collect()
         }
         Rvalue::Closure(_, env) => operand_reads(env).collect(),
         Rvalue::Len(place) => place_reads(place).collect(),
-        Rvalue::Global(_) => Vec::new(),
+        Rvalue::Global(_) | Rvalue::HashKey(_) => Vec::new(),
     }
 }
 

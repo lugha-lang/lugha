@@ -6,7 +6,7 @@ use super::lower::{Lowerer, unsupported};
 use super::lower_expr::Value;
 use super::{BinOp, Callee, Const, FloatTy, Operand, Rvalue, Terminator, Ty};
 use crate::ast::{Expr, Part};
-use crate::check::{DISPLAY, Type};
+use crate::check::{DEBUG, DISPLAY, Type};
 
 impl Lowerer<'_> {
     /// A float literal of the type the checker gave it; an `f32` rounded
@@ -86,22 +86,55 @@ impl Lowerer<'_> {
 
     /// `e.show()` for a struct or enum whose type implements `Display`.
     fn own_show(&mut self, e: &Expr, ty: &Type, doing: &str) -> Value {
-        let Some((key, args)) = self.item_of(ty, DISPLAY, &[], "show") else {
+        let Some(item) = self.item_of(ty, DISPLAY, &[], "show") else {
             return Err(unsupported(
                 &format!("{doing} a value of this type"),
                 e.span,
             ));
         };
-        let name = super::lower_calls::body_name(&key, &self.funs[&key], &args);
-        let instance = (key, args);
-        if !self.called.contains(&instance) {
-            self.called.push(instance);
+        self.call_text_item(e, item)
+    }
+
+    /// `e.debug()` through `e`'s type's own `impl Debug`, when it has
+    /// one: the MIR's debug form can't call Lugha partway through.
+    pub(super) fn own_debug(&mut self, e: &Expr) -> Option<Value> {
+        let ty = self.checked_ty(e);
+        if !self.own_debug_of(&ty) {
+            return None;
         }
+        let item = self.item_of(&ty, DEBUG, &[], "debug")?;
+        Some(self.call_text_item(e, item))
+    }
+
+    /// Whether `ty` is a struct or enum with a hand-written `impl Debug`.
+    pub(super) fn own_debug_of(&self, ty: &Type) -> bool {
+        let (Type::Struct(key, _) | Type::Enum(key, _)) = ty else {
+            return false;
+        };
+        (self.checked.impls.get(key)).is_some_and(|blocks| blocks.iter().any(|b| b.key == DEBUG))
+    }
+
+    /// A call of `item`, a method taking `e` and giving a `string`.
+    fn call_text_item(&mut self, e: &Expr, item: (String, Vec<Type>)) -> Value {
         let Some(value) = self.expr(e)? else {
             return Ok(None);
         };
         let ty = self.value_ty(e)?;
         let value = self.settle(value, &[], ty);
+        self.call_value_item(value, item)
+    }
+
+    /// A call of `item`, a method taking `value` and giving a `string`.
+    pub(super) fn call_value_item(
+        &mut self,
+        value: Operand,
+        (key, args): (String, Vec<Type>),
+    ) -> Value {
+        let name = super::lower_calls::body_name(&key, &self.funs[&key], &args);
+        let instance = (key, args);
+        if !self.called.contains(&instance) {
+            self.called.push(instance);
+        }
         let dest = self.local(Ty::Str, None);
         self.fixed.insert(dest);
         let next = self.block();

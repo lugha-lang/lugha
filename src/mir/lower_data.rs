@@ -50,6 +50,16 @@ impl Lowerer<'_> {
     /// `T { f: v, … }` or `T { f: v, ..base }`: the written fields in
     /// order, then `base`, as compiled code evaluates them.
     pub fn struct_literal(&mut self, expr: &Expr, lit: &StructLiteral) -> Value {
+        // `Map { "a": 1 }` and `Set { a, b }`: the `from_entries` or
+        // `from_items` call the checker chose, which the parser wrote.
+        if let Some(collection) = lit.collection.as_deref()
+            && let Some(call) = [&collection.entries, &collection.items]
+                .into_iter()
+                .flatten()
+                .find(|call| self.checked.collections.contains(&call.id))
+        {
+            return self.expr(call);
+        }
         let ty = &self.checked_ty(expr);
         let fields = self.fields(ty, expr.span)?;
         let mut later: Vec<&Expr> = lit.fields.iter().map(|(_, e)| e).collect();
@@ -267,6 +277,12 @@ impl Lowerer<'_> {
                     index,
                     name: field.name.clone(),
                 })))
+            }
+            ExprKind::Index(base, open, index) if self.is_map(base) => {
+                let Some(map) = self.place_of(base)? else {
+                    return Ok(None);
+                };
+                self.map_entry_place(expr, (base, map), open.start, index)
             }
             ExprKind::Index(base, _, index) => {
                 self.indexable(expr, base)?;

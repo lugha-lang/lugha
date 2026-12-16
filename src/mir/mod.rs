@@ -32,6 +32,7 @@ mod lower_derive;
 mod lower_expr;
 mod lower_interfaces;
 mod lower_iterators;
+mod lower_maps;
 mod lower_match;
 mod lower_methods;
 mod lower_mut_loop;

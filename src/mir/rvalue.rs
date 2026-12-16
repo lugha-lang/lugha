@@ -40,6 +40,12 @@ pub enum Rvalue {
     Global(String),
     /// A closure: the named body's code with the environment given.
     Closure(String, Operand),
+    /// `$hash.key(i)`: word `i` (0 or 1) of the process's hash key; the
+    /// interpreter's is fixed, as a map's order never depends on it.
+    HashKey(u8),
+    /// `$hash.chunk(s, i)`: up to eight of `s`'s bytes from `i`, as a
+    /// little-endian `u64`, zero past its end.
+    HashChunk(Operand, Operand),
     /// `parse_i64(s)`: `Some` for an optional `-` and digits that fit.
     ParseInt(Operand),
     /// `parse_f64(s)`: `Some` for an optional `-`, digits, an optional

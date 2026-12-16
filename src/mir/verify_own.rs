@@ -260,6 +260,7 @@ impl Rule<'_, '_> {
             Rvalue::Binary(_, _, a, b)
             | Rvalue::Repeat(a, b)
             | Rvalue::Concat(a, b)
+            | Rvalue::HashChunk(a, b)
             | Rvalue::Same(a, b) => {
                 self.operand(a)?;
                 self.operand(b)
@@ -269,7 +270,7 @@ impl Rule<'_, '_> {
             }
             Rvalue::Closure(_, env) => self.operand(env),
             Rvalue::Len(place) => self.read_all(place_reads(place)),
-            Rvalue::Global(_) => Ok(()),
+            Rvalue::Global(_) | Rvalue::HashKey(_) => Ok(()),
         }
     }
 

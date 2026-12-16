@@ -93,6 +93,21 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
             let s = read(frame, heap, s)?;
             super::interp_text::bytes(heap, &s)
         }
+        // Any fixed key: a map's order is its entries', whatever it is.
+        Rvalue::HashKey(word) => Ok(Value::Int(0x0123_4567_89ab_cdef ^ i128::from(*word))),
+        Rvalue::HashChunk(s, i) => {
+            let s = read(frame, heap, s)?;
+            let Value::Int(from) = read(frame, heap, i)? else {
+                return Err(Stop::Bug("a chunk from a non-integer".into()));
+            };
+            let bytes = heap.text(&s)?.as_bytes();
+            let from = usize::try_from(from).map_err(|_| Stop::Bug("a chunk before 0".into()))?;
+            let mut word = [0u8; 8];
+            let tail = bytes.get(from..).unwrap_or_default();
+            let n = tail.len().min(8);
+            word[..n].copy_from_slice(&tail[..n]);
+            Ok(Value::Int(i128::from(u64::from_le_bytes(word))))
+        }
         Rvalue::FromBytes(a) => {
             let bytes = read(frame, heap, a)?;
             super::interp_text::from_bytes(heap, &bytes)

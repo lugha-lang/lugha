@@ -81,6 +81,15 @@ impl Lowerer<'_> {
             ExprKind::Array(items) => self.array(expr, items),
             ExprKind::Repeat(value, count) => self.repeat(expr, value, count),
             ExprKind::Field(base, field) => self.field(expr, base, field),
+            ExprKind::Index(base, open, index) if self.is_map(base) => {
+                self.map_read(expr, base, open.start, index)
+            }
+            ExprKind::Index(base, _, index)
+                if self.indexes_by_method(base)
+                    && !self.checked.through_index.contains(&expr.id) =>
+            {
+                self.by_method(expr, (base, "index"), std::slice::from_ref(index), None)
+            }
             ExprKind::Index(base, _, index) => self.index(expr, base, index),
             ExprKind::Match(scrutinee, arms) => self.match_(expr, scrutinee, arms),
             ExprKind::IfLet(if_let) => self.if_let(expr, if_let),
@@ -351,7 +360,7 @@ impl Lowerer<'_> {
     }
 
     /// ` at file:line:col` for offset `at`, as compiled code spells it.
-    fn place_text(&self, at: usize) -> String {
+    pub(super) fn place_text(&self, at: usize) -> String {
         match self.place_of_offset(at) {
             Some((file, line, col)) => format!(" at {file}:{line}:{col}"),
             None => String::new(),
@@ -392,8 +401,12 @@ impl Lowerer<'_> {
         args: Vec<super::Operand>,
         mutable: Vec<u32>,
     ) -> Value {
-        let Some(ty) = self.ty_of(call)? else {
-            return Err(unsupported("a call that never returns", call.span));
+        let ty = match self.returns.remove(&call.id) {
+            Some(ty) => ty,
+            None => match self.ty_of(call)? {
+                Some(ty) => ty,
+                None => return Err(unsupported("a call that never returns", call.span)),
+            },
         };
         let dest = self.local(ty, None);
         // A call's result is written once, by the call.

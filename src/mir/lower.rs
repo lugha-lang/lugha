@@ -152,6 +152,9 @@ pub(super) struct Lowerer<'a> {
     /// Expressions being lowered as their own type, before the conversion
     /// the checker gives them.
     pub unconverted: std::collections::HashSet<crate::ast::ExprId>,
+    /// Calls whose result isn't their expression's type, by id: a map's
+    /// `$entry` at `m[k]`, which gives a `Result`.
+    pub returns: HashMap<crate::ast::ExprId, Ty>,
 }
 
 impl<'a> Lowerer<'a> {
@@ -187,6 +190,7 @@ impl<'a> Lowerer<'a> {
             task_scopes: Vec::new(),
             tables: Vec::new(),
             unconverted: std::collections::HashSet::new(),
+            returns: HashMap::new(),
         }
     }
 

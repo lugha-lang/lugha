@@ -59,9 +59,10 @@ fn rvalue_may_panic(rvalue: &Rvalue) -> bool {
         | Rvalue::Cast(a, _)
         | Rvalue::Text(a, _)
         | Rvalue::Debug(a, ..) => operand(a),
-        Rvalue::Binary(_, _, a, b) | Rvalue::Concat(a, b) | Rvalue::Same(a, b) => {
-            operand(a) || operand(b)
-        }
+        Rvalue::Binary(_, _, a, b)
+        | Rvalue::Concat(a, b)
+        | Rvalue::Same(a, b)
+        | Rvalue::HashChunk(a, b) => operand(a) || operand(b),
         Rvalue::Aggregate(_, operands) => operands.iter().any(operand),
         // Rounding to a type that can't hold the result panics.
         Rvalue::Number(NumberOp::Convert(how, _), _, operands) => {
@@ -84,7 +85,7 @@ fn rvalue_may_panic(rvalue: &Rvalue) -> bool {
         | Rvalue::ToFloat(a, _) => operand(a),
         Rvalue::Len(place) | Rvalue::Pop(place, _) => indexes(place),
         // Every constant was computed before `main` started.
-        Rvalue::Global(_) => false,
+        Rvalue::Global(_) | Rvalue::HashKey(_) => false,
     }
 }
 

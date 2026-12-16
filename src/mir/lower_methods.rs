@@ -59,6 +59,9 @@ impl Lowerer<'_> {
 
     /// `base.debug()`.
     fn debug(&mut self, base: &Expr) -> Value {
+        if let Some(own) = self.own_debug(base) {
+            return own;
+        }
         let ty = self.checked_ty(base);
         let mut shapes = Shapes::default();
         self.shape(&ty, base.span, &mut shapes)?;

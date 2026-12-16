@@ -4,7 +4,7 @@
 use super::lower::{Lowerer, unit, unsupported};
 use super::lower_expr::Value;
 use super::{BinOp, Const, Local, Operand, Rvalue, Terminator, Ty, Unsupported};
-use crate::ast::{AssignOp, Block, Expr, ForIter, Ident, Stmt, StmtKind};
+use crate::ast::{AssignOp, Block, Expr, ExprKind, ForIter, Ident, Stmt, StmtKind};
 
 /// A loop being lowered: where `break` and `continue` go.
 pub(super) struct Loop {
@@ -161,11 +161,41 @@ impl Lowerer<'_> {
         {
             return done;
         }
-        let Some(value) = self.expr(value)? else {
-            return Ok(());
-        };
-        let Some(target) = self.place_of(place)? else {
-            return Ok(());
+        // `m[k] = v`: the map's `insert`.
+        if let ExprKind::Index(base, _, _) = &place.kind
+            && op.is_none()
+            && self.is_map(base)
+        {
+            return self.map_insert(place, value);
+        }
+        // `g[i] = v`: the type's own `set_index`.
+        if let ExprKind::Index(base, _, index) = &place.kind
+            && op.is_none()
+            && self.indexes_by_method(base)
+        {
+            let args = [(**index).clone(), value.clone()];
+            return self
+                .by_method(place, (base, "set_index"), &args, Some(Ty::Unit))
+                .map(|_| ());
+        }
+        // A write inside a map's entry finds it first, as compiled code
+        // does, so a missing key panics before the value is computed.
+        let (value, target) = if self.inside_map(place) {
+            let Some(target) = self.place_of(place)? else {
+                return Ok(());
+            };
+            let Some(value) = self.expr(value)? else {
+                return Ok(());
+            };
+            (value, target)
+        } else {
+            let Some(value) = self.expr(value)? else {
+                return Ok(());
+            };
+            let Some(target) = self.place_of(place)? else {
+                return Ok(());
+            };
+            (value, target)
         };
         let rvalue = match op {
             None => Rvalue::Use(value),
@@ -182,6 +212,15 @@ impl Lowerer<'_> {
         };
         self.assign(target, rvalue);
         Ok(())
+    }
+
+    /// Whether `place` writes inside a map's entry.
+    fn inside_map(&self, place: &Expr) -> bool {
+        match &place.kind {
+            ExprKind::Field(base, _) => self.inside_map(base),
+            ExprKind::Index(base, ..) => self.is_map(base) || self.inside_map(base),
+            _ => false,
+        }
     }
 
     /// The loop a `break` or `continue` leaves, innermost first.

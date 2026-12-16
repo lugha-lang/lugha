@@ -174,6 +174,8 @@ fn statement(statement: &Statement) -> String {
         }
         Rvalue::Bytes(a) => format!("bytes {}", operand(a)),
         Rvalue::FromBytes(a) => format!("from_bytes {}", operand(a)),
+        Rvalue::HashKey(word) => format!("hash_key {word}"),
+        Rvalue::HashChunk(s, i) => format!("hash_chunk {}, {}", operand(s), operand(i)),
         Rvalue::CharOf(a) => format!("char {}", operand(a)),
         Rvalue::ToFloat(a, float) => format!("cast {} as {}", operand(a), float.name()),
         Rvalue::Same(a, b) => format!("same {}, {}", operand(a), operand(b)),

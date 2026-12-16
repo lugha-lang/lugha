@@ -1,7 +1,7 @@
 //! Lowering the built-in functions a program calls by name, unless a local
 //! of that name shadows them: `to_string`, the parsers, `string_from_utf8`,
 //! `include_str`, `include_bytes`, `debug` and `swap`, and std's and the
-//! prelude's `$float` and `$string.from_bytes`. Most have no body in the
+//! prelude's `$float`, `$hash` and `$string.from_bytes`. Most have no body in the
 //! MIR, each an rvalue, a constant or a statement; `parse_u64` calls the
 //! prelude function it is written as.
 
@@ -16,6 +16,19 @@ impl Lowerer<'_> {
     pub fn builtin_call(&mut self, call: &Expr, callee: &Expr, args: &[Expr]) -> Option<Value> {
         if let Some(name) = crate::check::float_op(callee) {
             return Some(self.float_builtin(call, name, args));
+        }
+        // The prelude's `Hasher`: a word of the key, or eight bytes.
+        match (crate::check::hash_op(callee), args) {
+            (Some("key"), [i]) => {
+                let word = u8::from(matches!(i.kind, ExprKind::Int(1)));
+                let ty = Ty::Int(super::IntTy {
+                    bits: 64,
+                    signed: false,
+                });
+                return Some(Ok(Some(self.temp(ty, Rvalue::HashKey(word)))));
+            }
+            (Some("chunk"), [s, i]) => return Some(self.hash_chunk(call, s, i)),
+            _ => {}
         }
         // Bytes the prelude built from strings, so already UTF-8.
         if crate::check::string_op(callee) == Some("from_bytes")
@@ -91,17 +104,42 @@ impl Lowerer<'_> {
         Ok(Some(self.temp(ty, make(value))))
     }
 
+    /// `$hash.chunk(s, i)`: up to eight of `s`'s bytes from `i`.
+    fn hash_chunk(&mut self, call: &Expr, s: &Expr, i: &Expr) -> Value {
+        let ty = self.value_ty(call)?;
+        let Some(s) = self.expr(s)? else {
+            return Ok(None);
+        };
+        let s = self.settle(s, &[i], Ty::Str);
+        let Some(i) = self.expr(i)? else {
+            return Ok(None);
+        };
+        Ok(Some(self.temp(ty, Rvalue::HashChunk(s, i))))
+    }
+
     /// `debug(x)`: `[file:line] x = <x's debug form>` on stderr, then `x`.
     fn debug_print(&mut self, call: &Expr, x: &Expr) -> Value {
         let ty = self.checked_ty(x);
         let mut shapes = super::Shapes::default();
-        self.shape(&ty, x.span, &mut shapes)?;
+        let own = self.own_debug_of(&ty);
+        if !own {
+            self.shape(&ty, x.span, &mut shapes)?;
+        }
         let of = self.value_ty(x)?;
         let Some(value) = self.expr(x)? else {
             return Ok(None);
         };
         let value = self.temp(of.clone(), Rvalue::Use(value));
-        let form = self.temp(Ty::Str, Rvalue::Debug(value.clone(), of, shapes));
+        let form = if own {
+            let item = (self.item_of(&ty, crate::check::DEBUG, &[], "debug"))
+                .expect("a type with its own `impl Debug` has `debug`");
+            let Some(form) = self.call_value_item(value.clone(), item)? else {
+                return Ok(None);
+            };
+            form
+        } else {
+            self.temp(Ty::Str, Rvalue::Debug(value.clone(), of, shapes))
+        };
         let (file, line, _) = self.place_of_offset(call.span.start).unwrap_or_default();
         let written = self.source_text(x.span).unwrap_or_default();
         let lead = Operand::Const(Const::Str(format!("[{file}:{line}] {written} = ")));
