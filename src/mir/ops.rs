@@ -31,6 +31,27 @@ pub enum Op {
         fails: bool,
         error: Option<String>,
     },
+    /// `s.spawn(Counter { … })`: `(scope, state)`, or, with `build`,
+    /// `s.spawn(Counter.new(…))`: `(scope, closure)`, the closure making
+    /// the state run first by the actor's own task. Gives the handle;
+    /// `mailbox` messages may wait for it.
+    ActorSpawn {
+        name: String,
+        mailbox: u64,
+        build: bool,
+    },
+    /// A message: `(handle, args…)`, the body `body` run on the state by
+    /// the actor; with `waits`, the caller waits for its result, else
+    /// goes on. `mutates` when the body takes `mut self`. `at` is where
+    /// it was sent, for the panic of a caller whose actor ended.
+    Message {
+        body: String,
+        waits: bool,
+        mutates: bool,
+        at: String,
+    },
+    /// `a.stop()`: `(handle)`, after what is queued.
+    ActorStop { at: String },
     /// `t.join()`: `(task)`, giving `Result<T, Stopped>`.
     Join,
     /// `t.cancel(why)`: `(task, why)`.
@@ -122,6 +143,15 @@ impl Op {
             Op::TryRecv => "try_recv",
             Op::Close => "close",
             Op::Spawn { name, .. } => return format!("rt.spawn<{name}>"),
+            Op::ActorSpawn { name, build, .. } => {
+                let build = if *build { " build" } else { "" };
+                return format!("rt.actor_spawn<{name}{build}>");
+            }
+            Op::Message { body, waits, .. } => {
+                let cast = if *waits { "" } else { " cast" };
+                return format!("rt.message<{body}{cast}>");
+            }
+            Op::ActorStop { .. } => "actor_stop",
             Op::Join => "join",
             Op::Cancel => "cancel",
             Op::Name => "name",

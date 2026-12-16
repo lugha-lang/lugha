@@ -8,6 +8,7 @@
 
 mod count;
 mod interp;
+mod interp_actors;
 mod interp_chans;
 mod interp_cycles;
 mod interp_debug;
@@ -24,6 +25,7 @@ mod interp_tasks;
 mod interp_text;
 mod interp_time;
 mod lower;
+mod lower_actors;
 mod lower_builtins;
 mod lower_calls;
 mod lower_channels;

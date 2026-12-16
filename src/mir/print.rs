@@ -84,6 +84,7 @@ fn ty(ty: &Ty) -> String {
         Ty::Env(Some(name)) => format!("env {name}"),
         Ty::Env(None) => "env".to_string(),
         Ty::Task(inner) => format!("Task<{}>", self::ty(inner)),
+        Ty::Actor(name) => name.clone(),
         Ty::Sender(inner) => format!("Sender<{}>", self::ty(inner)),
         Ty::Receiver(inner) => format!("Receiver<{}>", self::ty(inner)),
         Ty::Scope => "Scope".into(),

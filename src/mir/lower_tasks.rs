@@ -208,14 +208,46 @@ impl Lowerer<'_> {
     /// here first.
     pub fn spawn(&mut self, expr: &Expr, scope: Option<&Expr>, closure: &Expr) -> Value {
         let ty = self.checked_ty(expr);
-        let (Some(scope), Type::Task(result)) = (scope, &ty) else {
-            return Err(unsupported("an actor", expr.span));
+        let Some(scope) = scope else {
+            unreachable!("checked: `spawn` without a scope is E0474")
         };
-        let ExprKind::Closure(c) = &closure.kind else {
-            unreachable!("the parser wraps a spawned call in a closure")
+        let result = match &ty {
+            Type::Task(result) => result,
+            Type::Actor(key, _) => return self.spawn_actor(expr, scope, closure, key),
+            _ => unreachable!("checked: `spawn` gives a task or a handle"),
         };
         let Some(s) = self.expr(scope)? else {
             return Ok(None);
+        };
+        let Some(fun) = self.spawned_closure(closure)? else {
+            return Ok(None);
+        };
+        let fails = matches!(&**result, Type::Enum(key, _) if key == crate::check::RESULT);
+        // What `join` gives on failure holds the error as an `Error`.
+        let error = match &**result {
+            Type::Enum(_, args) if fails => match args.get(1) {
+                Some(Type::Interface(..)) | None => None,
+                Some(e) => {
+                    let to = Type::Interface(ERROR.to_string(), Vec::new());
+                    Some(self.table(&self.concrete(e), &to, expr)?)
+                }
+            },
+            _ => None,
+        };
+        let op = Op::Spawn {
+            name: task_name(spawned_call(closure)).to_string(),
+            fails,
+            error,
+        };
+        let task = self.value_ty(expr)?;
+        Ok(Some(self.rt(op, vec![s, fun], task)))
+    }
+
+    /// The work `spawn` is given, `s.spawn(work(x))`, as a closure: the
+    /// call's arguments evaluated here first, then a closure of the call.
+    pub(super) fn spawned_closure(&mut self, closure: &Expr) -> Value {
+        let ExprKind::Closure(c) = &closure.kind else {
+            unreachable!("the parser wraps a spawned call in a closure")
         };
         let call = spawned_call(closure);
         self.scopes.push(Vec::new());
@@ -247,28 +279,7 @@ impl Lowerer<'_> {
             self.presets.remove(id);
         }
         self.scopes.pop();
-        let Some(fun) = made? else {
-            return Ok(None);
-        };
-        let fails = matches!(&**result, Type::Enum(key, _) if key == crate::check::RESULT);
-        // What `join` gives on failure holds the error as an `Error`.
-        let error = match &**result {
-            Type::Enum(_, args) if fails => match args.get(1) {
-                Some(Type::Interface(..)) | None => None,
-                Some(e) => {
-                    let to = Type::Interface(ERROR.to_string(), Vec::new());
-                    Some(self.table(&self.concrete(e), &to, expr)?)
-                }
-            },
-            _ => None,
-        };
-        let op = Op::Spawn {
-            name: task_name(call).to_string(),
-            fails,
-            error,
-        };
-        let task = self.value_ty(expr)?;
-        Ok(Some(self.rt(op, vec![s, fun], task)))
+        made
     }
 
     /// `t.join()`, `t.cancel(why)` and `t.name(text)`; a channel's
@@ -288,6 +299,12 @@ impl Lowerer<'_> {
                 let ExprKind::Field(base, name) = &callee.kind else {
                     return None;
                 };
+                // A handle's debug form is no message.
+                if let Type::Actor(..) = self.checked_ty(base)
+                    && name.name != "debug"
+                {
+                    return Some(self.actor_method(call, base, &name.name, args));
+                }
                 // A shield's calls, which the parser wrote.
                 if let ExprKind::Name(os) = &base.kind
                     && os == "$os"

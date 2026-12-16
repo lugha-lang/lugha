@@ -32,7 +32,9 @@ pub(super) struct ScopeRec {
     /// `scope<E>`: its failure holds a task's error itself, not boxed.
     pub typed: bool,
     /// Every task it started, in order.
-    tasks: Vec<usize>,
+    pub tasks: Vec<usize>,
+    /// How many of its running tasks are actors.
+    pub actors: usize,
     pub running: usize,
     /// The owner's wait for its tasks, if it waits.
     waiting: Option<u32>,
@@ -63,6 +65,7 @@ impl ScopeRec {
             independent: false,
             typed: false,
             tasks: Vec::new(),
+            actors: 0,
             running: 0,
             waiting: None,
             failed: None,
@@ -79,6 +82,7 @@ impl Run<'_, '_> {
     /// tasks finish first.
     pub(super) fn main_done(&mut self, end: Result<i32, Stop>) -> Result<Flow, Stop> {
         self.sched.main_end = Some(end);
+        self.stop_idle_scope(ROOT)?;
         if self.sched.scopes[ROOT].running > 0 {
             let wait = self.park(false);
             self.sched.scopes[ROOT].waiting = Some(wait);
@@ -192,6 +196,9 @@ impl Run<'_, '_> {
         for (task, wait) in std::mem::take(&mut scope.room) {
             self.wake(task, Some(wait), Resume::Redo)?;
         }
+        if self.sched.scopes[s].waiting.is_some() {
+            self.stop_idle_scope(s)?;
+        }
         let scope = &mut self.sched.scopes[s];
         if scope.running == 0
             && let Some(wait) = scope.waiting.take()
@@ -202,15 +209,25 @@ impl Run<'_, '_> {
         Ok(())
     }
 
+    /// Once only actors run in `s`, while its body waits: they stop.
+    fn stop_idle_scope(&mut self, s: usize) -> Result<(), Stop> {
+        let scope = &self.sched.scopes[s];
+        if scope.running > 0 && scope.running == scope.actors {
+            self.stop_actors(s)?;
+        }
+        Ok(())
+    }
+
     /// Waits for `s`'s tasks: `None` once none runs.
-    fn scope_wait(&mut self, s: usize) -> Option<Flow> {
+    fn scope_wait(&mut self, s: usize) -> Result<Option<Flow>, Stop> {
+        self.stop_idle_scope(s)?;
         if self.sched.scopes[s].running == 0 {
-            return None;
+            return Ok(None);
         }
         // Its owner waits even if cancelled: nothing outlives its scope.
         let wait = self.park(false);
         self.sched.scopes[s].waiting = Some(wait);
-        Some(Flow::Pause)
+        Ok(Some(Flow::Pause))
     }
 
     /// A scope's start, end, early leaving or exit.
@@ -250,6 +267,7 @@ impl Run<'_, '_> {
                 independent: *independent,
                 typed: *typed,
                 tasks: Vec::new(),
+                actors: 0,
                 running: 0,
                 waiting: None,
                 failed: None,
@@ -270,13 +288,13 @@ impl Run<'_, '_> {
                 let left = self.remaining(s);
                 self.complete(dest, next, left)
             }
-            Op::ScopeEnd => match self.scope_wait(s) {
+            Op::ScopeEnd => match self.scope_wait(s)? {
                 Some(flow) => Ok(flow),
                 None => self.complete(dest, next, Value::Unit),
             },
             Op::ScopeLeave => {
                 self.cancel_tasks(s, PARENT)?;
-                if let Some(flow) = self.scope_wait(s) {
+                if let Some(flow) = self.scope_wait(s)? {
                     return Ok(flow);
                 }
                 // A failure meanwhile is dropped, as the exit goes on.

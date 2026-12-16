@@ -116,9 +116,9 @@ pub(super) fn callables<'a>(units: &'a [Unit], checked: &Checked) -> HashMap<Str
                         found.insert(format!("{key}.{}", f.name.name), callable);
                     }
                 }
-                // Another module's type's block and an actor's methods
-                // aren't lowered yet.
-                Item::Impl(i) if i.module.is_none() && !i.actor => {
+                // Another module's type's block isn't lowered yet. An
+                // actor's methods are its state's.
+                Item::Impl(i) if i.module.is_none() => {
                     let key = qualify(unit.path, &i.ty.name);
                     let block: Vec<String> = i.params.iter().map(|p| p.name.name.clone()).collect();
                     let args = block.iter().map(|p| Type::Param(p.clone())).collect();

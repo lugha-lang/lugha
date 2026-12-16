@@ -90,6 +90,7 @@ impl Run<'_, '_> {
     /// The running task, a spawned one, has ended: its joiners and scope
     /// see how.
     pub(super) fn task_done(&mut self, outcome: Outcome) -> Result<Flow, Stop> {
+        self.actor_ended(matches!(outcome, Outcome::Panicked(_)))?;
         let current = self.sched.current;
         let task = &mut self.sched.tasks[current];
         let closure = std::mem::replace(&mut task.closure, Value::Unit);

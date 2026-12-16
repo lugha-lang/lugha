@@ -101,6 +101,7 @@ pub(super) fn convert(ty: &Type, span: Span) -> Result<Option<Ty>, Unsupported> 
         Type::Never => Ok(None),
         Type::Struct(key, _) | Type::Interface(key, _) if key == CONSOLE => Ok(Some(Ty::Console)),
         Type::Struct(key, _) if key == SCOPE => Ok(Some(Ty::Scope)),
+        Type::Actor(key, _) => Ok(Some(Ty::Actor(actor_name(key).to_string()))),
         Type::Task(inner) => Ok(Some(Ty::Task(Box::new(
             convert(inner, span)?.unwrap_or(Ty::Unit),
         )))),
@@ -136,6 +137,12 @@ pub(super) fn convert(ty: &Type, span: Span) -> Result<Option<Ty>, Unsupported> 
 /// `ty` as a MIR type, which must have values.
 pub(super) fn value(ty: &Type, span: Span) -> Result<Ty, Unsupported> {
     convert(ty, span)?.ok_or_else(|| unsupported("a value that never exists", span))
+}
+
+/// An actor's name as its panics, failures and handles show it: its key's
+/// last part.
+pub(super) fn actor_name(key: &str) -> &str {
+    key.rsplit('.').next().unwrap_or(key)
 }
 
 #[cfg(test)]

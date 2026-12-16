@@ -89,6 +89,8 @@ pub(super) struct Task<'a> {
     pub selected: Option<Value>,
     /// The shield it is in, if any.
     pub shield: super::interp_time::Shield,
+    /// Its actor, when it is one's task.
+    pub actor: Option<Box<super::interp_actors::Actor>>,
 }
 
 impl<'a> Task<'a> {
@@ -112,6 +114,7 @@ impl<'a> Task<'a> {
             waits: Vec::new(),
             selected: None,
             shield: Default::default(),
+            actor: None,
         }
     }
 }
@@ -136,6 +139,11 @@ pub(super) struct Sched<'a> {
 }
 
 impl<'a> Sched<'a> {
+    /// The tasks scope `s` started.
+    pub(super) fn scope_tasks(&self, s: usize) -> Vec<usize> {
+        self.scopes[s].tasks.clone()
+    }
+
     /// A scheduler running `main`, its frames the run's own.
     pub(super) fn new(stdin: Vec<u8>) -> Self {
         let mut main = Task::new("main", Vec::new(), 0);
@@ -283,7 +291,12 @@ impl<'a> Run<'a, '_> {
         self.stack = std::mem::take(&mut task.stack);
         self.stack_bytes = task.stack_bytes;
         self.unwinding = task.unwinding.take();
-        match std::mem::replace(&mut task.resume, Resume::Go) {
+        let resume = std::mem::replace(&mut task.resume, Resume::Go);
+        // An actor between messages has no frames: its loop is here.
+        if self.stack.is_empty() && task.actor.is_some() {
+            return self.actor_resume(resume);
+        }
+        match resume {
             Resume::Go => Ok(Flow::Next),
             Resume::Value(value) => {
                 let (dest, next) = self.waiting_call()?;
@@ -382,7 +395,9 @@ impl<'a> Run<'a, '_> {
         self.drain_woken()?;
         let point = !again && self.cancel_due();
         match op {
-            Op::Yield | Op::Sleep | Op::Spawn { .. } | Op::Join if point => Ok(Flow::Cancel),
+            Op::Yield | Op::Sleep | Op::Spawn { .. } | Op::Join | Op::Message { .. } if point => {
+                Ok(Flow::Cancel)
+            }
             Op::Yield => self.yield_turn(),
             Op::Sleep => match args[0] {
                 Value::Int(ms) if ms > 0 => {
@@ -426,6 +441,9 @@ impl<'a> Run<'a, '_> {
             | Op::Remaining => self.scope_op(op, &args, dest, next),
             Op::ShieldEnter | Op::ShieldExit | Op::ShieldCaught | Op::ShieldEnd => {
                 self.shield_op(op, &args, dest, next)
+            }
+            Op::ActorSpawn { .. } | Op::Message { .. } | Op::ActorStop { .. } => {
+                self.actor_op(op, &args, dest, next)
             }
             Op::ReadLine | Op::ReadBytes => {
                 let value = self.read_stdin(*op == Op::ReadLine);

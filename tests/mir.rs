@@ -39,12 +39,16 @@ fn lowered_programs_match_the_compiled_ones() {
         }
         considered += 1;
         let input = lugha::mir::Input {
-            args: std::iter::once(case.path.display().to_string())
+            args: std::iter::once(case.path.strip_prefix(workdir).unwrap_or(&case.path))
+                .map(|p| p.display().to_string())
                 .chain(extras.args.iter().cloned())
                 .collect(),
             stdin: extras.stdin.clone().unwrap_or_default(),
         };
-        match interpret_with(&case.path, input) {
+        // Relative to the repository, as the compiled programs are run, so
+        // the places panics name match.
+        let path = case.path.strip_prefix(workdir).unwrap_or(&case.path);
+        match interpret_with(path, input) {
             Interpreted::Ran { stdout: out, code } => {
                 lowered += 1;
                 if out == *stdout && code == *exit {

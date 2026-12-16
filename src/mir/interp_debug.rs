@@ -32,6 +32,7 @@ pub(super) fn debug(
         (Ty::Fun(..), _) => out.push_str("<fun>"),
         // Tasks and channels' ends print as compiled code prints them.
         (Ty::Task(_), _) => out.push_str("<task>"),
+        (Ty::Actor(name), _) => out.push_str(&format!("<actor {name}>")),
         (Ty::Sender(_) | Ty::Receiver(_), _) => out.push_str("<chan>"),
         // Never the box's contents, so a back-link doesn't print its parent.
         (Ty::Weak(_), _) => out.push_str("Weak(…)"),

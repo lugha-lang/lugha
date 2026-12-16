@@ -30,6 +30,7 @@ pub(super) fn holds_counts(ty: &Ty, checked: &Checked) -> bool {
         | Ty::Fun(..)
         | Ty::Env(_)
         | Ty::Task(_)
+        | Ty::Actor(_)
         | Ty::Sender(_)
         | Ty::Receiver(_)
         | Ty::Ref(_)
@@ -47,6 +48,7 @@ fn type_counts(ty: &Type, checked: &Checked, visiting: &mut Vec<String>) -> bool
         | Type::Array(_)
         | Type::Fun(..)
         | Type::Task(_)
+        | Type::Actor(..)
         | Type::Chan(..)
         | Type::Ref(_) => true,
         Type::Option(inner) => type_counts(inner, checked, visiting),

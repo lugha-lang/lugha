@@ -29,6 +29,8 @@ pub(super) enum Contents {
     /// A task's handle: the task, and what `join` gives once it has
     /// finished.
     Task(usize, Option<Value>),
+    /// An actor's handle: the actor's task.
+    Actor(usize),
     /// A channel, which its senders hold.
     Chan(Box<super::interp_chans::Chan>),
     /// A channel's receiving end, holding the channel: when it goes, the
@@ -171,7 +173,7 @@ impl Heap {
             self.free.push(r.index);
             self.live -= 1;
             match contents {
-                Contents::Text(_) | Contents::Task(_, None) => {}
+                Contents::Text(_) | Contents::Task(_, None) | Contents::Actor(_) => {}
                 Contents::Items(items) => items.iter().for_each(|v| objects(v, &mut work)),
                 Contents::Boxed(inner)
                 | Contents::Iface(_, inner)
@@ -295,7 +297,7 @@ impl ObjRef {
 pub(super) fn children(contents: &Contents) -> Vec<ObjRef> {
     let mut out = Vec::new();
     match contents {
-        Contents::Text(_) | Contents::Task(_, None) => {}
+        Contents::Text(_) | Contents::Task(_, None) | Contents::Actor(_) => {}
         Contents::Items(items) => items.iter().for_each(|v| objects(v, &mut out)),
         Contents::Boxed(inner)
         | Contents::Iface(_, inner)

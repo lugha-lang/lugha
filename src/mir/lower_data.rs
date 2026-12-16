@@ -37,6 +37,7 @@ impl Lowerer<'_> {
             | Ty::Array(_)
             | Ty::Env(_)
             | Ty::Task(_)
+            | Ty::Actor(_)
             | Ty::Sender(_)
             | Ty::Receiver(_)
             | Ty::Ref(_)

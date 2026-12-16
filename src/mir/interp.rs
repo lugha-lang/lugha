@@ -338,6 +338,9 @@ impl<'a> Run<'a, '_> {
                         caller.unwind = None;
                         caller.locals[dest.0 as usize] = value;
                     }
+                    None if self.sched.tasks[self.sched.current].actor.is_some() => {
+                        return self.actor_returned(&done, value);
+                    }
                     // A spawned task's call returned.
                     None if self.sched.current != 0 => {
                         return self.task_done(Outcome::Returned(value));
@@ -394,6 +397,7 @@ impl<'a> Run<'a, '_> {
             self.stack_bytes -= done.body.frame_bytes;
             let Some(caller) = self.stack.last_mut() else {
                 let why = self.unwinding.take().unwrap_or(Unwinding::Cancel);
+                self.actor_unwound(&done);
                 if self.sched.current != 0 {
                     return self.task_done(match why {
                         Unwinding::Panic(message) => Outcome::Panicked(message),

@@ -27,6 +27,8 @@ pub enum Ty {
     Env(Option<String>),
     /// A task's counted handle, `Task<T>`.
     Task(Box<Ty>),
+    /// An actor's counted handle, by the actor's name.
+    Actor(String),
     /// A channel's sending end, counted: the channel itself.
     Sender(Box<Ty>),
     /// A channel's receiving end, counted: when the last goes, the channel
