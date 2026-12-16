@@ -412,10 +412,18 @@ mod tests {
     }
 
     #[test]
-    fn a_float_cast_is_unsupported_at_its_span() {
-        let src = "fun main(console: Console) { let n: u8 = 7; let f = n as f64; }";
-        let e = lowered(src).unwrap_err();
-        assert_eq!(&src[e.span.start..e.span.end], "n as f64");
-        assert_eq!(e.what, "`as` to or from a type other than an integer");
+    fn casts_to_floats_parsers_and_stderr_print_by_name() {
+        let src = "fun main(console: Console) {\n\
+                   let n: u8 = 7; let h: f32 = 0.5;\n\
+                   console.eprintln(\"{n as f64} {h as f64} {parse_f64(\"1\").is_some()}\");\n}\n";
+        let printed = crate::mir::print(&crate::mir::test_util::bodies(src));
+        for pin in [
+            "cast _2 as f64",
+            "cast _3 as f64",
+            "parse_f64 const \"1\"",
+            "Console.eprintln(_1, _",
+        ] {
+            assert!(printed.contains(pin), "{pin:?} in\n{printed}");
+        }
     }
 }

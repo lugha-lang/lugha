@@ -9,6 +9,7 @@ use super::{BinOp, Conversion, FloatTy, IntTy, NumberOp, Ty};
 pub(super) fn number(op: &NumberOp, of: &Ty, args: &[Value]) -> Result<Value, Stop> {
     match (op, args) {
         (NumberOp::Convert(how, to), [x]) => convert(*how, of, to, x),
+        (NumberOp::Float(name, float), args) => float_builtin(name, *float, args),
         (NumberOp::ToBits, [Value::Float(x, float)]) => Ok(Value::Int(match float {
             FloatTy::F64 => i128::from(x.to_bits()),
             FloatTy::F32 => i128::from((*x as f32).to_bits()),
@@ -188,6 +189,53 @@ fn convert(how: Conversion, from: &Ty, to: &Ty, x: &Value) -> Result<Value, Stop
             )));
         }
     })
+}
+
+/// `$float.name(args)` at float type `t`, as LLVM's intrinsic computes it:
+/// in `f32` for an `f32`, whose result is then held widened.
+fn float_builtin(name: &str, t: FloatTy, args: &[Value]) -> Result<Value, Stop> {
+    let xs: Vec<f64> = (args.iter())
+        .map(|a| match a {
+            Value::Float(x, _) => Ok(*x),
+            other => Err(Stop::Bug(format!("`$float.{name}` of {other:?}"))),
+        })
+        .collect::<Result<_, _>>()?;
+    let wide = |f: fn(f64) -> f64, g: fn(f32) -> f32| match t {
+        FloatTy::F64 => f(xs[0]),
+        FloatTy::F32 => f64::from(g(xs[0] as f32)),
+    };
+    let result = match (name, xs.len()) {
+        ("from_f64", 1) => match t {
+            FloatTy::F64 => xs[0],
+            FloatTy::F32 => f64::from(xs[0] as f32),
+        },
+        ("sqrt", 1) => wide(f64::sqrt, f32::sqrt),
+        ("exp", 1) => wide(f64::exp, f32::exp),
+        ("ln", 1) => wide(f64::ln, f32::ln),
+        ("log10", 1) => wide(f64::log10, f32::log10),
+        ("sin", 1) => wide(f64::sin, f32::sin),
+        ("cos", 1) => wide(f64::cos, f32::cos),
+        ("tan", 1) => wide(f64::tan, f32::tan),
+        ("floor", 1) => wide(f64::floor, f32::floor),
+        ("ceil", 1) => wide(f64::ceil, f32::ceil),
+        // LLVM's `round` halves away from zero, as Rust's does.
+        ("round", 1) => wide(f64::round, f32::round),
+        ("pow", 2) => match t {
+            FloatTy::F64 => xs[0].powf(xs[1]),
+            FloatTy::F32 => f64::from((xs[0] as f32).powf(xs[1] as f32)),
+        },
+        ("atan2", 2) => match t {
+            FloatTy::F64 => xs[0].atan2(xs[1]),
+            FloatTy::F32 => f64::from((xs[0] as f32).atan2(xs[1] as f32)),
+        },
+        _ => {
+            return Err(Stop::Bug(format!(
+                "`$float.{name}` with {} arguments",
+                xs.len()
+            )));
+        }
+    };
+    Ok(Value::Float(result, t))
 }
 
 /// A value of float type `t`: `wide` for an `f64`, `narrow` for an `f32`.

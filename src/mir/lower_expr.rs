@@ -131,7 +131,7 @@ impl Lowerer<'_> {
     }
 
     /// `inner as T` between integer types, from a `char` to its code
-    /// point, or from a `u8` to its `char`.
+    /// point, from a `u8` to its `char`, or to a float.
     fn cast(&mut self, expr: &Expr, inner: &Expr) -> Value {
         let (from, to) = (self.checked_ty(inner), self.checked_ty(expr));
         if to == crate::check::Type::Char && from.is_integer() {
@@ -139,6 +139,17 @@ impl Lowerer<'_> {
                 return Ok(None);
             };
             return Ok(Some(self.temp(Ty::Char, Rvalue::CharOf(value))));
+        }
+        if to.is_float() && (from.is_integer() || from.is_float()) {
+            let Some(Ty::Float(float)) = self.ty_of(expr)? else {
+                unreachable!("a float type converts to a float")
+            };
+            let Some(value) = self.expr(inner)? else {
+                return Ok(None);
+            };
+            return Ok(Some(
+                self.temp(Ty::Float(float), Rvalue::ToFloat(value, float)),
+            ));
         }
         let integers = (from.is_integer() || from == crate::check::Type::Char) && to.is_integer();
         if !integers {
@@ -245,10 +256,13 @@ impl Lowerer<'_> {
             };
             return Err(unsupported(what, call.span));
         };
-        if let Some(newline) = print_newline(&key) {
-            return self.print(call, callee, args, newline);
+        if let Some((newline, stderr)) = print_newline(&key) {
+            return self.print(call, callee, args, (newline, stderr));
         }
-        if let Some(variant) = self.constructed_variant(callee) {
+        // `geo.two()` names a function in a module, not a variant.
+        if !self.funs.contains_key(key.as_str())
+            && let Some(variant) = self.constructed_variant(callee)
+        {
             return self.construct(call, &variant, args);
         }
         // A generic function's instance, at the arguments this one gives.
@@ -274,7 +288,8 @@ impl Lowerer<'_> {
 
     /// `console.print(x)` or `console.println(x)` of an integer, a `bool`,
     /// a float or a string.
-    fn print(&mut self, call: &Expr, callee: &Expr, args: &[Expr], newline: bool) -> Value {
+    fn print(&mut self, call: &Expr, callee: &Expr, args: &[Expr], how: (bool, bool)) -> Value {
+        let (newline, stderr) = how;
         let ExprKind::Field(receiver, _) = &callee.kind else {
             return Err(unsupported(
                 "a qualified call of `Console.print`",
@@ -295,10 +310,9 @@ impl Lowerer<'_> {
             Ok(Some(Ty::Int(_) | Ty::Bool | Ty::Float(_) | Ty::Str)) => self.expr(arg),
             // The interpreter prints a value as it is held, and a `char`
             // is held as its code point: its text is printed instead.
-            Ok(Some(Ty::Char)) => self
-                .expr(arg)
-                .map(|value| value.map(|c| self.temp(Ty::Str, Rvalue::Text(c, Ty::Char)))),
-            Ok(_) => Err(unsupported("printing a value of this type", arg.span)),
+            // A `char`, held as its code point, and anything printed
+            // through `show`, print their text.
+            Ok(_) => self.display_text(arg, "printing"),
             Err(e) => Err(e),
         };
         self.unconverted.remove(&arg.id);
@@ -307,7 +321,7 @@ impl Lowerer<'_> {
         };
         self.finish_call(
             call,
-            Callee::Print { newline },
+            Callee::Print { newline, stderr },
             vec![console, value],
             Vec::new(),
         )
@@ -338,17 +352,36 @@ impl Lowerer<'_> {
 
     /// ` at file:line:col` for offset `at`, as compiled code spells it.
     fn place_text(&self, at: usize) -> String {
-        let Some(module) = (self.sources.iter())
-            .filter(|m| m.base <= at)
-            .max_by_key(|m| m.base)
-        else {
-            return String::new();
-        };
+        match self.place_of_offset(at) {
+            Some((file, line, col)) => format!(" at {file}:{line}:{col}"),
+            None => String::new(),
+        }
+    }
+
+    /// The file, line and column of byte offset `at`.
+    pub(super) fn place_of_offset(&self, at: usize) -> Option<(String, usize, usize)> {
+        let module = self.module_at(at)?;
         let text = &module.text.as_bytes()[..(at - module.base).min(module.text.len())];
         let line = text.iter().filter(|&&b| b == b'\n').count() + 1;
         let start = text.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
-        let file = module.file.to_string_lossy();
-        format!(" at {file}:{line}:{}", text.len() - start + 1)
+        let file = module.file.to_string_lossy().into_owned();
+        Some((file, line, text.len() - start + 1))
+    }
+
+    /// The source text `span` covers.
+    pub(super) fn source_text(&self, span: crate::span::Span) -> Option<String> {
+        let module = self.module_at(span.start)?;
+        let text = module
+            .text
+            .get(span.start - module.base..span.end - module.base)?;
+        Some(text.to_string())
+    }
+
+    /// The module whose source holds byte offset `at`.
+    fn module_at(&self, at: usize) -> Option<&crate::modules::Module> {
+        (self.sources.iter())
+            .filter(|m| m.base <= at)
+            .max_by_key(|m| m.base)
     }
 
     /// Ends the block with the call; its value is in a new local.
@@ -385,11 +418,13 @@ impl Lowerer<'_> {
 }
 
 /// Whether `key` is `Console.println` (`true`) or `Console.print`.
-fn print_newline(key: &str) -> Option<bool> {
+fn print_newline(key: &str) -> Option<(bool, bool)> {
     let method = key.strip_prefix(CONSOLE)?.strip_prefix('.')?;
     match method {
-        "println" => Some(true),
-        "print" => Some(false),
+        "println" => Some((true, false)),
+        "print" => Some((false, false)),
+        "eprintln" => Some((true, true)),
+        "eprint" => Some((false, true)),
         _ => None,
     }
 }

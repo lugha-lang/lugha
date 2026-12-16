@@ -41,9 +41,15 @@ pub enum Op {
     Sleep,
     /// `task.yield_now()`: `()`.
     Yield,
-    /// A scope starts, giving its handle; `name` is the scope's, and
-    /// `independent` when a task's failure doesn't fail it.
-    ScopeEnter { name: String, independent: bool },
+    /// A scope starts, giving its handle; `name` is the scope's,
+    /// `independent` when a task's failure doesn't fail it, and `typed`
+    /// for `scope<E>`, whose failure holds a task's error as it is, where
+    /// another scope's holds it as an `Error`.
+    ScopeEnter {
+        name: String,
+        independent: bool,
+        typed: bool,
+    },
     /// The body ended: `(scope)`; waits for its tasks.
     ScopeEnd,
     /// The body is left early: `(scope)`; cancels its tasks, waits for
@@ -89,9 +95,14 @@ impl Op {
             Op::Name => "name",
             Op::Sleep => "sleep",
             Op::Yield => "yield",
-            Op::ScopeEnter { name, independent } => {
+            Op::ScopeEnter {
+                name,
+                independent,
+                typed,
+            } => {
                 let word = if *independent { " independent" } else { "" };
-                return format!("rt.scope_enter<{name}{word}>");
+                let typed = if *typed { " typed" } else { "" };
+                return format!("rt.scope_enter<{name}{word}{typed}>");
             }
             Op::ScopeEnd => "scope_end",
             Op::ScopeLeave => "scope_leave",

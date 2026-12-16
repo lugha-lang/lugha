@@ -40,13 +40,15 @@ pub(super) fn rvalue_reads(rvalue: &Rvalue) -> Vec<Local> {
         | Rvalue::Text(a, _)
         | Rvalue::Debug(a, ..)
         | Rvalue::ParseInt(a)
+        | Rvalue::ParseFloat(a)
         | Rvalue::FromUtf8(a)
         | Rvalue::Box(a, _)
         | Rvalue::Upcast(a, _)
         | Rvalue::Holds(a, _)
         | Rvalue::Bytes(a)
         | Rvalue::FromBytes(a)
-        | Rvalue::CharOf(a) => operand_reads(a).collect(),
+        | Rvalue::CharOf(a)
+        | Rvalue::ToFloat(a, _) => operand_reads(a).collect(),
         Rvalue::Slice(a, b, c) => operand_reads(a)
             .chain(operand_reads(b))
             .chain(operand_reads(c))

@@ -43,10 +43,9 @@ pub(super) fn callables<'a>(units: &'a [Unit], checked: &Checked) -> HashMap<Str
         }
     }
     let mut found = HashMap::new();
-    // The prelude's blocks are lowered where reached, as codegen compiles
-    // them; std's modules aren't lowered yet.
-    let std = |u: &Unit| u.path.first().is_some_and(|p| p == "std");
-    for unit in units.iter().filter(|u| !std(u)) {
+    // Every module's functions, the prelude's and std's included, are
+    // lowered where reached, as codegen compiles them.
+    for unit in units {
         for item in &unit.program.items {
             match item {
                 Item::Impl(i) if let Some(owner) = checked.derives.owner_at(i.span) => {

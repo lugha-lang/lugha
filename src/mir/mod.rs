@@ -253,10 +253,11 @@ impl Place {
 pub enum Callee {
     /// A function lowered in the same set of bodies, by key.
     Fn(String),
-    /// `console.print(x)` (`false`) or `console.println(x)` (`true`) of an
-    /// integer, a `bool`, a float or a string: the interpreter prints it
-    /// itself.
-    Print { newline: bool },
+    /// `console.print(x)` or `console.println(x)` (`newline`) of an
+    /// integer, a `bool`, a float or a string, to stdout or (`stderr`,
+    /// `eprint`, `eprintln` and `debug(x)`) stderr: the interpreter prints
+    /// the last argument itself.
+    Print { newline: bool, stderr: bool },
     /// The function value at the place: its body, its captures first.
     Value(Place),
     /// An operation of the runtime's: one that may pause the task.

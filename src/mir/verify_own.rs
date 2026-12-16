@@ -242,13 +242,15 @@ impl Rule<'_, '_> {
             | Rvalue::Text(a, _)
             | Rvalue::Debug(a, ..)
             | Rvalue::ParseInt(a)
+            | Rvalue::ParseFloat(a)
             | Rvalue::FromUtf8(a)
             | Rvalue::Box(a, _)
             | Rvalue::Upcast(a, _)
             | Rvalue::Holds(a, _)
             | Rvalue::Bytes(a)
             | Rvalue::FromBytes(a)
-            | Rvalue::CharOf(a) => self.operand(a),
+            | Rvalue::CharOf(a)
+            | Rvalue::ToFloat(a, _) => self.operand(a),
             Rvalue::Slice(a, b, c) => {
                 self.operand(a)?;
                 self.operand(b)?;

@@ -199,6 +199,14 @@ impl Lowerer<'_> {
         if self.checked.callees.contains_key(&expr.id) {
             return Err(unsupported("a method used as a value", expr.span));
         }
+        // `i64.MAX` and `u8.MIN`: an integer type's limit.
+        if let Some((ty, max)) = Type::int_limit(base, &field.name) {
+            let Some(Ty::Int(int)) = super::lower_types::convert(&ty, expr.span)? else {
+                unreachable!("an integer keyword names an integer type")
+            };
+            let value = if max { int.max() } else { int.min() };
+            return Ok(Some(Operand::Const(super::Const::Int(value, int))));
+        }
         let base_ty = &self.checked_ty(base);
         match base_ty {
             Type::Unit => return self.construct(expr, &field.name, &[]),

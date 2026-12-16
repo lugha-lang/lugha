@@ -87,6 +87,7 @@ impl Lowerer<'_> {
         let enter = Op::ScopeEnter {
             name: name.clone(),
             independent,
+            typed: scope.error.is_some(),
         };
         let s = self.local(Ty::Scope, Some(name.clone()));
         self.rt_into(enter, Vec::new(), s);

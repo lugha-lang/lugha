@@ -296,8 +296,15 @@ impl<'a> Run<'a, '_> {
                         self.stack.push(frame(callee, args));
                     }
                     Callee::Runtime(op) => return self.runtime(op, args, *dest, *next, false),
-                    Callee::Print { newline } => {
-                        print(self.out, heap, &args[1], *newline)?;
+                    Callee::Print { newline, stderr } => {
+                        let value = args.last().expect("a print call has its value");
+                        // Stderr isn't compared, as a compiled program's isn't.
+                        let out: &mut dyn Write = if *stderr {
+                            &mut std::io::sink()
+                        } else {
+                            self.out
+                        };
+                        print(out, heap, value, *newline)?;
                         write(top, heap, &Place::local(*dest), Value::Unit)?;
                         top.block = next.0 as usize;
                     }

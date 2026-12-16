@@ -1,11 +1,12 @@
-//! Lowering text and floats: float literals, string operators and
+//! Lowering text and floats: float literals, string operators,
 //! interpolation, which joins its pieces left to right as compiled code
-//! does.
+//! does, and a value's `Display` text, which printing shares.
 
 use super::lower::{Lowerer, unsupported};
 use super::lower_expr::Value;
-use super::{BinOp, Const, FloatTy, Operand, Rvalue, Ty};
+use super::{BinOp, Callee, Const, FloatTy, Operand, Rvalue, Terminator, Ty};
 use crate::ast::{Expr, Part};
+use crate::check::{DISPLAY, Type};
 
 impl Lowerer<'_> {
     /// A float literal of the type the checker gave it; an `f32` rounded
@@ -35,28 +36,10 @@ impl Lowerer<'_> {
                 Part::Expr(_, Some(format)) => {
                     return Err(unsupported("a format spec", format.span));
                 }
-                Part::Expr(e, None) if Self::is_interface_value(&self.checked_ty(e)) => {
-                    match self.shown(e)? {
-                        Some(text) => text,
-                        None => return Ok(None),
-                    }
-                }
-                Part::Expr(e, None) => {
-                    let ty = self.value_ty(e)?;
-                    if !matches!(
-                        ty,
-                        Ty::Int(_) | Ty::Bool | Ty::Char | Ty::Float(_) | Ty::Str
-                    ) {
-                        return Err(unsupported("interpolating a value of this type", e.span));
-                    }
-                    let Some(value) = self.expr(e)? else {
-                        return Ok(None);
-                    };
-                    match ty {
-                        Ty::Str => value,
-                        _ => self.temp(Ty::Str, Rvalue::Text(value, ty)),
-                    }
-                }
+                Part::Expr(e, None) => match self.display_text(e, "interpolating")? {
+                    Some(text) => text,
+                    None => return Ok(None),
+                },
             };
             joined = Some(match joined {
                 None => piece,
@@ -66,6 +49,71 @@ impl Lowerer<'_> {
         Ok(Some(joined.unwrap_or_else(|| {
             Operand::Const(Const::Str(String::new()))
         })))
+    }
+}
+
+impl Lowerer<'_> {
+    /// `e`'s `Display` text, as printing and interpolation write it: a
+    /// number's, `bool`'s or `char`'s text, the string itself, or `show`'s,
+    /// through the table for an interface value, else the type's own.
+    /// `doing` names the use in an unsupported case.
+    pub(super) fn display_text(&mut self, e: &Expr, doing: &str) -> Value {
+        let checked = self.checked_ty(e);
+        if Self::is_interface_value(&checked) {
+            return self.shown(e);
+        }
+        let ty = self.value_ty(e)?;
+        if let Ty::Struct(_) | Ty::Enum(_) = ty {
+            return self.own_show(e, &checked, doing);
+        }
+        if !matches!(
+            ty,
+            Ty::Int(_) | Ty::Bool | Ty::Char | Ty::Float(_) | Ty::Str
+        ) {
+            return Err(unsupported(
+                &format!("{doing} a value of this type"),
+                e.span,
+            ));
+        }
+        let Some(value) = self.expr(e)? else {
+            return Ok(None);
+        };
+        Ok(Some(match ty {
+            Ty::Str => value,
+            _ => self.temp(Ty::Str, Rvalue::Text(value, ty)),
+        }))
+    }
+
+    /// `e.show()` for a struct or enum whose type implements `Display`.
+    fn own_show(&mut self, e: &Expr, ty: &Type, doing: &str) -> Value {
+        let Some((key, args)) = self.item_of(ty, DISPLAY, &[], "show") else {
+            return Err(unsupported(
+                &format!("{doing} a value of this type"),
+                e.span,
+            ));
+        };
+        let name = super::lower_calls::body_name(&key, &self.funs[&key], &args);
+        let instance = (key, args);
+        if !self.called.contains(&instance) {
+            self.called.push(instance);
+        }
+        let Some(value) = self.expr(e)? else {
+            return Ok(None);
+        };
+        let ty = self.value_ty(e)?;
+        let value = self.settle(value, &[], ty);
+        let dest = self.local(Ty::Str, None);
+        self.fixed.insert(dest);
+        let next = self.block();
+        self.terminate(Terminator::Call {
+            callee: Callee::Fn(name),
+            args: vec![value],
+            dest,
+            next,
+            mutable: Vec::new(),
+        });
+        self.enter(next);
+        Ok(Some(Operand::local(dest)))
     }
 }
 

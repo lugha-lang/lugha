@@ -136,3 +136,81 @@ fn tasks_and_channels_run_as_on_one_worker() {
         }
     );
 }
+
+const SHAPES: &str = r#"public const UNIT: f64 = 1.5;
+
+public struct Size { public w: i64, public h: i64 }
+
+impl Display for Size {
+    fun show(self): string = "{self.w}x{self.h}";
+}
+
+public fun area(s: Size): i64 = s.w * s.h;
+
+public fun square(n: i64): Size = Size { w: n, h: n };
+"#;
+
+const SMALL_GAPS: &str = r#"import shapes;
+import std.math;
+import std.random;
+
+const LIMIT: i64 = 10;
+
+enum Level { Low, High }
+
+impl Display for Level {
+    fun show(self): string = match self { .Low => "low", .High => "high" };
+}
+
+fun log(console: Console, s: string) {
+    console.eprintln("log: {s}");
+}
+
+fun main(console: Console) {
+    let s = shapes.square(3);
+    console.println("{shapes.area(s)} {s} {shapes.UNIT}");
+    console.println(s);
+    console.println(to_string(Level.High) + " " + "{Level.Low}");
+    console.println(math.sqrt(2.0));
+    console.println("{math.pow(2.0, 10.0)} {math.floor(-1.5)} {math.round(2.5)} {math.clamp(15, 0, 10)}");
+    console.println(math.sqrt(2.0 as f32));
+    let mut rng = random.seeded(7);
+    console.println(rng.below(100) < 100);
+    console.println("{i64.MAX} {i8.MIN} {u8.MAX} {u64.MAX}");
+    let small: u8 = 200;
+    let half: f32 = 0.5;
+    console.println("{small as f64} {(small as i16) as f32} {half as f64} {7 as f64 / 2.0}");
+    console.println("{parse_f64("3").debug()} {parse_f64("-1.5e3").debug()} {parse_f64(".5").debug()} {parse_f64("5.").debug()} {parse_f64("1e999").debug()}");
+    console.println("{parse_u64("18446744073709551615").debug()} {parse_u64("-1").debug()}");
+    let n = debug(LIMIT + 1) * 2;
+    console.println(n);
+    let o: Option<i64> = Some(10);
+    let a = match o { .Some(== LIMIT) => "limit", .Some(_) => "some", .None => "none" };
+    console.println(a);
+    let () = log(console, "unit");
+    let r: Result<(), string> = Ok(());
+    match r {
+        .Ok(()) => console.println("ok"),
+        .Err(e) => console.println(e),
+    }
+    let ok = true;
+    console.println(match ok { true => "yes", false => "no" });
+}
+"#;
+
+#[test]
+fn modules_std_casts_parsers_and_show_run_as_compiled() {
+    let dir = cli::TempDir::with(&[
+        ("main.la", SMALL_GAPS.as_bytes()),
+        ("shapes.la", SHAPES.as_bytes()),
+    ]);
+    // Stderr's lines, `debug(x)`'s and `eprintln`'s, aren't compared.
+    let printed = "9 3x3 1.5\n3x3\nhigh low\n1.4142135623730951\n1024.0 -2.0 3.0 10\n1.4142135\ntrue\n9223372036854775807 -128 255 18446744073709551615\n200.0 200.0 0.5 3.5\nSome(3.0) Some(-1500.0) None None Some(inf)\nSome(18446744073709551615) None\n22\nlimit\nok\nyes\n";
+    assert_eq!(
+        interpret(&dir.0.join("main.la")),
+        Interpreted::Ran {
+            stdout: printed.into(),
+            code: 0
+        }
+    );
+}

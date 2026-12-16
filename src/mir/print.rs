@@ -161,6 +161,7 @@ fn statement(statement: &Statement) -> String {
         Rvalue::Closure(name, env) => format!("closure {name}({})", operand(env)),
         Rvalue::Global(key) => format!("global {key}"),
         Rvalue::ParseInt(a) => format!("parse_i64 {}", operand(a)),
+        Rvalue::ParseFloat(a) => format!("parse_f64 {}", operand(a)),
         Rvalue::FromUtf8(a) => format!("string_from_utf8 {}", operand(a)),
         Rvalue::Box(a, table) => match table.split_once(" as ") {
             Some((via, to)) => format!("box {} as {to} via {via}", operand(a)),
@@ -174,6 +175,7 @@ fn statement(statement: &Statement) -> String {
         Rvalue::Bytes(a) => format!("bytes {}", operand(a)),
         Rvalue::FromBytes(a) => format!("from_bytes {}", operand(a)),
         Rvalue::CharOf(a) => format!("char {}", operand(a)),
+        Rvalue::ToFloat(a, float) => format!("cast {} as {}", operand(a), float.name()),
         Rvalue::Same(a, b) => format!("same {}, {}", operand(a), operand(b)),
         Rvalue::Repeat(value, count) => format!("[{}; {}]", operand(value), operand(count)),
         Rvalue::Len(of) => format!("len {}", place(of)),
@@ -224,6 +226,7 @@ fn number(op: &super::NumberOp) -> String {
         NumberOp::TrailingZeros => "trailing_zeros".into(),
         NumberOp::ToBits => "to_bits".into(),
         NumberOp::FromBits(float) => format!("{}.from_bits", float.name()),
+        NumberOp::Float(name, float) => format!("$float.{name}<{}>", float.name()),
     }
 }
 
@@ -285,8 +288,11 @@ fn terminator(terminator: &Terminator) -> String {
         } => {
             let name = match callee {
                 Callee::Fn(key) => key.clone(),
-                Callee::Print { newline: true } => "Console.println".into(),
-                Callee::Print { newline: false } => "Console.print".into(),
+                Callee::Print { newline, stderr } => {
+                    let e = if *stderr { "e" } else { "" };
+                    let ln = if *newline { "ln" } else { "" };
+                    format!("Console.{e}print{ln}")
+                }
                 Callee::Value(at) => place(at),
                 Callee::Runtime(op) => op.name(),
                 Callee::Dynamic(method) => {

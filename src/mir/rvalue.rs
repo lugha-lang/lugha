@@ -42,6 +42,9 @@ pub enum Rvalue {
     Closure(String, Operand),
     /// `parse_i64(s)`: `Some` for an optional `-` and digits that fit.
     ParseInt(Operand),
+    /// `parse_f64(s)`: `Some` for an optional `-`, digits, an optional
+    /// `.` and digits, and an optional exponent, nothing else.
+    ParseFloat(Operand),
     /// `string_from_utf8(bytes)`: a `Result<string, string>`.
     FromUtf8(Operand),
     /// The value, held in a new box, as an interface value whose table is
@@ -61,6 +64,9 @@ pub enum Rvalue {
     FromBytes(Operand),
     /// `b as char`: the character of a byte's code point.
     CharOf(Operand),
+    /// `x as f64` (or `f32`) from an integer or a float: lossless, as the
+    /// checker allows only casts a float holds exactly.
+    ToFloat(Operand, FloatTy),
     /// `a.is(b)` on channels' ends: whether both are the same end.
     Same(Operand, Operand),
 }
@@ -86,6 +92,10 @@ pub enum NumberOp {
     ToBits,
     /// `f64.from_bits(b)`: the float of the given type with those bits.
     FromBits(FloatTy),
+    /// A float built-in std calls, `$float.sqrt(x)` and kin, at the given
+    /// float type: LLVM's intrinsic of that name, or `from_f64`, an `f64`
+    /// rounded to the type.
+    Float(&'static str, FloatTy),
 }
 
 /// How a conversion method converts.

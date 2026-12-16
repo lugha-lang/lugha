@@ -1,17 +1,22 @@
 //! Lowering the built-in functions a program calls by name, unless a local
-//! of that name shadows them: `to_string`, `parse_i64`, `string_from_utf8`,
-//! `include_str` and `swap`, and the prelude's `$string.from_bytes`. None
-//! has a body in the MIR: each is an rvalue, a constant or a statement.
+//! of that name shadows them: `to_string`, the parsers, `string_from_utf8`,
+//! `include_str`, `include_bytes`, `debug` and `swap`, and std's and the
+//! prelude's `$float` and `$string.from_bytes`. Most have no body in the
+//! MIR, each an rvalue, a constant or a statement; `parse_u64` calls the
+//! prelude function it is written as.
 
 use super::lower::{Lowerer, unsupported};
 use super::lower_expr::Value;
-use super::{Const, Operand, Rvalue, Statement, Ty};
+use super::{Const, NumberOp, Operand, Rvalue, Statement, Ty};
 use crate::ast::{Expr, ExprKind};
 
 impl Lowerer<'_> {
     /// `callee(args)` when it calls one of the built-in functions; `None`
     /// for anything else.
     pub fn builtin_call(&mut self, call: &Expr, callee: &Expr, args: &[Expr]) -> Option<Value> {
+        if let Some(name) = crate::check::float_op(callee) {
+            return Some(self.float_builtin(call, name, args));
+        }
         // Bytes the prelude built from strings, so already UTF-8.
         if crate::check::string_op(callee) == Some("from_bytes")
             && let [bytes] = args
@@ -28,6 +33,29 @@ impl Lowerer<'_> {
             ("to_string", [x]) => Some(self.text_of(x)),
             ("parse_i64", [s]) => Some(self.builtin_rvalue(call, s, Rvalue::ParseInt)),
             ("string_from_utf8", [b]) => Some(self.builtin_rvalue(call, b, Rvalue::FromUtf8)),
+            ("parse_f64", [s]) => Some(self.builtin_rvalue(call, s, Rvalue::ParseFloat)),
+            // Written in Lugha in the prelude, as codegen calls it.
+            (_, [_]) if let Some(helper) = crate::check::prelude_helper(name) => {
+                let key = format!("{}.{helper}", crate::modules::PRELUDE_PATH);
+                self.funs.contains_key(&key).then_some(())?;
+                Some(self.call_instance(call, key, Vec::new(), None, args))
+            }
+            ("debug", [x]) => Some(self.debug_print(call, x)),
+            ("include_bytes", [_]) => {
+                let included = self.checked.includes.get(&call.id)?;
+                let byte = super::IntTy {
+                    bits: 8,
+                    signed: false,
+                };
+                let bytes = (included.bytes.iter())
+                    .map(|b| Operand::Const(Const::Int(i128::from(*b), byte)))
+                    .collect();
+                let ty = Ty::Array(Box::new(Ty::Int(byte)));
+                Some(Ok(Some(self.temp(
+                    ty,
+                    Rvalue::Aggregate(super::Aggregate::Array, bytes),
+                ))))
+            }
             ("include_str", [_]) => {
                 let included = self.checked.includes.get(&call.id)?;
                 // The checker read the file and found it UTF-8.
@@ -51,23 +79,7 @@ impl Lowerer<'_> {
 
     /// [`Self::text_of`], `x` lowered as its own type.
     fn own_text(&mut self, x: &Expr) -> Value {
-        if Self::is_interface_value(&self.checked_ty(x)) {
-            return self.shown(x);
-        }
-        let ty = self.value_ty(x)?;
-        if !matches!(
-            ty,
-            Ty::Int(_) | Ty::Bool | Ty::Char | Ty::Float(_) | Ty::Str
-        ) {
-            return Err(unsupported("`to_string` of a value of this type", x.span));
-        }
-        let Some(value) = self.expr(x)? else {
-            return Ok(None);
-        };
-        Ok(Some(match ty {
-            Ty::Str => value,
-            _ => self.temp(Ty::Str, Rvalue::Text(value, ty)),
-        }))
+        self.display_text(x, "`to_string` of")
     }
 
     /// `make(arg)`'s value, of the call's type, in a new local.
@@ -77,6 +89,66 @@ impl Lowerer<'_> {
             return Ok(None);
         };
         Ok(Some(self.temp(ty, make(value))))
+    }
+
+    /// `debug(x)`: `[file:line] x = <x's debug form>` on stderr, then `x`.
+    fn debug_print(&mut self, call: &Expr, x: &Expr) -> Value {
+        let ty = self.checked_ty(x);
+        let mut shapes = super::Shapes::default();
+        self.shape(&ty, x.span, &mut shapes)?;
+        let of = self.value_ty(x)?;
+        let Some(value) = self.expr(x)? else {
+            return Ok(None);
+        };
+        let value = self.temp(of.clone(), Rvalue::Use(value));
+        let form = self.temp(Ty::Str, Rvalue::Debug(value.clone(), of, shapes));
+        let (file, line, _) = self.place_of_offset(call.span.start).unwrap_or_default();
+        let written = self.source_text(x.span).unwrap_or_default();
+        let lead = Operand::Const(Const::Str(format!("[{file}:{line}] {written} = ")));
+        let text = self.temp(Ty::Str, Rvalue::Concat(lead, form));
+        let print = super::Callee::Print {
+            newline: true,
+            stderr: true,
+        };
+        let dest = self.local(Ty::Unit, None);
+        self.fixed.insert(dest);
+        let next = self.block();
+        self.terminate(super::Terminator::Call {
+            callee: print,
+            args: vec![text],
+            dest,
+            next,
+            mutable: Vec::new(),
+        });
+        self.enter(next);
+        Ok(Some(value))
+    }
+
+    /// `$float.name(args)`, one of std's float built-ins, at the call's
+    /// float type.
+    fn float_builtin(&mut self, call: &Expr, name: &str, args: &[Expr]) -> Value {
+        const NAMES: [&str; 13] = [
+            "from_f64", "sqrt", "pow", "exp", "ln", "log10", "sin", "cos", "tan", "atan2", "floor",
+            "ceil", "round",
+        ];
+        let Some(name) = NAMES.iter().find(|n| **n == name) else {
+            return Err(unsupported("this float built-in", call.span));
+        };
+        let ty = self.value_ty(call)?;
+        let Ty::Float(float) = ty else {
+            return Err(unsupported("a float built-in at this type", call.span));
+        };
+        let Some(ops) = self.operands(args)? else {
+            return Ok(None);
+        };
+        let of = match *name {
+            "from_f64" => Ty::Float(super::FloatTy::F64),
+            _ => ty.clone(),
+        };
+        Ok(Some(self.temp(
+            ty,
+            Rvalue::Number(NumberOp::Float(name, float), of, ops),
+        )))
     }
 
     /// `swap(a, b)`: the two places exchange their values.

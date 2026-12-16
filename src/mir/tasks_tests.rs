@@ -331,3 +331,48 @@ fn runtime_calls_ticks_and_catches_print_by_name() {
         assert!(printed.contains(pin), "{pin} in\n{printed}");
     }
 }
+
+#[test]
+fn a_task_returning_ok_joins_to_that_ok_not_one_wrapped_in_another() {
+    let src = "fun one(n: i64): Result<i64, string> = if n > 1 { Err(\"big\") } else { Ok(n) };\n\
+               fun main(console: Console) {\n\
+               let r = scope s {\n\
+               let a = s.spawn(one(1)).join();\n\
+               console.println(a.debug());\n\
+               a.unwrap() + 1\n\
+               };\n\
+               console.println(r.debug());\n}\n";
+    assert_eq!(ran(src), ("Ok(1)\nOk(2)\n".into(), 0));
+}
+
+#[test]
+fn a_task_err_fails_the_scope_with_the_error_boxed() {
+    let src = "struct Oops { code: i64 }\n\
+               impl Display for Oops { fun show(self): string = \"oops {self.code}\"; }\n\
+               impl Error for Oops {}\n\
+               fun check(n: i64): Result<i64, Oops> = if n > 2 { Err(Oops { code: n }) } else { Ok(n) };\n\
+               fun main(console: Console) {\n\
+               let bad = scope s { s.spawn(check(5)); };\n\
+               match bad { .Ok(_) => console.println(\"?\"), .Err(f) => console.println(\"failed: {f}\") }\n}\n";
+    assert_eq!(
+        ran(src),
+        ("failed: task `check` failed: oops 5\n".into(), 0)
+    );
+}
+
+#[test]
+fn a_typed_scope_fails_with_the_error_itself() {
+    let src = "enum SyncError { Net(string), Disk(i64) }\n\
+               impl Display for SyncError { fun show(self): string = \"sync\"; }\n\
+               impl Error for SyncError {}\n\
+               fun download(): Result<i64, SyncError> = Err(SyncError.Net(\"timeout\"));\n\
+               fun main(console: Console) {\n\
+               let r: Result<(), Failure<SyncError>> = scope<SyncError> s { s.spawn(download()); };\n\
+               match r { .Ok(_) => console.println(\"?\"), .Err(f) => match f.kind {\n\
+               .Error(.Net(m)) => console.println(\"{f.task}: net {m}\"),\n\
+               .Error(.Disk(c)) => console.println(\"disk {c}\"),\n\
+               .Panic(m) => console.println(m),\n\
+               .Deadline => console.println(\"deadline\"),\n\
+               } }\n}\n";
+    assert_eq!(ran(src), ("download: net timeout\n".into(), 0));
+}

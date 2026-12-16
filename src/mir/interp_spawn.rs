@@ -98,24 +98,39 @@ impl Run<'_, '_> {
         let cancelled = task.cancelled.take();
         self.heap.release(closure)?;
         let independent = self.sched.scopes[scope].independent;
+        let typed = self.sched.scopes[scope].typed;
         let stopped = |how: u32, payload: Value| {
             Value::Variant(ERR, vec![Value::Variant(how, vec![payload])])
         };
         let joined = match outcome {
             Outcome::Returned(Value::Variant(ERR, mut payload)) if let Some(table) = fails => {
                 let error = payload.pop().expect("`Err` has its error");
+                // `Stopped.Failed` holds an `Error`: the error, boxed. So
+                // does the scope's failure, but under `scope<E>`.
+                let (boxed, extra) = match table {
+                    Some(table) => {
+                        self.heap.retain(&error)?;
+                        let boxed =
+                            super::interp_interfaces::boxed(&mut self.heap, &table, error.clone())?;
+                        (boxed, Some(error.clone()))
+                    }
+                    None => (error.clone(), None),
+                };
                 if !independent {
-                    self.heap.retain(&error)?;
-                    let kind = Value::Variant(super::interp_scopes::ERROR, vec![error.clone()]);
+                    let held = if typed { error } else { boxed.clone() };
+                    self.heap.retain(&held)?;
+                    let kind = Value::Variant(super::interp_scopes::ERROR, vec![held]);
                     self.scope_fail(scope, kind, name)?;
                 }
-                // `Stopped.Failed` holds an `Error`: the error, boxed.
-                let error = match table {
-                    Some(table) => super::interp_interfaces::boxed(&mut self.heap, &table, error)?,
-                    None => error,
-                };
-                stopped(FAILED, error)
+                // The reference taken for the box, which holds its own.
+                if let Some(extra) = extra {
+                    self.heap.release(extra)?;
+                }
+                stopped(FAILED, boxed)
             }
+            // A call returning a `Result` gives its own `Ok`, not one
+            // wrapped in another.
+            Outcome::Returned(value @ Value::Variant(OK, _)) if fails.is_some() => value,
             Outcome::Returned(value) => Value::Variant(OK, vec![value]),
             Outcome::Panicked(message) => {
                 let message = Value::Str(message.into());

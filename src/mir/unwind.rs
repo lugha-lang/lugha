@@ -72,6 +72,7 @@ fn rvalue_may_panic(rvalue: &Rvalue) -> bool {
         }
         Rvalue::Number(_, _, operands) => operands.iter().any(operand),
         Rvalue::ParseInt(a)
+        | Rvalue::ParseFloat(a)
         | Rvalue::FromUtf8(a)
         | Rvalue::Closure(_, a)
         | Rvalue::Box(a, _)
@@ -79,7 +80,8 @@ fn rvalue_may_panic(rvalue: &Rvalue) -> bool {
         | Rvalue::Holds(a, _)
         | Rvalue::Bytes(a)
         | Rvalue::FromBytes(a)
-        | Rvalue::CharOf(a) => operand(a),
+        | Rvalue::CharOf(a)
+        | Rvalue::ToFloat(a, _) => operand(a),
         Rvalue::Len(place) | Rvalue::Pop(place, _) => indexes(place),
         // Every constant was computed before `main` started.
         Rvalue::Global(_) => false,

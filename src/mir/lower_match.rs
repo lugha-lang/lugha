@@ -332,6 +332,8 @@ impl Lowerer<'_> {
                     bindings.extend(self.test(&at, &types[i], sub, fail)?);
                 }
             }
+            // `()` has one value, which it always matches.
+            PatternKind::Tuple(items) if items.is_empty() => {}
             PatternKind::Tuple(items) => {
                 let fields = self.fields(ty, span)?;
                 for (i, sub) in items.iter().enumerate() {
@@ -390,7 +392,28 @@ impl Lowerer<'_> {
                     bindings.push((name.name.clone(), at, inside));
                 }
             }
-            PatternKind::Const(_) => return Err(unsupported("a constant pattern", span)),
+            // `== e`: the value equals `e`'s, a constant's or a literal's.
+            PatternKind::Const(e) => {
+                let at = super::lower_types::value(ty, span)?;
+                if !matches!(
+                    at,
+                    Ty::Int(_) | Ty::Bool | Ty::Char | Ty::Float(_) | Ty::Str
+                ) {
+                    return Err(unsupported("a constant pattern of this type", span));
+                }
+                let Some(value) = self.expr(e)? else {
+                    return Ok(bindings);
+                };
+                let read = Operand::Place(place.clone());
+                let holds = self.temp(Ty::Bool, Rvalue::Binary(BinOp::Eq, at, read, value));
+                let on = self.block();
+                self.terminate(Terminator::Branch {
+                    cond: holds,
+                    then: on,
+                    else_: fail,
+                });
+                self.enter(on);
+            }
         }
         Ok(bindings)
     }

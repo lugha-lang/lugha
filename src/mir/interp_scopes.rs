@@ -27,6 +27,8 @@ pub(super) struct ScopeRec {
     owner: usize,
     name: String,
     pub independent: bool,
+    /// `scope<E>`: its failure holds a task's error itself, not boxed.
+    pub typed: bool,
     /// Every task it started, in order.
     tasks: Vec<usize>,
     running: usize,
@@ -46,6 +48,7 @@ impl ScopeRec {
             owner: 0,
             name: "main".into(),
             independent: false,
+            typed: false,
             tasks: Vec::new(),
             running: 0,
             waiting: None,
@@ -195,12 +198,18 @@ impl Run<'_, '_> {
         dest: Local,
         next: BlockId,
     ) -> Result<Flow, Stop> {
-        if let Op::ScopeEnter { name, independent } = op {
+        if let Op::ScopeEnter {
+            name,
+            independent,
+            typed,
+        } = op
+        {
             let s = self.sched.scopes.len();
             self.sched.scopes.push(ScopeRec {
                 owner: self.sched.current,
                 name: name.clone(),
                 independent: *independent,
+                typed: *typed,
                 tasks: Vec::new(),
                 running: 0,
                 waiting: None,

@@ -125,6 +125,42 @@ pub(super) fn from_bytes(heap: &mut Heap, bytes: &Value) -> Result<Value, Stop> 
     Ok(heap.alloc(Contents::Text(Rc::from(text))))
 }
 
+/// `parse_f64(s)`: an optional `-`, digits, an optional `.` and digits,
+/// and an optional exponent (`e` or `E`, a sign, digits), nothing else;
+/// then the nearest float, as the runtime's `strtod` gives it.
+pub(super) fn parse_f64(text: &str) -> Option<f64> {
+    let b = text.as_bytes();
+    let mut i = usize::from(b.first() == Some(&b'-'));
+    let digits = |i: &mut usize| {
+        let start = *i;
+        while *i < b.len() && b[*i].is_ascii_digit() {
+            *i += 1;
+        }
+        *i > start
+    };
+    if !digits(&mut i) {
+        return None;
+    }
+    if b.get(i) == Some(&b'.') {
+        i += 1;
+        if !digits(&mut i) {
+            return None;
+        }
+    }
+    if matches!(b.get(i), Some(b'e' | b'E')) {
+        i += 1;
+        if matches!(b.get(i), Some(b'+' | b'-')) {
+            i += 1;
+        }
+        if !digits(&mut i) {
+            return None;
+        }
+    }
+    // Rust's parser rounds to nearest as `strtod` does, and overflows to
+    // an infinity as it does.
+    (i == b.len()).then(|| text.parse().ok()).flatten()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -17,6 +17,12 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
         // The checker allows only casts that keep the value.
         // Lossless: a `char` and a byte are held as their code points.
         Rvalue::Use(a) | Rvalue::Cast(a, _) | Rvalue::CharOf(a) => read(frame, heap, a),
+        // Exact: the checker allows only what the float holds.
+        Rvalue::ToFloat(a, float) => match read(frame, heap, a)? {
+            Value::Int(n) => Ok(Value::Float(n as f64, *float)),
+            Value::Float(x, _) => Ok(Value::Float(x, *float)),
+            other => Err(Stop::Bug(format!("`as` a float of {other:?}"))),
+        },
         // The environment's holder becomes the function value's.
         Rvalue::Closure(name, env) => match read(frame, heap, env)? {
             Value::Obj(r) => Ok(Value::Fun(Rc::from(name.as_str()), Some(r))),
@@ -34,6 +40,13 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
             let value = read(frame, heap, a)?;
             Ok(match super::interp_text::parse_i64(heap.text(&value)?) {
                 Some(n) => Value::Variant(1, vec![Value::Int(n)]),
+                None => Value::Variant(0, Vec::new()),
+            })
+        }
+        Rvalue::ParseFloat(a) => {
+            let value = read(frame, heap, a)?;
+            Ok(match super::interp_text::parse_f64(heap.text(&value)?) {
+                Some(x) => Value::Variant(1, vec![Value::Float(x, FloatTy::F64)]),
                 None => Value::Variant(0, Vec::new()),
             })
         }
