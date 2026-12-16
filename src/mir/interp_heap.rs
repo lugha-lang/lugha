@@ -71,6 +71,9 @@ pub(super) struct Heap {
     /// The boxes whose debug form is being written, outermost first: one
     /// met again inside prints as `Ref(…)`.
     pub printing: std::cell::RefCell<Vec<ObjRef>>,
+    /// Where the counts of the body's own `retain`s and `release`s go,
+    /// when the run's caller wants them.
+    pub tally: Option<Rc<std::cell::Cell<super::interp_input::Counts>>>,
 }
 
 impl Heap {
@@ -137,6 +140,37 @@ impl Heap {
                 other => Err(Stop::Bug(format!("a string that is {other:?}"))),
             },
             other => Err(Stop::Bug(format!("a string that is {other:?}"))),
+        }
+    }
+
+    /// An empty heap, its statements' counts kept in `tally` if given.
+    pub fn with_tally(tally: Option<Rc<std::cell::Cell<super::interp_input::Counts>>>) -> Self {
+        Heap {
+            tally,
+            ..Heap::default()
+        }
+    }
+
+    /// A `retain` statement: [`Self::retain`], counted.
+    pub fn retain_held(&mut self, value: &Value) -> Result<(), Stop> {
+        self.tallied(value, |c, n| c.retains += n);
+        self.retain(value)
+    }
+
+    /// A `release` statement: [`Self::release`], counted.
+    pub fn release_held(&mut self, value: Value) -> Result<(), Stop> {
+        self.tallied(&value, |c, n| c.releases += n);
+        self.release(value)
+    }
+
+    /// Adds how many objects `value` holds to the tally, if one is kept.
+    fn tallied(&self, value: &Value, add: fn(&mut super::interp_input::Counts, u64)) {
+        if let Some(tally) = &self.tally {
+            let mut found = Vec::new();
+            objects(value, &mut found);
+            let mut counts = tally.get();
+            add(&mut counts, found.len() as u64);
+            tally.set(counts);
         }
     }
 

@@ -12,6 +12,7 @@ fn given(src: &str, args: &[&str], stdin: &[u8]) -> (String, i32) {
             .map(String::from)
             .collect(),
         stdin: stdin.to_vec(),
+        tally: None,
     };
     let mut out = Vec::new();
     let code = run(&bodies(src), &mut out, input).expect("the program runs");

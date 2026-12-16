@@ -35,6 +35,20 @@ pub fn interpret(path: &Path) -> Interpreted {
 /// `interpret`, the program given `input`: its arguments, its own path
 /// first, and its stdin.
 pub fn interpret_with(path: &Path, input: mir::Input) -> Interpreted {
+    interpret_counting(path, input).0
+}
+
+/// [`interpret_with`], and how many objects its `retain` and `release`
+/// statements touched (none unless it ran).
+pub fn interpret_counting(path: &Path, mut input: mir::Input) -> (Interpreted, mir::Counts) {
+    let tally = std::rc::Rc::new(std::cell::Cell::new(mir::Counts::default()));
+    input.tally = Some(tally.clone());
+    let interpreted = interpret_inner(path, input);
+    (interpreted, tally.get())
+}
+
+/// [`interpret_with`]'s work.
+fn interpret_inner(path: &Path, input: mir::Input) -> Interpreted {
     let mode = Mode {
         offline: true,
         update: false,

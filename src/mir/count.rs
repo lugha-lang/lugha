@@ -82,6 +82,7 @@ fn named_counts(name: &str, checked: &Checked, visiting: &mut Vec<String>) -> bo
 
 /// Adds `retain`, `release` and `move` to `body`.
 pub(super) fn count(body: &mut Body, checked: &Checked) {
+    super::borrow::borrow_copies(body);
     let mut pass = Pass { body, checked };
     pass.split_self_reads();
     let live_in = pass.liveness();

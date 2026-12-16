@@ -85,7 +85,7 @@ pub(super) struct Frame<'a> {
 pub fn run(program: &super::Program, out: &mut dyn Write, input: Input) -> Result<i32, Stop> {
     let bodies = &program.bodies[..];
     let main = find(bodies, "main");
-    let mut heap = Heap::default();
+    let mut heap = Heap::with_tally(input.tally.clone());
     for table in &program.tables {
         (heap.tables).insert(table.name.clone(), Rc::new(table.clone()));
     }
@@ -187,10 +187,10 @@ impl<'a> Run<'a, '_> {
                     let value = evaluate(top, heap, rvalue)?;
                     write(top, heap, place, value)?;
                 }
-                Statement::Retain(place) => heap.retain(&read_place(top, heap, place)?)?,
+                Statement::Retain(place) => heap.retain_held(&read_place(top, heap, place)?)?,
                 Statement::Release(place) => {
                     let value = take(top, heap, place)?;
-                    heap.release(value)?;
+                    heap.release_held(value)?;
                 }
                 Statement::Push(place, value) => {
                     let value = read(top, heap, value)?;

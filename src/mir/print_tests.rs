@@ -130,15 +130,15 @@ fun main(_1: Console)
   let _25: bool
   let _26: ()
   let _27: string
-bb0: _2 = Item { name: const \"tea\", price: const 2.5 }; _3 = Item { name: const \"juice\", price: const 1.25 }; _4 = [move _2, move _3]; _5 = move _4; _6 = const 0.0; _7 = const \"\"; retain _5; _8 = _5; _9 = len _8; _10 = const 0; goto bb1
+bb0: _2 = Item { name: const \"tea\", price: const 2.5 }; _3 = Item { name: const \"juice\", price: const 1.25 }; _4 = [move _2, move _3]; _5 = move _4; _6 = const 0.0; _7 = const \"\"; _8 = _5; _9 = len _8; _10 = const 0; goto bb1
 bb1: _11 = lt _10, _9; branch _11 -> bb2, bb3
 bb2 (unwind bb8): retain _8[_10]; _12 = _8[_10]; _6 = add _6, _12.price; _27 = concat _7, _12.name; release _7; release _12; _7 = move _27; goto bb4
-bb3 (unwind bb9): release _8; _13 = concat _7, const \" \"; _14 = len _7; release _7; _15 = text _14; _16 = concat _13, _15; release _13; release _15; _17 = concat _16, const \" \"; release _16; _18 = text _6; _19 = concat _17, _18; release _17; release _18; _20 = concat _19, const \" \"; release _19; _21 = const 1; _22 = call label(_5[_21]) -> bb5
+bb3 (unwind bb9): _13 = concat _7, const \" \"; _14 = len _7; release _7; _15 = text _14; _16 = concat _13, _15; release _13; release _15; _17 = concat _16, const \" \"; release _16; _18 = text _6; _19 = concat _17, _18; release _17; release _18; _20 = concat _19, const \" \"; release _19; _21 = const 1; _22 = call label(_5[_21]) -> bb5
 bb4 (unwind bb8): _10 = add _10, const 1; goto bb1
 bb5 (unwind bb10): release _5; _23 = concat _20, _22; release _20; release _22; _24 = call Console.println(_1, _23) -> bb6
 bb6: release _23; _25 = lt const \"ab\", const \"abc\"; _26 = call Console.println(_1, _25) -> bb7
 bb7: _0 = const (); return
-bb8: release _5; release _7; release _8; resume
+bb8: release _5; release _7; resume
 bb9: release _5; release _20; resume
 bb10: release _23; resume
 

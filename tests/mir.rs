@@ -13,7 +13,7 @@ mod cli;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use lugha::driver::{Interpreted, interpret, interpret_with};
+use lugha::driver::{Interpreted, interpret, interpret_counting};
 use support::runner::{Mode, discover, format_malformed};
 
 #[test]
@@ -27,6 +27,7 @@ fn lowered_programs_match_the_compiled_ones() {
     let mut failures = Vec::new();
     let mut gaps: BTreeMap<String, usize> = BTreeMap::new();
     let mut considered = 0;
+    let mut tally = lugha::mir::Counts::default();
     for case in &cases {
         let Mode::Run { stdout, exit, .. } = &case.mode else {
             continue;
@@ -44,11 +45,15 @@ fn lowered_programs_match_the_compiled_ones() {
                 .chain(extras.args.iter().cloned())
                 .collect(),
             stdin: extras.stdin.clone().unwrap_or_default(),
+            tally: None,
         };
         // Relative to the repository, as the compiled programs are run, so
         // the places panics name match.
         let path = case.path.strip_prefix(workdir).unwrap_or(&case.path);
-        match interpret_with(path, input) {
+        let (interpreted, counts) = interpret_counting(path, input);
+        tally.retains += counts.retains;
+        tally.releases += counts.releases;
+        match interpreted {
             Interpreted::Ran { stdout: out, code } => {
                 lowered += 1;
                 if out == *stdout && code == *exit {
@@ -73,6 +78,10 @@ fn lowered_programs_match_the_compiled_ones() {
     common.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     eprintln!(
         "mir: {lowered} of {considered} programs lower and run; {matched} of {lowered} match; {too_long} too long to interpret; {system} lower but need the system"
+    );
+    eprintln!(
+        "mir: their retains touched {} objects, their releases {}",
+        tally.retains, tally.releases
     );
     for (what, count) in common.iter().take(10) {
         eprintln!("  {count:4}  {what}");

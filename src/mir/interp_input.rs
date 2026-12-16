@@ -11,11 +11,20 @@ use super::interp_heap::{Contents, Heap};
 use super::{Body, Ty};
 
 /// What a run is given: its arguments, the program's path first, and its
-/// standard input.
+/// standard input; and, when it is wanted, where to keep the run's counts.
 #[derive(Debug, Clone, Default)]
 pub struct Input {
     pub args: Vec<String>,
     pub stdin: Vec<u8>,
+    pub tally: Option<Rc<std::cell::Cell<Counts>>>,
+}
+
+/// How many objects a run's `retain` and `release` statements touched:
+/// what compiled code pays the runtime to keep counts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub retains: u64,
+    pub releases: u64,
 }
 
 /// Standard input, and how far it has been read.

@@ -6,6 +6,7 @@
 //! programs. It takes every type from the checker, as codegen does, and
 //! anything it can't lower yet stops it with [`Unsupported`].
 
+mod borrow;
 mod count;
 mod interp;
 mod interp_actors;
@@ -65,7 +66,7 @@ mod verify;
 mod verify_own;
 
 pub use interp::{Stop, run};
-pub use interp_input::Input;
+pub use interp_input::{Counts, Input};
 pub use lower::lower;
 pub use ops::{Arm, Deadline, Op};
 pub use print::print;
