@@ -35,6 +35,8 @@ mod lower_control;
 mod lower_data;
 mod lower_defer;
 mod lower_derive;
+mod lower_derive_build;
+mod lower_derive_read;
 mod lower_expr;
 mod lower_interfaces;
 mod lower_iterators;

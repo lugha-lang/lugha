@@ -48,6 +48,12 @@ impl Lowerer<'_> {
         let pairs = match op {
             "all" => Pairs::All,
             "order" => Pairs::Order,
+            "build" | "build_variant" | "variants" => {
+                return self.derive_build(call, op, args);
+            }
+            "fields" | "fold" | "variant" | "index" | "name" | "options" => {
+                return self.derive_read(call, op, args);
+            }
             _ => return Err(unsupported(&format!("`derive.{op}`"), call.span)),
         };
         let me = self.concrete(&Type::Param(SELF.to_string()));
@@ -209,3 +215,7 @@ impl Lowerer<'_> {
         self.goto(done);
     }
 }
+
+#[cfg(test)]
+#[path = "derive_tests.rs"]
+mod tests;

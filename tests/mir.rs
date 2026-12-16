@@ -329,3 +329,56 @@ fn modules_std_casts_parsers_and_show_run_as_compiled() {
         }
     );
 }
+
+/// JSON's encoding and decoding, hashing and the debug form, which reach
+/// every derive intrinsic that reads or builds a value.
+const DERIVED: &str = r##"import std.json;
+
+struct Point { x: i64, label: string } with json.Json, Key
+
+enum Shape { Dot, Line(i64, i64), Named(string) } with json.Json, Key
+
+fun main(console: Console) {
+    let p = Point { x: 5, label: "q" };
+    let text = json.stringify(json.encode(p)).unwrap();
+    console.println(text);
+    let back: Point = json.decode(json.parse(text).unwrap()).unwrap();
+    console.println(back.debug());
+    let shapes = [Shape.Dot, Shape.Line(2, 3), Shape.Named("z")];
+    for s of shapes {
+        let t = json.stringify(json.encode(s)).unwrap();
+        let back: Shape = json.decode(json.parse(t).unwrap()).unwrap();
+        console.println("{t} -> {back.debug()}");
+    }
+    match json.decode<Point>(json.parse(r#"{"x": "no", "label": "q"}"#).unwrap()) {
+        .Ok(_) => console.println("decoded"),
+        .Err(e) => console.println(e.message()),
+    }
+    match json.decode<Shape>(json.parse(r#"{"Circle": []}"#).unwrap()) {
+        .Ok(_) => console.println("decoded"),
+        .Err(e) => console.println(e.message()),
+    }
+    let mut seen: Map<Shape, i64> = Map {};
+    seen[Shape.Line(1, 2)] = 1;
+    seen[Shape.Line(1, 2)] = 2;
+    seen[Shape.Line(2, 1)] = 3;
+    seen[Shape.Dot] = 4;
+    let mut places: Map<Point, string> = Map {};
+    places[p] = "here";
+    places[Point { x: 5, label: "r" }] = "there";
+    console.println("{seen.len} {seen[Shape.Line(1, 2)]} {places.len} {places[back]}");
+}
+"##;
+
+#[test]
+fn derive_blocks_read_and_build_values_as_compiled() {
+    let dir = cli::TempDir::with(&[("main.la", DERIVED.as_bytes())]);
+    let printed = "{\"x\":5,\"label\":\"q\"}\nPoint { x: 5, label: \"q\" }\n\"Dot\" -> Dot\n{\"Line\":[2,3]} -> Line(2, 3)\n{\"Named\":\"z\"} -> Named(\"z\")\nx: expected an integer, found a string\nunknown variant Circle\n3 2 2 here\n";
+    assert_eq!(
+        interpret(&dir.0.join("main.la")),
+        Interpreted::Ran {
+            stdout: printed.into(),
+            code: 0
+        }
+    );
+}
