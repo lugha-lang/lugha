@@ -14,6 +14,7 @@ mod interp_debug;
 mod interp_eval;
 mod interp_format;
 mod interp_heap;
+mod interp_input;
 mod interp_interfaces;
 mod interp_numbers;
 mod interp_place;
@@ -56,6 +57,7 @@ mod verify;
 mod verify_own;
 
 pub use interp::{Stop, run};
+pub use interp_input::Input;
 pub use lower::lower;
 pub use ops::{Arm, Deadline, Op};
 pub use print::print;

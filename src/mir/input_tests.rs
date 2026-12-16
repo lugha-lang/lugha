@@ -1,0 +1,72 @@
+//! A program's arguments and standard input in the interpreter.
+
+use crate::mir::test_util::bodies;
+use crate::mir::{Input, print, run};
+
+/// What `src` prints and exits with, given `args` (after its own path)
+/// and `stdin`.
+fn given(src: &str, args: &[&str], stdin: &[u8]) -> (String, i32) {
+    let input = Input {
+        args: std::iter::once("prog")
+            .chain(args.iter().copied())
+            .map(String::from)
+            .collect(),
+        stdin: stdin.to_vec(),
+    };
+    let mut out = Vec::new();
+    let code = run(&bodies(src), &mut out, input).expect("the program runs");
+    (String::from_utf8(out).expect("UTF-8 output"), code)
+}
+
+#[test]
+fn main_takes_its_arguments_its_own_path_first() {
+    let src = "fun main(args: string[], console: Console) {\n\
+            console.println(args.len);\n\
+            console.println(args[0]);\n\
+            console.println(args[2]);\n\
+        }\n";
+    assert_eq!(given(src, &["a", "b c"], b""), ("3\nprog\nb c\n".into(), 0));
+}
+
+#[test]
+fn lines_drop_their_ends_and_a_bad_one_is_an_error_numbered_in_turn() {
+    let src = "fun main(console: Console) {\n\
+            loop {\n\
+                match console.read_line() {\n\
+                    .Ok(.Some(line)) => console.println(\"[{line}]\"),\n\
+                    .Ok(.None) => { console.println(\"end\"); return; }\n\
+                    .Err(e) => console.println(e),\n\
+                }\n\
+            }\n\
+        }\n";
+    let stdin = b"one\r\n\xff\ntwo\n\nlast";
+    let printed = "[one]\nline 2 is not valid UTF-8\n[two]\n[]\n[last]\nend\n";
+    assert_eq!(given(src, &[], stdin), (printed.into(), 0));
+}
+
+#[test]
+fn bytes_are_what_is_left_after_the_lines_read() {
+    let src = "fun main(console: Console) {\n\
+            let first = console.read_line().unwrap().unwrap();\n\
+            let rest = console.read_bytes().unwrap();\n\
+            console.println(\"{first} {rest.debug()}\");\n\
+            console.println(console.read_bytes().unwrap().len);\n\
+        }\n";
+    assert_eq!(
+        given(src, &[], b"hi\n\x00\xff"),
+        ("hi [0, 255]\n0\n".into(), 0)
+    );
+}
+
+#[test]
+fn reads_print_as_runtime_calls() {
+    let src = "fun main(console: Console) {\n\
+            let l = console.read_line();\n\
+            let b = console.read_bytes();\n\
+            console.println(l.is_ok() && b.is_ok());\n\
+        }\n";
+    let printed = print(&bodies(src));
+    for pin in ["rt.read_line()", "rt.read_bytes()"] {
+        assert!(printed.contains(pin), "{pin:?} in\n{printed}");
+    }
+}

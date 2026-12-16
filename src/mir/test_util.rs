@@ -51,7 +51,7 @@ pub fn ran(src: &str) -> (String, i32) {
         super::verify(body).unwrap_or_else(|e| panic!("{}: {e:?}", super::print(&bodies)));
     }
     let mut out = Vec::new();
-    let code = match super::run(&bodies, &mut out) {
+    let code = match super::run(&bodies, &mut out, Default::default()) {
         Ok(code) => code,
         // A panic exits 101, as a compiled program does.
         Err(super::Stop::Panic(_)) => 101,

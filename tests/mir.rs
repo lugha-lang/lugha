@@ -13,7 +13,7 @@ mod cli;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use lugha::driver::{Interpreted, interpret};
+use lugha::driver::{Interpreted, interpret, interpret_with};
 use support::runner::{Mode, discover, format_malformed};
 
 #[test]
@@ -31,13 +31,20 @@ fn lowered_programs_match_the_compiled_ones() {
         let Mode::Run { stdout, exit, .. } = &case.mode else {
             continue;
         };
-        // The interpreter gives a program no arguments, input or environment.
+        // The interpreter gives a program its arguments and stdin, but no
+        // environment.
         let extras = &case.extras;
-        if !extras.args.is_empty() || extras.stdin.is_some() || !extras.envvars.is_empty() {
+        if !extras.envvars.is_empty() {
             continue;
         }
         considered += 1;
-        match interpret(&case.path) {
+        let input = lugha::mir::Input {
+            args: std::iter::once(case.path.display().to_string())
+                .chain(extras.args.iter().cloned())
+                .collect(),
+            stdin: extras.stdin.clone().unwrap_or_default(),
+        };
+        match interpret_with(&case.path, input) {
             Interpreted::Ran { stdout: out, code } => {
                 lowered += 1;
                 if out == *stdout && code == *exit {

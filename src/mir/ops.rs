@@ -66,6 +66,13 @@ pub enum Op {
     ShieldCaught,
     /// Past the shield: `()`; a cancellation held meanwhile applies.
     ShieldEnd,
+    /// `console.read_line()`: `()`, giving `Result<Option<string>,
+    /// string>`: the next line of stdin without its `\n` (and a `\r`
+    /// before it), `None` at the end, an error for a line not UTF-8.
+    ReadLine,
+    /// `console.read_bytes()`: `()`, giving `Result<u8[], string>`:
+    /// everything left on stdin.
+    ReadBytes,
     /// The body ended: `(scope)`; waits for its tasks.
     ScopeEnd,
     /// The body is left early: `(scope)`; cancels its tasks, waits for
@@ -142,6 +149,8 @@ impl Op {
             Op::ShieldExit => "shield_exit",
             Op::ShieldCaught => "shield_caught",
             Op::ShieldEnd => "shield_end",
+            Op::ReadLine => "read_line",
+            Op::ReadBytes => "read_bytes",
             Op::ScopeEnd => "scope_end",
             Op::ScopeLeave => "scope_leave",
             Op::ScopeExit => "scope_exit",

@@ -86,7 +86,7 @@ fn copying_a_whole_array_on_each_step_counts_toward_the_limit() {
                for k in 0..100000 { bag = insert(bag, k); } console.println(bag.items.len); }";
     let started = std::time::Instant::now();
     let mut out = Vec::new();
-    let stop = crate::mir::run(&bodies(src), &mut out);
+    let stop = crate::mir::run(&bodies(src), &mut out, Default::default());
     assert!(matches!(stop, Err(crate::mir::Stop::TooLong)), "{stop:?}");
     assert!(
         started.elapsed().as_secs() < 60,

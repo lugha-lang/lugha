@@ -141,7 +141,14 @@ fn read() -> Statement {
 fn balanced_counting_is_accepted_and_runs() {
     let body = main_of(vec![made(), read(), release(), unit()]);
     assert_eq!(verify(&body), Ok(()));
-    assert_eq!(run(&Program::from(vec![body]), &mut Vec::new()), Ok(0));
+    assert_eq!(
+        run(
+            &Program::from(vec![body]),
+            &mut Vec::new(),
+            Default::default()
+        ),
+        Ok(0)
+    );
 }
 
 #[test]
@@ -153,19 +160,31 @@ fn a_leak_a_double_release_and_a_read_after_release_are_caught() {
     let leak = main_of(vec![made(), unit()]);
     assert_eq!(problem(&leak), "still held at `return`");
     assert_eq!(
-        run(&Program::from(vec![leak]), &mut Vec::new()),
+        run(
+            &Program::from(vec![leak]),
+            &mut Vec::new(),
+            Default::default()
+        ),
         Err(Stop::Bug("1 objects leaked".into()))
     );
     let twice = main_of(vec![made(), release(), release(), unit()]);
     assert_eq!(problem(&twice), "released when it holds nothing");
     assert!(matches!(
-        run(&Program::from(vec![twice]), &mut Vec::new()),
+        run(
+            &Program::from(vec![twice]),
+            &mut Vec::new(),
+            Default::default()
+        ),
         Err(Stop::Bug(_))
     ));
     let after = main_of(vec![made(), release(), read(), unit()]);
     assert_eq!(problem(&after), "read when it holds nothing");
     assert!(matches!(
-        run(&Program::from(vec![after]), &mut Vec::new()),
+        run(
+            &Program::from(vec![after]),
+            &mut Vec::new(),
+            Default::default()
+        ),
         Err(Stop::Bug(_))
     ));
 }
@@ -345,7 +364,11 @@ fn a_cleanup_must_let_go_of_exactly_what_is_held() {
     let right = panics(vec![release()]);
     assert_eq!(verify(&right), Ok(()));
     assert_eq!(
-        run(&Program::from(vec![right]), &mut Vec::new()),
+        run(
+            &Program::from(vec![right]),
+            &mut Vec::new(),
+            Default::default()
+        ),
         Err(Stop::Panic("x".into()))
     );
 }

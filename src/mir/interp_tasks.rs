@@ -131,11 +131,13 @@ pub(super) struct Sched<'a> {
     pub pick: u64,
     /// How `main` ended, while the root scope's tasks finish.
     pub main_end: Option<Result<i32, Stop>>,
+    /// The program's standard input, and how far it has been read.
+    pub stdin: super::interp_input::Stdin,
 }
 
 impl<'a> Sched<'a> {
     /// A scheduler running `main`, its frames the run's own.
-    pub(super) fn new() -> Self {
+    pub(super) fn new(stdin: Vec<u8>) -> Self {
         let mut main = Task::new("main", Vec::new(), 0);
         main.state = State::Running;
         Sched {
@@ -148,6 +150,7 @@ impl<'a> Sched<'a> {
             scopes: vec![super::interp_scopes::ScopeRec::root()],
             pick: 0x9e37_79b9_7f4a_7c15,
             main_end: None,
+            stdin: super::interp_input::Stdin::new(stdin),
         }
     }
 }
@@ -423,6 +426,10 @@ impl<'a> Run<'a, '_> {
             | Op::Remaining => self.scope_op(op, &args, dest, next),
             Op::ShieldEnter | Op::ShieldExit | Op::ShieldCaught | Op::ShieldEnd => {
                 self.shield_op(op, &args, dest, next)
+            }
+            Op::ReadLine | Op::ReadBytes => {
+                let value = self.read_stdin(*op == Op::ReadLine);
+                self.complete(dest, next, value)
             }
             _ => self.chan_op(op, args, dest, next, again),
         }

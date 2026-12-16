@@ -61,8 +61,12 @@ pub fn lower(
         let name = super::lower_calls::body_name(&key, callable, &args);
         lowerer.name = name.clone();
         let body = lowerer.function(&name, decl, receiver)?;
-        // The interpreter hands `main` a `Console` and the root scope.
-        let given = |ty: &Ty| matches!(ty, Ty::Console | Ty::Scope);
+        // The interpreter hands `main` a `Console`, the root scope and
+        // the program's arguments.
+        let given = |ty: &Ty| match ty {
+            Ty::Array(item) => **item == Ty::Str,
+            ty => matches!(ty, Ty::Console | Ty::Scope),
+        };
         if key == "main"
             && let Some(p) = (0..decl.params.len()).find(|&i| !given(&body.locals[i + 1].ty))
         {
@@ -410,9 +414,8 @@ mod tests {
     }
 
     #[test]
-    fn main_taking_the_arguments_is_unsupported() {
-        let e = lowered("fun main(args: string[]) {}").unwrap_err();
-        assert_eq!(e.what, "`main` taking the program's arguments");
+    fn main_may_take_the_programs_arguments() {
+        assert!(lowered("fun main(args: string[]) {}").is_ok());
     }
 
     #[test]

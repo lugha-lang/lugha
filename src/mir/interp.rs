@@ -9,6 +9,7 @@ use std::rc::Rc;
 
 use super::interp_eval::evaluate;
 use super::interp_heap::{Heap, ObjRef};
+use super::interp_input::Input;
 use super::interp_place::{items, lend, read, read_place, take, write};
 use super::interp_tasks::{Outcome, Sched};
 use super::lower_consts::CONST_PREFIX;
@@ -81,16 +82,14 @@ pub(super) struct Frame<'a> {
 ///
 /// [`Stop::Panic`] where a compiled program panics; [`Stop::TooLong`] when
 /// the run takes too many steps; [`Stop::Bug`] when the MIR is wrong.
-pub fn run(program: &super::Program, out: &mut dyn Write) -> Result<i32, Stop> {
+pub fn run(program: &super::Program, out: &mut dyn Write, input: Input) -> Result<i32, Stop> {
     let bodies = &program.bodies[..];
     let main = find(bodies, "main");
-    // A `Console`, and the root scope, scope 0.
-    let args = (1..=main.params as usize)
-        .map(|i| match main.locals[i].ty {
-            super::Ty::Scope => Value::Int(0),
-            _ => Value::Console,
-        })
-        .collect();
+    let mut heap = Heap::default();
+    for table in &program.tables {
+        (heap.tables).insert(table.name.clone(), Rc::new(table.clone()));
+    }
+    let args = super::interp_input::main_args(&mut heap, main, input.args);
     // The constants, in the order they are computed, then `main`.
     // A closure inside a constant shares its prefix but takes its
     // environment: a constant's body takes nothing.
@@ -101,10 +100,6 @@ pub fn run(program: &super::Program, out: &mut dyn Write) -> Result<i32, Stop> {
     starts.push((main, args));
     starts.reverse();
     let (first, args) = starts.pop().expect("`main` starts");
-    let mut heap = Heap::default();
-    for table in &program.tables {
-        (heap.tables).insert(table.name.clone(), Rc::new(table.clone()));
-    }
     let mut run = Run {
         bodies,
         out,
@@ -112,7 +107,7 @@ pub fn run(program: &super::Program, out: &mut dyn Write) -> Result<i32, Stop> {
         stack: vec![frame(first, args)],
         stack_bytes: first.frame_bytes,
         unwinding: None,
-        sched: Sched::new(),
+        sched: Sched::new(input.stdin),
     };
     let mut steps = 0u64;
     let mut flow = Ok(Flow::Next);

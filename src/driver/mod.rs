@@ -56,7 +56,7 @@ use std::process::ExitCode;
 use clap::Parser;
 
 use self::cli::{Cli, Command, Emit, Format, offline_mode};
-pub use self::mir_run::{Interpreted, interpret};
+pub use self::mir_run::{Interpreted, interpret, interpret_with};
 use self::pipeline::Failure;
 use self::render::Report;
 use self::source::Source;

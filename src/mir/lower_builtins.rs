@@ -204,3 +204,12 @@ impl Lowerer<'_> {
         Ok(Some(super::lower::unit()))
     }
 }
+
+/// The runtime's operation a `Console`'s read is.
+pub(super) fn stdin_op(key: &str) -> Option<super::Op> {
+    match key {
+        "$prelude.Console.read_line" => Some(super::Op::ReadLine),
+        "$prelude.Console.read_bytes" => Some(super::Op::ReadBytes),
+        _ => None,
+    }
+}

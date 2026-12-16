@@ -23,8 +23,15 @@ pub enum Interpreted {
     Broken(String),
 }
 
-/// Checks `path` (fetching nothing), lowers it to MIR and interprets it.
+/// Checks `path` (fetching nothing), lowers it to MIR and interprets it,
+/// with no arguments and an empty stdin.
 pub fn interpret(path: &Path) -> Interpreted {
+    interpret_with(path, mir::Input::default())
+}
+
+/// `interpret`, the program given `input`: its arguments, its own path
+/// first, and its stdin.
+pub fn interpret_with(path: &Path, input: mir::Input) -> Interpreted {
     let mode = Mode {
         offline: true,
         update: false,
@@ -43,7 +50,7 @@ pub fn interpret(path: &Path) -> Interpreted {
         }
     }
     let mut stdout = Vec::new();
-    match mir::run(&bodies, &mut stdout) {
+    match mir::run(&bodies, &mut stdout, input) {
         Ok(code) => Interpreted::Ran { stdout, code },
         Err(Stop::Panic(_)) => Interpreted::Ran { stdout, code: 101 },
         Err(Stop::TooLong) => Interpreted::TooLong,
