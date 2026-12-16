@@ -40,6 +40,15 @@ pub enum Rvalue {
     Global(String),
     /// A closure: the named body's code with the environment given.
     Closure(String, Operand),
+    /// `Ref.new(v)`: a new box holding `v`, holder and all.
+    RefNew(Operand),
+    /// `r.get()`: a copy of what the box holds, with a holder of its own.
+    RefGet(Operand),
+    /// `Weak.new(r)`: a handle to `r`'s box that holds nothing.
+    WeakNew(Operand),
+    /// `w.get()`: `Some` with the box, held again, while it is live, else
+    /// `None`.
+    WeakGet(Operand),
     /// `$hash.key(i)`: word `i` (0 or 1) of the process's hash key; the
     /// interpreter's is fixed, as a map's order never depends on it.
     HashKey(u8),

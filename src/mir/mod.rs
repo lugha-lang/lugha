@@ -9,6 +9,7 @@
 mod count;
 mod interp;
 mod interp_chans;
+mod interp_cycles;
 mod interp_debug;
 mod interp_eval;
 mod interp_heap;
@@ -38,6 +39,7 @@ mod lower_methods;
 mod lower_mut_loop;
 mod lower_numbers;
 mod lower_operators;
+mod lower_refs;
 mod lower_tasks;
 mod lower_text;
 mod lower_types;
@@ -197,6 +199,9 @@ pub enum Statement {
     Clear(Place),
     /// `swap(a, b)`: the two places, each made unique, exchange values.
     Swap(Place, Place),
+    /// `r.set(v)`: the box the place holds, shared and never copied, gets
+    /// `v`, holder and all, letting go of what it held.
+    Set(Place, Operand),
 }
 
 /// Where a value lives: a local, then a path into it.

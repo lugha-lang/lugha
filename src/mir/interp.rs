@@ -56,6 +56,8 @@ pub(super) enum Value {
     /// A function value: its body, and a closure's captures, an object
     /// holding them as an array holds its items.
     Fun(Rc<str>, Option<ObjRef>),
+    /// A `Weak`: its box's slot and generation, holding nothing.
+    Weak(ObjRef),
 }
 
 /// A call in progress.
@@ -90,8 +92,10 @@ pub fn run(program: &super::Program, out: &mut dyn Write) -> Result<i32, Stop> {
         })
         .collect();
     // The constants, in the order they are computed, then `main`.
+    // A closure inside a constant shares its prefix but takes its
+    // environment: a constant's body takes nothing.
     let mut starts: Vec<(&Body, Vec<Value>)> = (bodies.iter())
-        .filter(|b| b.name.starts_with(CONST_PREFIX))
+        .filter(|b| b.name.starts_with(CONST_PREFIX) && b.params == 0)
         .map(|b| (b, Vec::new()))
         .collect();
     starts.push((main, args));
@@ -197,6 +201,10 @@ impl<'a> Run<'a, '_> {
                     let value = read(top, heap, value)?;
                     items(top, heap, place)?.push(value);
                 }
+                Statement::Set(place, value) => {
+                    let value = read(top, heap, value)?;
+                    heap.set_cell(&read_place(top, heap, place)?, value)?;
+                }
                 Statement::Swap(a, b) => {
                     let first = lend(top, heap, a)?;
                     let second = lend(top, heap, b)?;
@@ -210,6 +218,8 @@ impl<'a> Run<'a, '_> {
                 }
             }
         }
+        // Every value is in a local here: a safe point to look for cycles.
+        heap.maybe_collect()?;
         match &block.terminator {
             Terminator::Goto(b) => top.block = b.0 as usize,
             Terminator::Branch { cond, then, else_ } => {
@@ -412,6 +422,7 @@ impl<'a> Run<'a, '_> {
         for (_, value) in std::mem::take(&mut self.heap.globals) {
             self.heap.release(value)?;
         }
+        self.heap.collect()?;
         match self.heap.live() {
             0 => Ok(()),
             n => Err(Stop::Bug(format!("{n} objects leaked"))),

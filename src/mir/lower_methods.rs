@@ -80,7 +80,9 @@ impl Lowerer<'_> {
         shapes: &mut Shapes,
     ) -> Result<(), Unsupported> {
         let key = match ty {
-            Type::Array(inner) | Type::Option(inner) => return self.shape(inner, span, shapes),
+            Type::Array(inner) | Type::Option(inner) | Type::Ref(inner) => {
+                return self.shape(inner, span, shapes);
+            }
             Type::Struct(key, _) | Type::Enum(key, _) => key,
             _ => return Ok(()),
         };
@@ -185,7 +187,7 @@ impl Lowerer<'_> {
     }
 
     /// `statement` in the current block.
-    fn statement(&mut self, statement: Statement) {
+    pub(super) fn statement(&mut self, statement: Statement) {
         let current = self.current.expect("statements go only where control is");
         self.blocks[current.0 as usize].0.push(statement);
     }

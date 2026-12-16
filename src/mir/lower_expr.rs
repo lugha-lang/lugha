@@ -213,6 +213,9 @@ impl Lowerer<'_> {
         if let Some(value) = self.builtin_call(call, callee, args) {
             return value;
         }
+        if let Some(value) = self.box_call(call, callee, args) {
+            return value;
+        }
         if let Some(value) = self.runtime_call(call, callee, args) {
             return value;
         }

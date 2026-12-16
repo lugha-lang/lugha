@@ -144,7 +144,7 @@ fn assigned_before_read(body: &Body) -> Result<(), Invalid> {
                     place_reads(place).try_for_each(|l| check(&have, l))?;
                     continue;
                 }
-                Statement::Push(place, value) => {
+                Statement::Push(place, value) | Statement::Set(place, value) => {
                     locals(value)
                         .chain(place_reads(place))
                         .try_for_each(|l| check(&have, l))?;

@@ -39,6 +39,8 @@ impl Lowerer<'_> {
             | Ty::Task(_)
             | Ty::Sender(_)
             | Ty::Receiver(_)
+            | Ty::Ref(_)
+            | Ty::Weak(_)
             | Ty::Scope => 8,
             Ty::Enum(_) | Ty::Interface(_) => 16,
             Ty::Option(inner) => 8 + self.bytes(inner),

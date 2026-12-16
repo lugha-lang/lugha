@@ -20,7 +20,7 @@ pub(super) fn may_panic(statement: &Statement) -> bool {
         Statement::Retain(place) | Statement::Release(place) | Statement::Clear(place) => {
             indexes(place)
         }
-        Statement::Push(place, value) => {
+        Statement::Push(place, value) | Statement::Set(place, value) => {
             indexes(place) || matches!(value, Operand::Place(p) if indexes(p))
         }
         Statement::Swap(a, b) => indexes(a) || indexes(b),
@@ -82,7 +82,11 @@ fn rvalue_may_panic(rvalue: &Rvalue) -> bool {
         | Rvalue::Bytes(a)
         | Rvalue::FromBytes(a)
         | Rvalue::CharOf(a)
-        | Rvalue::ToFloat(a, _) => operand(a),
+        | Rvalue::ToFloat(a, _)
+        | Rvalue::RefNew(a)
+        | Rvalue::RefGet(a)
+        | Rvalue::WeakNew(a)
+        | Rvalue::WeakGet(a) => operand(a),
         Rvalue::Len(place) | Rvalue::Pop(place, _) => indexes(place),
         // Every constant was computed before `main` started.
         Rvalue::Global(_) | Rvalue::HashKey(_) => false,
@@ -111,10 +115,13 @@ pub(super) fn step_held(statement: &Statement, owned: impl Fn(Local) -> bool, he
         Statement::Release(place) if place.projection.is_empty() => {
             held[place.local.0 as usize] = false;
         }
-        Statement::Push(_, Operand::Move(local)) => held[local.0 as usize] = false,
+        Statement::Push(_, Operand::Move(local)) | Statement::Set(_, Operand::Move(local)) => {
+            held[local.0 as usize] = false
+        }
         Statement::Retain(_)
         | Statement::Release(_)
         | Statement::Push(..)
+        | Statement::Set(..)
         | Statement::Clear(_)
         | Statement::Swap(..) => {}
     }
@@ -123,9 +130,11 @@ pub(super) fn step_held(statement: &Statement, owned: impl Fn(Local) -> bool, he
 /// The locals an rvalue moves.
 fn moved(rvalue: &Rvalue) -> Vec<Local> {
     let operands: Vec<&Operand> = match rvalue {
-        Rvalue::Use(a) | Rvalue::Closure(_, a) | Rvalue::Box(a, _) | Rvalue::Upcast(a, _) => {
-            vec![a]
-        }
+        Rvalue::Use(a)
+        | Rvalue::Closure(_, a)
+        | Rvalue::Box(a, _)
+        | Rvalue::Upcast(a, _)
+        | Rvalue::RefNew(a) => vec![a],
         Rvalue::Aggregate(_, operands) => operands.iter().collect(),
         _ => Vec::new(),
     };

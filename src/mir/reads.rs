@@ -26,7 +26,9 @@ pub(super) fn statement_reads(statement: &Statement) -> Vec<Local> {
         Statement::Retain(place) | Statement::Release(place) | Statement::Clear(place) => {
             place_reads(place).collect()
         }
-        Statement::Push(place, value) => operand_reads(value).chain(place_reads(place)).collect(),
+        Statement::Push(place, value) | Statement::Set(place, value) => {
+            operand_reads(value).chain(place_reads(place)).collect()
+        }
         Statement::Swap(a, b) => place_reads(a).chain(place_reads(b)).collect(),
     }
 }
@@ -48,7 +50,11 @@ pub(super) fn rvalue_reads(rvalue: &Rvalue) -> Vec<Local> {
         | Rvalue::Bytes(a)
         | Rvalue::FromBytes(a)
         | Rvalue::CharOf(a)
-        | Rvalue::ToFloat(a, _) => operand_reads(a).collect(),
+        | Rvalue::ToFloat(a, _)
+        | Rvalue::RefNew(a)
+        | Rvalue::RefGet(a)
+        | Rvalue::WeakNew(a)
+        | Rvalue::WeakGet(a) => operand_reads(a).collect(),
         Rvalue::Slice(a, b, c) => operand_reads(a)
             .chain(operand_reads(b))
             .chain(operand_reads(c))

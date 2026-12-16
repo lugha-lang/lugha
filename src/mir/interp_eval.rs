@@ -28,6 +28,22 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
             Value::Obj(r) => Ok(Value::Fun(Rc::from(name.as_str()), Some(r))),
             other => Err(Stop::Bug(format!("a closure of {other:?}"))),
         },
+        Rvalue::RefNew(a) => {
+            let value = read(frame, heap, a)?;
+            Ok(heap.new_cell(value))
+        }
+        Rvalue::RefGet(a) => {
+            let cell = read(frame, heap, a)?;
+            heap.cell_get(&cell)
+        }
+        Rvalue::WeakNew(a) => match read(frame, heap, a)? {
+            Value::Obj(r) => Ok(Value::Weak(r)),
+            other => Err(Stop::Bug(format!("a weak handle to {other:?}"))),
+        },
+        Rvalue::WeakGet(a) => {
+            let weak = read(frame, heap, a)?;
+            heap.weak_get(&weak)
+        }
         // The reader gets a holder of its own.
         Rvalue::Global(key) => {
             let value = (heap.globals.get(key).cloned()).ok_or_else(|| {

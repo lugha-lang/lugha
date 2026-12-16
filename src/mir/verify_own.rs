@@ -119,7 +119,7 @@ impl Rule<'_, '_> {
                 Statement::Release(place) | Statement::Clear(place) => {
                     self.read_all(place_reads(place))?
                 }
-                Statement::Push(place, value) => {
+                Statement::Push(place, value) | Statement::Set(place, value) => {
                     self.operand(value)?;
                     self.read_all(place_reads(place))?;
                 }
@@ -250,7 +250,11 @@ impl Rule<'_, '_> {
             | Rvalue::Bytes(a)
             | Rvalue::FromBytes(a)
             | Rvalue::CharOf(a)
-            | Rvalue::ToFloat(a, _) => self.operand(a),
+            | Rvalue::ToFloat(a, _)
+            | Rvalue::RefNew(a)
+            | Rvalue::RefGet(a)
+            | Rvalue::WeakNew(a)
+            | Rvalue::WeakGet(a) => self.operand(a),
             Rvalue::Slice(a, b, c) => {
                 self.operand(a)?;
                 self.operand(b)?;

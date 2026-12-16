@@ -32,6 +32,7 @@ pub(super) fn holds_counts(ty: &Ty, checked: &Checked) -> bool {
         | Ty::Task(_)
         | Ty::Sender(_)
         | Ty::Receiver(_)
+        | Ty::Ref(_)
         | Ty::Interface(_) => true,
         Ty::Option(inner) => holds_counts(inner, checked),
         Ty::Struct(name) | Ty::Enum(name) => named_counts(name, checked, &mut Vec::new()),
@@ -42,7 +43,12 @@ pub(super) fn holds_counts(ty: &Ty, checked: &Checked) -> bool {
 /// [`holds_counts`] for a checked type.
 fn type_counts(ty: &Type, checked: &Checked, visiting: &mut Vec<String>) -> bool {
     match ty {
-        Type::String | Type::Array(_) | Type::Fun(..) | Type::Task(_) | Type::Chan(..) => true,
+        Type::String
+        | Type::Array(_)
+        | Type::Fun(..)
+        | Type::Task(_)
+        | Type::Chan(..)
+        | Type::Ref(_) => true,
         Type::Option(inner) => type_counts(inner, checked, visiting),
         // An interface value's box; `Console` is no object.
         Type::Interface(key, _) => key != super::lower::CONSOLE,
@@ -326,7 +332,9 @@ impl Pass<'_, '_> {
                 dst.projection.is_empty(),
                 stored_operands(rvalue),
             ),
-            Statement::Push(place, value) => (place.local, false, vec![value]),
+            Statement::Push(place, value) | Statement::Set(place, value) => {
+                (place.local, false, vec![value])
+            }
             Statement::Clear(place) => (place.local, false, Vec::new()),
             // A swap exchanges what two places hold: no holder changes.
             Statement::Retain(_) | Statement::Release(_) | Statement::Swap(..) => {
@@ -421,6 +429,7 @@ fn stored_operands(rvalue: &mut Rvalue) -> Vec<&mut Operand> {
         Rvalue::Use(operand)
         | Rvalue::Closure(_, operand)
         | Rvalue::Box(operand, _)
+        | Rvalue::RefNew(operand)
         | Rvalue::Upcast(operand, _) => vec![operand],
         Rvalue::Aggregate(_, operands) => operands.iter_mut().collect(),
         _ => Vec::new(),

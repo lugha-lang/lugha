@@ -116,6 +116,8 @@ pub(super) fn convert(ty: &Type, span: Span) -> Result<Option<Ty>, Unsupported> 
         Type::Struct(..) => Ok(Some(Ty::Struct(ty.to_string()))),
         Type::Enum(..) => Ok(Some(Ty::Enum(ty.to_string()))),
         Type::Option(inner) => Ok(Some(Ty::Option(Box::new(value(inner, span)?)))),
+        Type::Ref(inner) => Ok(Some(Ty::Ref(Box::new(value(inner, span)?)))),
+        Type::Weak(inner) => Ok(Some(Ty::Weak(Box::new(value(inner, span)?)))),
         Type::Array(inner) => Ok(Some(Ty::Array(Box::new(value(inner, span)?)))),
         Type::Fun(params, ret) => {
             let params = params

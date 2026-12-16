@@ -76,8 +76,8 @@ pub(super) fn read_place(frame: &Frame, heap: &Heap, place: &Place) -> Result<Va
     }
     match value {
         Value::Unset => Err(Stop::Bug(format!(
-            "_{} read when it holds nothing",
-            place.local.0
+            "_{} read when it holds nothing, in `{}`",
+            place.local.0, frame.body.name
         ))),
         value => Ok(value.clone()),
     }

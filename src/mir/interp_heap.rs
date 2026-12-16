@@ -3,7 +3,8 @@
 //! reaching zero frees the object and lets go of what it holds, through a
 //! worklist rather than recursion. A freed slot gets a new generation
 //! before it is reused, so a reference kept past its object's end is
-//! caught: the MIR's counting is wrong somewhere.
+//! caught: the MIR's counting is wrong somewhere. A `Ref`'s box is a
+//! cell, which a cycle can hold; `interp_cycles.rs` frees those.
 
 use std::rc::Rc;
 
@@ -33,6 +34,8 @@ pub(super) enum Contents {
     /// A channel's receiving end, holding the channel: when it goes, the
     /// channel is unread.
     Recv(ObjRef),
+    /// A `Ref`'s box, shared by every copy and changed in place.
+    Cell(Value),
 }
 
 #[derive(Debug)]
@@ -58,6 +61,14 @@ pub(super) struct Heap {
     pub tables: std::collections::HashMap<String, Rc<super::Table>>,
     /// Senders an unread channel let go of, for the scheduler to wake.
     pub woken: Vec<super::interp_chans::Waiter>,
+    /// Boxes whose count dropped but stayed above zero since the last
+    /// collection, each a possible piece of a dead cycle.
+    pub suspects: u64,
+    /// How many suspects start a collection; 0 before the first.
+    pub threshold: u64,
+    /// The boxes whose debug form is being written, outermost first: one
+    /// met again inside prints as `Ref(…)`.
+    pub printing: std::cell::RefCell<Vec<ObjRef>>,
 }
 
 impl Heap {
@@ -150,6 +161,9 @@ impl Heap {
             }
             slot.count -= 1;
             if slot.count > 0 {
+                if matches!(slot.contents, Some(Contents::Cell(_))) {
+                    self.suspects += 1;
+                }
                 continue;
             }
             let contents = slot.contents.take().expect("checked live above");
@@ -161,6 +175,7 @@ impl Heap {
                 Contents::Items(items) => items.iter().for_each(|v| objects(v, &mut work)),
                 Contents::Boxed(inner)
                 | Contents::Iface(_, inner)
+                | Contents::Cell(inner)
                 | Contents::Task(_, Some(inner)) => objects(&inner, &mut work),
                 Contents::Chan(chan) => {
                     chan.buf.iter().for_each(|v| objects(v, &mut work));
@@ -187,6 +202,47 @@ impl Heap {
             }
         }
         Ok(())
+    }
+
+    /// Whether object `r` is still live: a `Weak`'s question.
+    pub fn alive(&self, r: ObjRef) -> bool {
+        let slot = &self.slots[r.index as usize];
+        slot.generation == r.generation && slot.contents.is_some()
+    }
+
+    /// Every live object.
+    pub(super) fn objects(&self) -> Vec<ObjRef> {
+        (self.slots.iter().enumerate())
+            .filter(|(_, slot)| slot.contents.is_some())
+            .map(|(index, slot)| ObjRef {
+                index: index as u32,
+                generation: slot.generation,
+            })
+            .collect()
+    }
+
+    /// How many slots there are, live or free.
+    pub(super) fn slot_count(&self) -> usize {
+        self.slots.len()
+    }
+
+    /// Object `r`'s count of holders.
+    pub(super) fn count(&self, r: ObjRef) -> u64 {
+        self.slots[r.index as usize].count
+    }
+
+    /// Frees object `r` whatever its count, giving what it held: the
+    /// collector's, for a dead cycle.
+    pub(super) fn free_slot(&mut self, r: ObjRef) -> Contents {
+        let slot = &mut self.slots[r.index as usize];
+        let contents = slot
+            .contents
+            .take()
+            .expect("a dead object is live until freed");
+        slot.generation += 1;
+        self.free.push(r.index);
+        self.live -= 1;
+        contents
     }
 
     /// The channel `value`, a sender or a receiving end, holds.
@@ -226,6 +282,32 @@ impl Heap {
             _ => unreachable!("`alloc` gives an object"),
         }
     }
+}
+
+impl ObjRef {
+    /// The object's slot.
+    pub(super) fn index(self) -> usize {
+        self.index as usize
+    }
+}
+
+/// The objects `contents` holds directly.
+pub(super) fn children(contents: &Contents) -> Vec<ObjRef> {
+    let mut out = Vec::new();
+    match contents {
+        Contents::Text(_) | Contents::Task(_, None) => {}
+        Contents::Items(items) => items.iter().for_each(|v| objects(v, &mut out)),
+        Contents::Boxed(inner)
+        | Contents::Iface(_, inner)
+        | Contents::Cell(inner)
+        | Contents::Task(_, Some(inner)) => objects(inner, &mut out),
+        Contents::Chan(chan) => {
+            chan.buf.iter().for_each(|v| objects(v, &mut out));
+            chan.sendq.iter().for_each(|(_, v)| objects(v, &mut out));
+        }
+        Contents::Recv(chan) => out.push(*chan),
+    }
+    out
 }
 
 /// The objects `value` holds directly: its own, or those inside a struct,

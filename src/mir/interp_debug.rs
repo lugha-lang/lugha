@@ -33,6 +33,24 @@ pub(super) fn debug(
         // Tasks and channels' ends print as compiled code prints them.
         (Ty::Task(_), _) => out.push_str("<task>"),
         (Ty::Sender(_) | Ty::Receiver(_), _) => out.push_str("<chan>"),
+        // Never the box's contents, so a back-link doesn't print its parent.
+        (Ty::Weak(_), _) => out.push_str("Weak(…)"),
+        (Ty::Ref(inner), Value::Obj(r)) => {
+            let Contents::Cell(held) = heap.get(*r)? else {
+                return Err(Stop::Bug("a box that isn't one".into()));
+            };
+            // A box already being printed further out: a cycle.
+            if heap.printing.borrow().contains(r) {
+                out.push_str("Ref(…)");
+                return Ok(());
+            }
+            heap.printing.borrow_mut().push(*r);
+            out.push_str("Ref(");
+            let shown = debug(held, inner, shapes, heap, out);
+            heap.printing.borrow_mut().pop();
+            shown?;
+            out.push(')');
+        }
         // The value inside, by the type its table names.
         (Ty::Interface(_), _) => {
             let (table, inner) = super::interp_interfaces::inside(heap, value)?;

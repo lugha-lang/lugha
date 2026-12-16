@@ -38,6 +38,10 @@ pub enum Ty {
     /// An interface value, by the interface: only inside a debug form's
     /// shape, which can't show what it holds.
     Interface(String),
+    /// `Ref<T>`: a counted box, which copies share and change in place.
+    Ref(Box<Ty>),
+    /// `Weak<T>`: a box's handle that holds nothing, so isn't counted.
+    Weak(Box<Ty>),
 }
 
 /// A float type.
