@@ -27,6 +27,15 @@ pub(super) enum CpuLevel {
     Native,
 }
 
+/// `--via`'s values: the route a build takes to LLVM.
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(super) enum Via {
+    /// From the syntax tree: every build's way.
+    Ast,
+    /// From the experimental mid-level IR, for comparing the two.
+    Mir,
+}
+
 /// `--jni-lang`'s values.
 #[derive(Clone, Copy, ValueEnum)]
 pub(super) enum JniLang {

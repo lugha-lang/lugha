@@ -218,15 +218,28 @@ fn build_with(
         plan.shared = Some(symbols);
     }
     let object = temp.path.join("prog.o");
-    codegen::emit_object_modules(
-        &units(&front.modules),
-        checked(front),
-        &sources(front),
-        opt,
-        (cpu, target, costs),
-        &object,
-    )
-    .map_err(|e| codegen_failure(&front.source, e))?;
+    let emitted = if costs.mir {
+        let program = super::pipeline::mir_program(front)?;
+        let code = (cpu, target, costs);
+        codegen::emit_object_from_mir(
+            checked(front),
+            &program,
+            &sources(front),
+            opt,
+            code,
+            &object,
+        )
+    } else {
+        codegen::emit_object_modules(
+            &units(&front.modules),
+            checked(front),
+            &sources(front),
+            opt,
+            (cpu, target, costs),
+            &object,
+        )
+    };
+    emitted.map_err(|e| codegen_failure(&front.source, e))?;
     let system = link::System::of(target.triple());
     link::link_with(&[&object], &plan, (&temp.path, cc, system), exe).map_err(|e| {
         match e.diagnostic() {

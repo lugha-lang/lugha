@@ -63,25 +63,7 @@ pub(super) fn build(
 /// `--emit=mir`: the program lowered to the experimental MIR, or the first
 /// construct it can't lower yet, which is a limitation of lughac (exit 2).
 fn mir(front: &Front) -> Result<String, Failure> {
-    let units = pipeline::units(&front.modules);
-    let bodies =
-        crate::mir::lower(&units, pipeline::checked(front), &front.modules).map_err(|e| {
-            Failure::Internal(
-                front.source.clone(),
-                Box::new(super::render::Report::internal(
-                    format!("unsupported in MIR: {}", e.what),
-                    Some(e.span),
-                )),
-            )
-        })?;
-    for body in bodies.iter() {
-        // Lowering keeps the MIR's rules: a broken one is a bug in lughac.
-        if let Err(invalid) = crate::mir::verify(body) {
-            let message = format!("MIR for `{}` breaks a rule: {invalid:?}", body.name);
-            return Err(pipeline::internal(&front.source, message));
-        }
-    }
-    Ok(crate::mir::print(&bodies))
+    Ok(crate::mir::print(&pipeline::mir_program(front)?))
 }
 
 /// `--emit=tokens`: each module's tokens, with lines and columns in its own

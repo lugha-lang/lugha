@@ -48,6 +48,7 @@ mod externs;
 mod float_ops;
 mod format;
 mod frames;
+mod from_mir;
 mod fun_interfaces;
 mod fun_values;
 mod function;
@@ -69,6 +70,7 @@ mod io;
 mod iterators;
 mod located;
 mod lower;
+mod lower_setup;
 mod maps;
 mod matching;
 mod methods;
@@ -121,9 +123,10 @@ mod weak;
 
 pub use self::c_layout::{CLayout, c_layout};
 pub use self::emit::{
-    Cpu, Instruments, OptLevel, emit_ir, emit_ir_for, emit_ir_modules, emit_ir_with, emit_object,
-    emit_object_modules,
+    Cpu, Instruments, OptLevel, emit_ir, emit_ir_for, emit_ir_from_mir, emit_ir_modules,
+    emit_ir_with, emit_object, emit_object_from_mir, emit_object_modules,
 };
+pub use self::from_mir::gap as mir_gap;
 pub use self::targets::{Arch, Target};
 
 /// The source file being compiled, for panic locations.
@@ -172,6 +175,10 @@ pub enum CodegenError {
     /// LLVM could not set up the target, run passes, or write the object file.
     #[error("could not emit object code: {0}")]
     Emit(String),
+    /// The program uses something compiling from the MIR doesn't cover
+    /// yet: a limitation of lughac, not a mistake in the program.
+    #[error("not compiled from the MIR yet: {0}")]
+    NotFromMir(String),
 }
 
 #[cfg(test)]

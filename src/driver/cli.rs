@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
 
-pub(super) use super::cli_values::{CpuLevel, Emit, Format, JniLang, TargetArg, opt_level};
+pub(super) use super::cli_values::{CpuLevel, Emit, Format, JniLang, TargetArg, Via, opt_level};
 use crate::codegen::{Cpu, Instruments, OptLevel, Target};
 use crate::modules::fetch::Mode;
 
@@ -295,9 +295,21 @@ pub(super) struct Options {
     /// Run no `git`: every git package must be locked and cached
     #[arg(long)]
     pub(super) offline: bool,
+    /// Experimental: compile from the mid-level IR (`mir`) instead of the syntax tree
+    #[arg(long, value_enum, default_value = "ast")]
+    pub(super) via: Via,
 }
 
 impl Options {
+    /// What the build adds for measuring or checking: the variables', and
+    /// `--via`'s route.
+    pub(super) fn instruments(&self) -> Instruments {
+        Instruments {
+            mir: self.via == Via::Mir,
+            ..instruments_from_env()
+        }
+    }
+
     pub(super) fn mode(&self) -> Mode {
         offline_mode(self.offline)
     }
@@ -327,6 +339,7 @@ pub(super) fn instruments_from_env() -> Instruments {
     Instruments {
         call_costs: set("LUGHA_CALL_COSTS"),
         rc_check: set("LUGHA_RC_CHECK"),
+        mir: false,
     }
 }
 

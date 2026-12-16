@@ -25,7 +25,7 @@ pub(super) struct Constants<'ctx> {
 }
 
 /// The runtime's name for a primitive or string type, as in `lugha_rt_print_<name>`.
-fn suffix(ty: &Type) -> &'static str {
+pub(super) fn suffix(ty: &Type) -> &'static str {
     match ty {
         Type::I32 => "i32",
         Type::I64 => "i64",

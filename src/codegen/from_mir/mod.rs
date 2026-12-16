@@ -1,0 +1,135 @@
+//! Compiling a program from the experimental MIR instead of the syntax
+//! tree (`--via=mir`). The MIR has already decided everything but the
+//! instructions; this walks its bodies with codegen's own `Lowerer`, so
+//! layouts, symbols, runtime calls and the module-wide passes are the
+//! ones every build uses. A program is compiled whole or not at all: the
+//! first thing not covered yet stops it before any code is made.
+
+mod body;
+mod gaps;
+mod types;
+mod values;
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::HashMap;
+
+use inkwell::context::Context;
+use inkwell::module::{Linkage, Module};
+use inkwell::types::{BasicMetadataTypeEnum, BasicType};
+use inkwell::values::{BasicMetadataValueEnum, FunctionValue, ValueKind};
+
+use super::lower::{Lowerer, POSITIONED};
+use super::value::llvm_type;
+use super::{CodegenError, ModuleSource};
+use crate::check::{Checked, Type};
+use crate::mir::{Body, Program};
+
+/// The first thing in `program` that compiling from the MIR doesn't
+/// cover yet, as its error names it; `None` when it all compiles.
+pub fn gap(checked: &Checked, program: &Program) -> Option<String> {
+    gaps::first(program, &types::Types::new(checked))
+}
+
+/// `program`, lowered from `checked`, as one verified LLVM module.
+pub(super) fn lower<'ctx>(
+    context: &'ctx Context,
+    checked: &Checked,
+    program: &Program,
+    opts: (&[ModuleSource], super::Target, super::Instruments, bool),
+) -> Result<Module<'ctx>, CodegenError> {
+    let types = types::Types::new(checked);
+    if let Some(gap) = gaps::first(program, &types) {
+        return Err(CodegenError::NotFromMir(gap));
+    }
+    let mut l = Lowerer::new(context, checked, opts);
+    l.declare_enums();
+    l.declare_structs();
+    let functions: HashMap<String, FunctionValue> = (program.iter())
+        .map(|b| (b.name.clone(), declare(&l, &types, b)))
+        .collect();
+    for body in program.iter() {
+        body::define(&mut l, &types, &functions, body);
+    }
+    let main = program
+        .iter()
+        .find(|b| b.name == "main")
+        .expect("the MIR lowers `main` first or not at all");
+    let params: Vec<Type> = (main.locals[1..=main.params as usize].iter())
+        .map(|d| types.check(&d.ty).expect("the gap check found every type"))
+        .collect();
+    c_main(&mut l, functions["main"], &params);
+    l.finish_module()
+}
+
+/// `body`'s function, declared: `lugha_fn_<symbol>`, taking its parameters
+/// and returning `_0`, nothing for `()`.
+fn declare<'ctx>(l: &Lowerer<'ctx>, types: &types::Types, body: &Body) -> FunctionValue<'ctx> {
+    let ty = |i: usize| {
+        let ty = types.check(&body.locals[i].ty);
+        ty.expect("the gap check found every type")
+    };
+    let params: Vec<BasicMetadataTypeEnum> = (1..=body.params as usize)
+        .map(|i| llvm_type(l.context, &ty(i)).into())
+        .collect();
+    let fn_type = match ty(0) {
+        Type::Unit => l.context.void_type().fn_type(&params, false),
+        ret => llvm_type(l.context, &ret).fn_type(&params, false),
+    };
+    let symbol = format!("lugha_fn_{}", crate::check::symbol(&body.name));
+    l.module
+        .add_function(&symbol, fn_type, Some(Linkage::External))
+}
+
+/// The C entry point, as codegen's: the runtime starts, `main` runs with
+/// what it takes, and its result is the exit code. A console is only read
+/// by printing, which calls the runtime itself, so it is passed as nothing.
+fn c_main<'ctx>(l: &mut Lowerer<'ctx>, user_main: FunctionValue<'ctx>, params: &[Type]) {
+    let i32_type = l.context.i32_type();
+    let ptr = l.context.ptr_type(Default::default());
+    let main_type = i32_type.fn_type(&[i32_type.into(), ptr.into()], false);
+    let main = l.c_entry(main_type);
+    let entry = l.context.append_basic_block(main, "entry");
+    l.builder.position_at_end(entry);
+    let argc = main.get_nth_param(0).expect("main takes argc");
+    let argv = main.get_nth_param(1).expect("main takes argv");
+    l.rt(
+        "lugha_rt_init",
+        &[Type::I32, Type::String],
+        None,
+        &[argc, argv],
+    );
+    l.call_const_init();
+    l.lock_down(params);
+    let args: Vec<BasicMetadataValueEnum> = (params.iter())
+        .map(|p| llvm_type(l.context, p).const_zero().into())
+        .collect();
+    let call = l
+        .builder
+        .build_call(user_main, &args, "result")
+        .expect(POSITIONED);
+    // A panic in `main` stops the root scope's tasks first, as codegen's.
+    l.unwind_entry((main, call), |l| {
+        l.rt("lugha_rt_scope_root_unwound", &[], None, &[]);
+    });
+    let failed = l
+        .rt("lugha_rt_scope_root_finish", &[], Some(Type::I32), &[])
+        .expect("returns whether a task failed")
+        .into_int_value();
+    let failed = l
+        .builder
+        .build_int_compare(
+            inkwell::IntPredicate::NE,
+            failed,
+            failed.get_type().const_zero(),
+            "failed",
+        )
+        .expect(POSITIONED);
+    let code = match call.try_as_basic_value() {
+        ValueKind::Basic(value) => value.into_int_value(),
+        ValueKind::Instruction(_) => i32_type.const_zero(),
+    };
+    let code = l.exit_code(code, failed);
+    l.builder.build_return(Some(&code)).expect(POSITIONED);
+}

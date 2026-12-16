@@ -77,3 +77,63 @@ fn interpret_inner(path: &Path, input: mir::Input) -> Interpreted {
         Err(Stop::Bug(why)) => Interpreted::Broken(why),
     }
 }
+
+/// What compiling a program from the MIR gave (`--via=mir`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FromMir {
+    /// The executable is built.
+    Built,
+    /// It lowers, but uses something compiling from the MIR doesn't
+    /// cover yet: what.
+    NotYet(String),
+    /// It uses something the MIR can't lower yet: what.
+    Unsupported(String),
+    /// It doesn't load or type-check.
+    Rejected,
+    /// Building failed: a bug in lughac, or a failed link.
+    Failed(String),
+}
+
+/// Checks `path` (fetching nothing), lowers it to MIR and builds it from
+/// there into `exe`, optimised when `optimised`; nothing is built when a
+/// gap is found.
+pub fn build_from_mir(path: &Path, exe: &Path, optimised: bool) -> FromMir {
+    let mode = Mode {
+        offline: true,
+        update: false,
+    };
+    let Ok(front) = pipeline::front(path, mode) else {
+        return FromMir::Rejected;
+    };
+    let units = pipeline::units(&front.modules);
+    let program = match mir::lower(&units, pipeline::checked(&front), &front.modules) {
+        Ok(program) => program,
+        Err(e) => return FromMir::Unsupported(e.what),
+    };
+    if let Some(gap) = crate::codegen::mir_gap(pipeline::checked(&front), &program) {
+        return FromMir::NotYet(gap);
+    }
+    let opt = if optimised {
+        crate::codegen::OptLevel::O2
+    } else {
+        crate::codegen::OptLevel::O0
+    };
+    let instruments = crate::codegen::Instruments {
+        mir: true,
+        ..Default::default()
+    };
+    let code = (
+        opt,
+        Default::default(),
+        crate::codegen::Target::native(),
+        instruments,
+    );
+    match super::linking::build(&front, code, exe) {
+        Ok(()) => FromMir::Built,
+        Err(pipeline::Failure::Internal(_, report)) => FromMir::Failed(report.message),
+        Err(pipeline::Failure::Program(_, errors)) => {
+            let first = errors.first().map_or(String::new(), |d| d.message.clone());
+            FromMir::Failed(first)
+        }
+    }
+}

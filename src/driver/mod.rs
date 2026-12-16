@@ -56,12 +56,18 @@ use std::process::ExitCode;
 use clap::Parser;
 
 use self::cli::{Cli, Command, Emit, Format, offline_mode};
-pub use self::mir_run::{Interpreted, interpret, interpret_counting, interpret_with};
+pub use self::mir_run::{
+    FromMir, Interpreted, build_from_mir, interpret, interpret_counting, interpret_with,
+};
 use self::pipeline::Failure;
 use self::render::Report;
 use self::source::Source;
 use crate::codegen::{Cpu, Target};
 use crate::diagnostic::Diagnostic;
+
+/// Why `--via=mir` refuses a package's program: its builds go into
+/// `target/`, whose fingerprints don't record the route.
+const MIR_IN_PACKAGE: &str = "`--via=mir` builds lone files only: a package's program builds into `target/`; give `-o` to build it elsewhere";
 
 /// Runs `lughac` with the process's arguments and standard streams.
 pub fn main() -> ExitCode {
@@ -171,6 +177,12 @@ where
                     )
                 } else if jni.is_some() && target.is_wasm() {
                     Some("`--jni` makes a library Java loads, which a WebAssembly module isn't")
+                } else if options.via == cli::Via::Mir
+                    && (*shared || matches!(emit, Some(Emit::Tokens | Emit::Ast | Emit::Mir)))
+                {
+                    Some(
+                        "`--via=mir` builds an executable or prints its IR: not with `--shared` or `--emit=tokens|ast|mir`",
+                    )
                 } else {
                     None
                 };
@@ -181,12 +193,7 @@ where
                     let _ = write!(out.stderr, "{}", error.render());
                     return 2;
                 }
-                let code = (
-                    options.opt,
-                    options.cpu(),
-                    target,
-                    cli::instruments_from_env(),
-                );
+                let code = (options.opt, options.cpu(), target, options.instruments());
                 // A class Java can hold, `com.example.Words`.
                 if let Some(class) = jni.as_deref().filter(|c| !jni::valid_class(c)) {
                     let message = format!(
@@ -211,6 +218,10 @@ where
                     ),
                     _ => None,
                 };
+                if options.via == cli::Via::Mir && place.is_some() {
+                    out.error(MIR_IN_PACKAGE);
+                    return 2;
+                }
                 build::build(
                     &mut out,
                     (file, *shared, jni.as_deref().map(|c| (c, lang))),
@@ -236,18 +247,17 @@ where
                     }
                     Ok(runner) => pipeline::front(file, options.mode()).and_then(|front| {
                         out.diagnostics(&front.source, &front.warnings);
-                        let code = (
-                            options.opt,
-                            options.cpu(),
-                            target,
-                            cli::instruments_from_env(),
-                        );
+                        let code = (options.opt, options.cpu(), target, options.instruments());
                         let place = target_dir::place(
                             (file, program.as_deref()),
                             (options.opt, target),
                             false,
                         )
                         .map(|out| (file.as_path(), out));
+                        if options.via == cli::Via::Mir && place.is_some() {
+                            out.error(MIR_IN_PACKAGE);
+                            return Ok(2);
+                        }
                         run::run(&front, code, &runner, args, place)
                     }),
                 }

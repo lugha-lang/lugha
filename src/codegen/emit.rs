@@ -27,6 +27,10 @@ pub struct Instruments {
     /// The owner check can run (`LUGHA_RC_CHECK=1`): writes to an array
     /// see a checked count of one as their own, rather than copying.
     pub rc_check: bool,
+    /// Compiled from the experimental MIR instead of the syntax tree
+    /// (`--via=mir`): the driver lowers the program to MIR and calls the
+    /// `_from_mir` entries.
+    pub mir: bool,
 }
 
 /// Optimisation level for the LLVM pass pipeline.
@@ -107,9 +111,37 @@ pub fn emit_ir_with(
 ) -> Result<String, CodegenError> {
     let context = Context::create();
     let module = lower::lower(&context, units, checked, (sources, target, costs, false))?;
-    super::call_costs::insert_stack_checks(&context, &module, target.pointer_bytes());
-    frames::share_all_slots(&module);
-    Ok(module.print_to_string().to_string())
+    Ok(ir_text(&context, &module, target))
+}
+
+/// [`emit_ir_with`] for a program lowered to the MIR: compiled from its
+/// bodies instead of the syntax tree.
+///
+/// # Errors
+///
+/// As [`emit_ir`], plus [`CodegenError::NotFromMir`] for what isn't
+/// compiled from the MIR yet.
+pub fn emit_ir_from_mir(
+    checked: &Checked,
+    program: &crate::mir::Program,
+    sources: &[ModuleSource],
+    (target, costs): (Target, Instruments),
+) -> Result<String, CodegenError> {
+    let context = Context::create();
+    let opts = (sources, target, costs, false);
+    let module = super::from_mir::lower(&context, checked, program, opts)?;
+    Ok(ir_text(&context, &module, target))
+}
+
+/// A lowered module's IR text, as `--emit=ir` prints it.
+fn ir_text<'ctx>(
+    context: &'ctx Context,
+    module: &inkwell::module::Module<'ctx>,
+    target: Target,
+) -> String {
+    super::call_costs::insert_stack_checks(context, module, target.pointer_bytes());
+    frames::share_all_slots(module);
+    module.print_to_string().to_string()
 }
 
 /// [`emit_ir_modules`] for `target`: extern structs
@@ -185,6 +217,39 @@ pub fn emit_object_modules(
     let context = Context::create();
     let release = opt == OptLevel::O2;
     let module = lower::lower(&context, units, checked, (sources, target, costs, release))?;
+    write_object(&context, &module, opt, (cpu, target), path)
+}
+
+/// [`emit_object_modules`] for a program lowered to the MIR: compiled
+/// from its bodies instead of the syntax tree.
+///
+/// # Errors
+///
+/// As [`emit_object`], plus [`CodegenError::NotFromMir`] for what isn't
+/// compiled from the MIR yet.
+pub fn emit_object_from_mir(
+    checked: &Checked,
+    program: &crate::mir::Program,
+    sources: &[ModuleSource],
+    opt: OptLevel,
+    (cpu, target, costs): (Cpu, Target, Instruments),
+    path: &Path,
+) -> Result<(), CodegenError> {
+    let context = Context::create();
+    let opts = (sources, target, costs, opt == OptLevel::O2);
+    let module = super::from_mir::lower(&context, checked, program, opts)?;
+    write_object(&context, &module, opt, (cpu, target), path)
+}
+
+/// Optimises a lowered `module` at `opt` for `cpu` on `target`, and writes
+/// it as a native object file to `path`.
+fn write_object<'ctx>(
+    context: &'ctx Context,
+    module: &inkwell::module::Module<'ctx>,
+    opt: OptLevel,
+    (cpu, target): (Cpu, Target),
+    path: &Path,
+) -> Result<(), CodegenError> {
     let machine = target_machine(opt, cpu, target)?;
     module.set_triple(&machine.get_triple());
     module.set_data_layout(&machine.get_target_data().get_data_layout());
@@ -197,18 +262,18 @@ pub fn emit_object_modules(
     // works far harder on merged slots (kivuli's build: 33 s → 50 s), and
     // removes many slots itself.
     if opt == OptLevel::O0 {
-        frames::share_all_slots(&module);
+        frames::share_all_slots(module);
     }
     module
         .run_passes(pipeline, &machine, PassBuilderOptions::create())
         .map_err(emit_error)?;
     // Each function still standing checks the stack at its entry.
-    super::call_costs::insert_stack_checks(&context, &module, target.pointer_bytes());
+    super::call_costs::insert_stack_checks(context, module, target.pointer_bytes());
     if opt == OptLevel::O2 {
-        frames::share_all_slots(&module);
+        frames::share_all_slots(module);
     }
     machine
-        .write_to_file(&module, FileType::Object, path)
+        .write_to_file(module, FileType::Object, path)
         .map_err(emit_error)
 }
 

@@ -328,8 +328,36 @@ pub(super) fn prelude_failure(source: &Source, errors: &[Diagnostic]) -> Failure
 /// The program's LLVM IR for `target`, for `--emit=ir`.
 pub(super) fn ir(front: &Front, (target, costs): (Target, Instruments)) -> Result<String, Failure> {
     let units = units(&front.modules);
-    codegen::emit_ir_with(&units, checked(front), &sources(front), (target, costs))
-        .map_err(|e| codegen_failure(&front.source, e))
+    let ir = if costs.mir {
+        let program = mir_program(front)?;
+        codegen::emit_ir_from_mir(checked(front), &program, &sources(front), (target, costs))
+    } else {
+        codegen::emit_ir_with(&units, checked(front), &sources(front), (target, costs))
+    };
+    ir.map_err(|e| codegen_failure(&front.source, e))
+}
+
+/// The program lowered to the experimental MIR, each body checked by its
+/// verifier; a construct it can't lower yet is a limitation of lughac.
+pub(super) fn mir_program(front: &Front) -> Result<crate::mir::Program, Failure> {
+    let units = units(&front.modules);
+    let bodies = crate::mir::lower(&units, checked(front), &front.modules).map_err(|e| {
+        Failure::Internal(
+            front.source.clone(),
+            Box::new(super::render::Report::internal(
+                format!("unsupported in MIR: {}", e.what),
+                Some(e.span),
+            )),
+        )
+    })?;
+    for body in bodies.iter() {
+        // Lowering keeps the MIR's rules: a broken one is a bug in lughac.
+        if let Err(invalid) = crate::mir::verify(body) {
+            let message = format!("MIR for `{}` breaks a rule: {invalid:?}", body.name);
+            return Err(internal(&front.source, message));
+        }
+    }
+    Ok(bodies)
 }
 
 /// The source name and text codegen needs for panic locations.
