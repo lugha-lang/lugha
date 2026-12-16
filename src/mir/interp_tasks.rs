@@ -87,6 +87,8 @@ pub(super) struct Task<'a> {
     pub waits: Vec<Value>,
     /// What a `select`'s receiving arm took.
     pub selected: Option<Value>,
+    /// The shield it is in, if any.
+    pub shield: super::interp_time::Shield,
 }
 
 impl<'a> Task<'a> {
@@ -109,6 +111,7 @@ impl<'a> Task<'a> {
             joiners: Vec::new(),
             waits: Vec::new(),
             selected: None,
+            shield: Default::default(),
         }
     }
 }
@@ -174,7 +177,11 @@ impl<'a> Run<'a, '_> {
     /// Whether the running task unwinds at a pause or preemption point:
     /// it is cancelled, and not unwinding already.
     pub(super) fn cancel_due(&self) -> bool {
-        self.unwinding.is_none() && self.sched.tasks[self.sched.current].cancelled.is_some()
+        let current = self.sched.current;
+        if self.sched.tasks[current].cancelled.is_none() || self.shielded(current) {
+            return false;
+        }
+        self.unwinding.is_none() || self.cut_off(current)
     }
 
     /// The running task waits; its wait's number.
@@ -249,13 +256,16 @@ impl<'a> Run<'a, '_> {
             if let Some(next) = self.sched.ready.pop_front() {
                 break next;
             }
-            let Some((&(at, _), _)) = self.sched.sleepers.first_key_value() else {
+            let Some(at) = self.next_time() else {
                 let deadlock = "deadlock: every green thread is waiting";
                 return Ok(Flow::End(Err(Stop::Panic(deadlock.into()))));
             };
             self.sched.now = at;
+            // Deadlines and shields first: a sleeper they cancel wakes
+            // to unwind.
+            self.fire_times()?;
             while let Some(entry) = self.sched.sleepers.first_entry()
-                && entry.key().0 == at
+                && entry.key().0 <= at
             {
                 let (task, wait, value) = entry.remove();
                 self.wake(task, Some(wait), Resume::Value(value))?;
@@ -386,6 +396,9 @@ impl<'a> Run<'a, '_> {
                 _ => self.yield_turn(),
             },
             Op::Spawn { name, fails, error } => {
+                if let Some(flow) = self.wait_for_room(&args[0])? {
+                    return Ok(flow);
+                }
                 let fails = fails.then(|| error.clone());
                 let handle = self.spawn(&args, name, fails)?;
                 self.complete(dest, next, handle)
@@ -403,8 +416,13 @@ impl<'a> Run<'a, '_> {
                 }
                 self.complete(dest, next, Value::Unit)
             }
-            Op::ScopeEnter { .. } | Op::ScopeEnd | Op::ScopeLeave | Op::ScopeExit => {
-                self.scope_op(op, &args, dest, next)
+            Op::ScopeEnter { .. }
+            | Op::ScopeEnd
+            | Op::ScopeLeave
+            | Op::ScopeExit
+            | Op::Remaining => self.scope_op(op, &args, dest, next),
+            Op::ShieldEnter | Op::ShieldExit | Op::ShieldCaught | Op::ShieldEnd => {
+                self.shield_op(op, &args, dest, next)
             }
             _ => self.chan_op(op, args, dest, next, again),
         }

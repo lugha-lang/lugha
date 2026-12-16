@@ -16,26 +16,39 @@ use super::{BlockId, Local, Op};
 const SIBLING: u32 = 0;
 const PARENT: u32 = 1;
 pub(super) const REQUESTED: u32 = 2;
+pub(super) const DEADLINE: u32 = 3;
 
 /// `FailureKind`'s variants.
 pub(super) const ERROR: u32 = 0;
 pub(super) const PANIC: u32 = 1;
+pub(super) const PASSED: u32 = 2;
 
 /// One scope, while its body runs.
 pub(super) struct ScopeRec {
     /// The task running its body.
-    owner: usize,
-    name: String,
+    pub owner: usize,
+    pub name: String,
     pub independent: bool,
     /// `scope<E>`: its failure holds a task's error itself, not boxed.
     pub typed: bool,
     /// Every task it started, in order.
     tasks: Vec<usize>,
-    running: usize,
+    pub running: usize,
     /// The owner's wait for its tasks, if it waits.
     waiting: Option<u32>,
     /// Its first failure: the failing task's name and a `FailureKind`.
-    failed: Option<(String, Value)>,
+    pub failed: Option<(String, Value)>,
+    /// `limit n`: how many of its tasks may run at once.
+    pub limit: Option<i128>,
+    /// The tasks waiting in `spawn` for room under the limit, with their
+    /// waits.
+    pub room: Vec<(usize, u32)>,
+    /// When its deadline passes, on the interpreter's clock: its own or
+    /// its enclosing scope's, whichever is earlier.
+    pub deadline: Option<u64>,
+    /// Whether the deadline is still to fire: its body runs, and it hasn't
+    /// passed.
+    pub timed: bool,
 }
 
 /// The root scope, which `main` may take.
@@ -53,6 +66,10 @@ impl ScopeRec {
             running: 0,
             waiting: None,
             failed: None,
+            limit: None,
+            room: Vec::new(),
+            deadline: None,
+            timed: false,
         }
     }
 }
@@ -103,7 +120,8 @@ impl Run<'_, '_> {
             }
             self.cancel_tasks(s, PARENT)?;
         }
-        if self.sched.tasks[task].state == State::Waiting(true) {
+        // A shield holds the cancellation off until its deadline.
+        if self.sched.tasks[task].state == State::Waiting(true) && !self.shielded(task) {
             self.make_ready(task, Resume::Cancel)?;
         }
         Ok(())
@@ -127,7 +145,7 @@ impl Run<'_, '_> {
     }
 
     /// Cancels every unfinished task `s` started, the latest first.
-    fn cancel_tasks(&mut self, s: usize, reason: u32) -> Result<(), Stop> {
+    pub(super) fn cancel_tasks(&mut self, s: usize, reason: u32) -> Result<(), Stop> {
         let tasks: Vec<usize> = self.sched.scopes[s].tasks.iter().rev().copied().collect();
         for task in tasks {
             self.cancel(task, Value::Variant(reason, Vec::new()), Some(s))?;
@@ -166,10 +184,15 @@ impl Run<'_, '_> {
     }
 
     /// One of `s`'s tasks has ended: its owner, waiting for the last,
-    /// wakes.
+    /// wakes, as does a task waiting for room under its limit.
     pub(super) fn task_left(&mut self, s: usize) -> Result<(), Stop> {
         let scope = &mut self.sched.scopes[s];
         scope.running -= 1;
+        // Each looks for room again, in the order they came.
+        for (task, wait) in std::mem::take(&mut scope.room) {
+            self.wake(task, Some(wait), Resume::Redo)?;
+        }
+        let scope = &mut self.sched.scopes[s];
         if scope.running == 0
             && let Some(wait) = scope.waiting.take()
         {
@@ -202,8 +225,24 @@ impl Run<'_, '_> {
             name,
             independent,
             typed,
+            limit,
+            deadline,
         } = op
         {
+            let mut args = args.iter();
+            let mut int = || match args.next() {
+                Some(Value::Int(n)) => Ok(*n),
+                other => Err(Stop::Bug(format!("a scope setting of {other:?}"))),
+            };
+            let limit = if *limit { Some(int()?) } else { None };
+            if limit.is_some_and(|n| n < 1) {
+                return Err(Stop::Panic("a scope's limit must be at least 1".into()));
+            }
+            let own = match deadline {
+                Some(kind) => Some((*kind, int()?)),
+                None => None,
+            };
+            let deadline = self.deadline(own);
             let s = self.sched.scopes.len();
             self.sched.scopes.push(ScopeRec {
                 owner: self.sched.current,
@@ -214,6 +253,10 @@ impl Run<'_, '_> {
                 running: 0,
                 waiting: None,
                 failed: None,
+                limit,
+                room: Vec::new(),
+                deadline,
+                timed: deadline.is_some(),
             });
             self.cur().scopes.push(s);
             return self.complete(dest, next, Value::Int(s as i128));
@@ -223,6 +266,10 @@ impl Run<'_, '_> {
         };
         let s = s as usize;
         match op {
+            Op::Remaining => {
+                let left = self.remaining(s);
+                self.complete(dest, next, left)
+            }
             Op::ScopeEnd => match self.scope_wait(s) {
                 Some(flow) => Ok(flow),
                 None => self.complete(dest, next, Value::Unit),
@@ -245,6 +292,7 @@ impl Run<'_, '_> {
 
     /// Ends `s` as the running task's scope; a cancellation it made is over.
     fn scope_pop(&mut self, s: usize) {
+        self.sched.scopes[s].timed = false;
         let task = self.cur();
         task.scopes.retain(|&at| at != s);
         if task

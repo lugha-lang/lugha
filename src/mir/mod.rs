@@ -21,6 +21,7 @@ mod interp_scopes;
 mod interp_spawn;
 mod interp_tasks;
 mod interp_text;
+mod interp_time;
 mod lower;
 mod lower_builtins;
 mod lower_calls;
@@ -41,6 +42,7 @@ mod lower_mut_loop;
 mod lower_numbers;
 mod lower_operators;
 mod lower_refs;
+mod lower_shields;
 mod lower_tasks;
 mod lower_text;
 mod lower_types;
@@ -55,7 +57,7 @@ mod verify_own;
 
 pub use interp::{Stop, run};
 pub use lower::lower;
-pub use ops::{Arm, Op};
+pub use ops::{Arm, Deadline, Op};
 pub use print::print;
 pub use rvalue::{
     Aggregate, BinOp, Const, Conversion, NumberOp, Operand, Rvalue, Shape, Shapes, UnOp,

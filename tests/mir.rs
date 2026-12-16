@@ -137,6 +137,110 @@ fn tasks_and_channels_run_as_on_one_worker() {
     );
 }
 
+/// `limit`, nested deadlines and shields: as compiled lughac runs it.
+const TIMES: &str = r#"import std.task;
+
+fun nap(console: Console, n: i64) {
+    task.sleep(n);
+    console.println("nap {n}");
+}
+
+fun main(console: Console) {
+    let r = scope s limit 2 {
+        s.spawn(nap(console, 30));
+        s.spawn(nap(console, 10));
+        s.spawn(nap(console, 5));
+        console.println("spawned all");
+    };
+    console.println(r.is_ok());
+    let r = scope outer within 100 {
+        let inner = scope s within 1_000 {
+            console.println(s.remaining().unwrap() <= 100);
+            task.sleep(500);
+        };
+        console.println("inner {inner.is_err()}");
+    };
+    match r {
+        .Err(f) => console.println("{f.task} {f}"),
+        .Ok(_) => console.println("?"),
+    }
+    let n = shield within 50 {
+        task.sleep(20);
+        3
+    };
+    console.println(n);
+    let t = scope s within 40 {
+        let r = shield within 10 {
+            task.sleep(100);
+            1
+        };
+        console.println("shield gave {r}");
+        task.sleep(100);
+        2
+    };
+    console.println(t.debug());
+}
+"#;
+
+#[test]
+fn a_limit_deadlines_and_shields_run_as_compiled_code_runs() {
+    let dir = cli::TempDir::with(&[("main.la", TIMES.as_bytes())]);
+    let printed = "nap 10\nspawned all\nnap 5\nnap 30\ntrue\ntrue\ninner true\nouter scope `outer` passed its deadline\n3\nErr(Failure { task: \"s\", kind: Deadline })\n";
+    assert_eq!(
+        interpret(&dir.0.join("main.la")),
+        Interpreted::Ran {
+            stdout: printed.into(),
+            code: 0
+        }
+    );
+}
+
+/// `until`, on the interpreter's clock, which starts at 0 as a plain
+/// test's does, and a shield in a `defer` cut off at its deadline.
+const CLOCK: &str = r#"import std.task;
+
+fun worker(console: Console) {
+    defer {
+        shield within 10 {
+            defer console.println("cut off");
+            task.sleep(10_000);
+            console.println("never");
+        }
+        console.println("after");
+    }
+    task.sleep(10_000);
+}
+
+fun main(console: Console) {
+    let r = scope s until 100 {
+        console.println(s.remaining().debug());
+        task.sleep(30);
+        console.println(s.remaining().debug());
+    };
+    console.println(r.is_ok());
+    let r = scope s {
+        let w = s.spawn(worker(console));
+        task.sleep(5);
+        w.cancel("stop");
+        console.println(w.join().is_err());
+    };
+    console.println(r.is_ok());
+}
+"#;
+
+#[test]
+fn until_counts_from_zero_and_a_shield_in_a_defer_is_cut_off() {
+    let dir = cli::TempDir::with(&[("main.la", CLOCK.as_bytes())]);
+    let printed = "Some(100)\nSome(70)\ntrue\ncut off\nafter\ntrue\ntrue\n";
+    assert_eq!(
+        interpret(&dir.0.join("main.la")),
+        Interpreted::Ran {
+            stdout: printed.into(),
+            code: 0
+        }
+    );
+}
+
 const SHAPES: &str = r#"public const UNIT: f64 = 1.5;
 
 public struct Size { public w: i64, public h: i64 }

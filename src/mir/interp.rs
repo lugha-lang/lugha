@@ -370,6 +370,7 @@ impl<'a> Run<'a, '_> {
     /// panic while it unwinds ends the program at once, as a compiled
     /// one's second panic does.
     fn unwind(&mut self, why: Unwinding) -> Result<Flow, Stop> {
+        self.set_aside_for_cut_off(&why);
         if let Some(first) = self.unwinding.take() {
             let message = match first {
                 Unwinding::Panic(message) => message,

@@ -44,12 +44,28 @@ pub enum Op {
     /// A scope starts, giving its handle; `name` is the scope's,
     /// `independent` when a task's failure doesn't fail it, and `typed`
     /// for `scope<E>`, whose failure holds a task's error as it is, where
-    /// another scope's holds it as an `Error`.
+    /// another scope's holds it as an `Error`. Its arguments: `limit`'s
+    /// count, then `deadline`'s milliseconds, each when it has one.
     ScopeEnter {
         name: String,
         independent: bool,
         typed: bool,
+        limit: bool,
+        deadline: Option<Deadline>,
     },
+    /// `s.remaining()`: `(scope)`, giving `Option<i64>`.
+    Remaining,
+    /// A shield's start: `(ms)`; cancellation is held off until its end
+    /// or `ms` on, whichever is first.
+    ShieldEnter,
+    /// A shield's block ends, however it ends: `()`.
+    ShieldExit,
+    /// An unwind reached the shield's edge: `()`, giving `true` when it
+    /// was the shield's cut-off, which gives back the unwind its task was
+    /// in as the shield was entered, and the code after it runs.
+    ShieldCaught,
+    /// Past the shield: `()`; a cancellation held meanwhile applies.
+    ShieldEnd,
     /// The body ended: `(scope)`; waits for its tasks.
     ScopeEnd,
     /// The body is left early: `(scope)`; cancels its tasks, waits for
@@ -69,6 +85,15 @@ pub enum Op {
     },
     /// `()`, giving the `Option<T>` the `select` arm that just ran received.
     Received,
+}
+
+/// How a scope's deadline is given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Deadline {
+    /// `within ms`: that many milliseconds on.
+    Within,
+    /// `until t`: at `t` milliseconds of the monotonic clock.
+    Until,
 }
 
 /// A `select` arm that waits on a channel.
@@ -99,11 +124,24 @@ impl Op {
                 name,
                 independent,
                 typed,
+                limit,
+                deadline,
             } => {
                 let word = if *independent { " independent" } else { "" };
                 let typed = if *typed { " typed" } else { "" };
-                return format!("rt.scope_enter<{name}{word}{typed}>");
+                let limit = if *limit { " limit" } else { "" };
+                let deadline = match deadline {
+                    Some(Deadline::Within) => " within",
+                    Some(Deadline::Until) => " until",
+                    None => "",
+                };
+                return format!("rt.scope_enter<{name}{word}{typed}{limit}{deadline}>");
             }
+            Op::Remaining => "remaining",
+            Op::ShieldEnter => "shield_enter",
+            Op::ShieldExit => "shield_exit",
+            Op::ShieldCaught => "shield_caught",
+            Op::ShieldEnd => "shield_end",
             Op::ScopeEnd => "scope_end",
             Op::ScopeLeave => "scope_leave",
             Op::ScopeExit => "scope_exit",

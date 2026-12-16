@@ -103,6 +103,7 @@ impl Lowerer<'_> {
             ExprKind::IfLet(if_let) => self.if_let(expr, if_let),
             ExprKind::Try(inner) => self.try_(inner),
             ExprKind::Scope(scope) => self.scope_expr(expr, scope),
+            ExprKind::Shield(block) => self.shield_expr(expr, block),
             ExprKind::Spawn(scope, closure) => self.spawn(expr, scope.as_deref(), closure),
             ExprKind::Select(arms) => self.select(expr, arms),
             other => Err(unsupported(describe(other), expr.span)),
@@ -484,7 +485,6 @@ fn describe(kind: &ExprKind) -> &'static str {
         ExprKind::Closure(_) => "a closure",
         ExprKind::StructLit(_) => "a collection literal",
         ExprKind::Pass(..) => "an extern argument",
-        ExprKind::Shield(_) => "`shield`",
         _ => "this expression",
     }
 }

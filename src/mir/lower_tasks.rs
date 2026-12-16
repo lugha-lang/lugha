@@ -12,7 +12,7 @@
 
 use super::lower::{Lowerer, unit, unsupported};
 use super::lower_expr::Value;
-use super::{BlockId, Callee, Local, Op, Operand, Rvalue, Terminator, Ty};
+use super::{BlockId, Callee, Deadline, Local, Op, Operand, Rvalue, Terminator, Ty};
 use crate::ast::{Expr, ExprKind, Ident, ScopeExpr, evaluated_first, spawned_call, task_name};
 use crate::check::Type;
 
@@ -73,12 +73,37 @@ impl Lowerer<'_> {
 
     /// `scope s word… { body }`.
     pub fn scope_expr(&mut self, expr: &Expr, scope: &ScopeExpr) -> Value {
-        let mut independent = false;
+        let (mut independent, mut limit, mut deadline) = (false, None, None);
+        // The values are evaluated in written order, as the scope starts.
         for word in &scope.words {
+            let value = |this: &mut Self, arg: &Expr| -> Value {
+                let value = this.expr(arg)?;
+                Ok(value.map(|v| this.settle(v, &[], super::lower_operators::I64)))
+            };
             match (word.name.name.as_str(), &word.arg) {
                 ("independent", None) => independent = true,
+                // One thread runs everything here: pinning changes nothing.
+                ("pinned", None) => {}
+                ("limit", Some(n)) => match value(self, n)? {
+                    Some(n) => limit = Some(n),
+                    None => return Ok(None),
+                },
+                (word @ ("within" | "until"), Some(ms)) => {
+                    let kind = match word {
+                        "within" => Deadline::Within,
+                        _ => Deadline::Until,
+                    };
+                    match value(self, ms)? {
+                        Some(ms) => deadline = Some((kind, ms)),
+                        None => return Ok(None),
+                    }
+                }
                 (other, _) => {
-                    return Err(unsupported(&format!("a scope's `{other}`"), word.name.span));
+                    let what = match word.arg {
+                        Some(_) => format!("a scope's `{other}(…)`"),
+                        None => format!("a scope's `{other}`"),
+                    };
+                    return Err(unsupported(&what, word.name.span));
                 }
             }
         }
@@ -88,9 +113,15 @@ impl Lowerer<'_> {
             name: name.clone(),
             independent,
             typed: scope.error.is_some(),
+            limit: limit.is_some(),
+            deadline: deadline.as_ref().map(|(kind, _)| *kind),
         };
+        let args = limit
+            .into_iter()
+            .chain(deadline.map(|(_, ms)| ms))
+            .collect();
         let s = self.local(Ty::Scope, Some(name.clone()));
-        self.rt_into(enter, Vec::new(), s);
+        self.rt_into(enter, args, s);
         let outer = self.unwind;
         let catch = self.block();
         self.scopes.push(vec![(name, s)]);
@@ -257,6 +288,17 @@ impl Lowerer<'_> {
                 let ExprKind::Field(base, name) = &callee.kind else {
                     return None;
                 };
+                // A shield's calls, which the parser wrote.
+                if let ExprKind::Name(os) = &base.kind
+                    && os == "$os"
+                {
+                    let op = match name.name.as_str() {
+                        "shield_enter" => Op::ShieldEnter,
+                        "shield_exit" => Op::ShieldExit,
+                        _ => return None,
+                    };
+                    return Some(self.runtime_args(call, op, None, args));
+                }
                 let op = self.handle_method(base, name)?;
                 return Some(self.runtime_args(call, op, Some(base), args));
             }
@@ -268,6 +310,9 @@ impl Lowerer<'_> {
     fn handle_method(&self, base: &Expr, name: &Ident) -> Option<Op> {
         use crate::check::End;
         let op = match (self.checked_ty(base), name.name.as_str()) {
+            (Type::Struct(key, _), "remaining") if key == super::lower_types::SCOPE => {
+                Op::Remaining
+            }
             (Type::Task(_), "join") => Op::Join,
             (Type::Task(_), "cancel") => Op::Cancel,
             (Type::Task(_), "name") => Op::Name,

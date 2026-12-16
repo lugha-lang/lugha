@@ -8,7 +8,7 @@ use crate::check::Type;
 use crate::span::Span;
 
 /// The prelude's `Scope`.
-const SCOPE: &str = "$prelude.Scope";
+pub(super) const SCOPE: &str = "$prelude.Scope";
 
 impl Lowerer<'_> {
     /// The checker's type of `expr`, as a MIR type; `None` for `Never`.
