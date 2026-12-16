@@ -23,7 +23,7 @@ impl Lowerer<'_> {
         counts: &[(usize, bool)],
     ) -> Callee {
         let keeps = (self.hands_over)
-            .then(|| self.checked.keeps.get(&instance.0))
+            .then(|| self.checked.keeps_any_type.get(&instance.0))
             .flatten();
         let slots = counts.iter().map(|&(i, _)| i + 1).max().unwrap_or(0);
         let mut kept = vec![false; slots];

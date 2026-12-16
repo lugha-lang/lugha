@@ -49,11 +49,14 @@ fn source(body: &Body, copy: Local, src: &Place) -> Option<Local> {
         // source must own what it holds, so reading it keeps it.
         && body.locals[from.0 as usize].borrows.is_none()
         && !body.locals.iter().any(|l| l.borrows == Some(copy))
-        // A lent parameter gives its value back changed; a closure's
-        // captures are fields of an object other closures may share.
+        // A lent parameter gives its value back changed.
         && !body.mutable.contains(&from)
-        && !matches!(body.locals[from.0 as usize].ty, Ty::Env(_))
-        && !src.projection.iter().any(|p| matches!(p, Projection::Capture { .. }));
+        // Captures are never written, and a closure's own environment,
+        // its parameter, is held by its caller for the whole call; any
+        // other environment is an object some other value may let go of.
+        && (from.0 <= body.params && !body.owns(from)
+            || !matches!(body.locals[from.0 as usize].ty, Ty::Env(_))
+                && !src.projection.iter().any(|p| matches!(p, Projection::Capture { .. })));
     ok.then_some(from)
 }
 

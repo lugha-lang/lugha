@@ -47,7 +47,7 @@ fn closures_values_and_swaps_print_as_written() {
         "_5 = env main.0 { tag: _3, rate: _4 }",
         "closure main.0(move _5)",
         "fun main.0(_1: env main.0, _2: i64): string",
-        "retain _1.tag; _3 = _1.tag; _4 = mul _2, _1.rate",
+        "_3 = _1.tag; _4 = mul _2, _1.rate",
         "_61 = env main.3 {}",
         "const $ref.double",
         "fun $ref.double(_1: env, _2: i64): i64",

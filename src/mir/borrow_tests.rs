@@ -97,7 +97,7 @@ fn a_copy_written_later_or_lent_holds_its_own() {
         );
         let printed = print(&checked(&src));
         assert!(
-            body_of(&printed, "first").contains("retain _1.words"),
+            body_of(&printed, "first.$own").contains("retain _1.words"),
             "{change}\n{printed}"
         );
         let (out, code) = ran(&src);
@@ -107,7 +107,7 @@ fn a_copy_written_later_or_lent_holds_its_own() {
 }
 
 #[test]
-fn a_copy_from_a_capture_holds_its_own() {
+fn a_copy_from_the_closure_s_own_captures_borrows() {
     let src = "fun main(console: Console) {\n\
             let name = \"ada\" + \"\";\n\
             let greet = fun() {\n\
@@ -118,8 +118,10 @@ fn a_copy_from_a_capture_holds_its_own() {
             greet();\n\
         }\n";
     let printed = print(&checked(src));
+    // The caller holds the environment for the whole call, and nothing
+    // writes a capture.
     let closure = body_of(&printed, "main.0");
-    assert!(closure.contains("retain _"), "{closure}");
+    assert!(!closure.contains("retain _"), "{closure}");
     assert_eq!(ran(src), ("hi ada\nhi ada\n".into(), 0));
 }
 

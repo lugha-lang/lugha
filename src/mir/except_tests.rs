@@ -81,9 +81,10 @@ fn walking_a_list_held_elsewhere_retains_each_tail() {
     );
     let (out, code, counts) = counted(&src);
     assert_eq!((out.as_str(), code), ("4950\n4950\n", 0));
-    // `main` holds the list: each walk retains the 99 tails after the
-    // first cell, and the copy of the first.
-    assert_eq!(counts.retains, 200, "{counts:?}");
+    // `main` still holds the list through the first walk, which retains
+    // the 99 tails after the first cell and the first; the second walk is
+    // handed the list, held by nothing else, and retains nothing.
+    assert_eq!(counts.retains, 100, "{counts:?}");
 }
 
 #[test]

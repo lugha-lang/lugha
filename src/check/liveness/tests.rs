@@ -323,3 +323,26 @@ fn an_arm_borrows_only_when_it_leaves_the_matched_local_alone() {
     // `f`'s arms leave `b` alone; `g`'s first arm reassigns it.
     assert_eq!(bodies, vec!["xs.len", "0", "0"]);
 }
+
+#[test]
+fn keeping_whatever_the_type_is_a_table_of_its_own() {
+    let checked = ok(&format!(
+        "{BAG}enum List {{ Nil, Cons(i64, List) }}\n\
+         fun walk(l: List): i64 {{ let mut rest = l; let mut n = 0; while let .Cons(_, next) = rest {{ n += 1; rest = next; }} n }}\n\
+         fun via(l: List): i64 = walk(l);\n\
+         fun main() {{}}"
+    ));
+    // A list holds no array: kept only in the wider table, also through
+    // a hand-on; the array-holding table is as it was.
+    assert_eq!(checked.keeps.get("walk"), None);
+    assert_eq!(checked.keeps_any_type.get("walk"), Some(&vec![true]));
+    assert_eq!(checked.keeps_any_type.get("via"), Some(&vec![true]));
+    // An integer stored holds nothing counted: in neither table, nor is
+    // `total`, which stores only a length read from its parameter.
+    assert_eq!(checked.keeps.get("insert"), Some(&vec![true, false]));
+    assert_eq!(
+        checked.keeps_any_type.get("insert"),
+        Some(&vec![true, false])
+    );
+    assert_eq!(checked.keeps_any_type.get("total"), None);
+}

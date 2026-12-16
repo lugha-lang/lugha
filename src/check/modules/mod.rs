@@ -75,13 +75,13 @@ fn check_with(
         .collect();
     // Only values that may hold arrays are worth keeping;
     // a type parameter may be one, in some instance.
-    let deep = |id: crate::ast::ExprId| {
-        types
-            .get(id.0 as usize)
-            .is_some_and(|t: &Type| liveness::maybe_deep(t, &structs))
+    let holds = |id: crate::ast::ExprId| match types.get(id.0 as usize) {
+        Some(t) if liveness::maybe_deep(t, &structs) => liveness::Holds::Arrays,
+        Some(t) if !t.is_scalar() => liveness::Holds::Counts,
+        _ => liveness::Holds::Nothing,
     };
     let tables = (&checker.mentions, &checker.callees, &checker.collections);
-    let live = liveness::analyse(units, tables, &deep);
+    let live = liveness::analyse(units, tables, &holds);
     Ok((
         Checked {
             types,
@@ -92,6 +92,7 @@ fn check_with(
             hands: live.hands,
             param_hands: live.param_hands,
             keeps: live.keeps,
+            keeps_any_type: live.keeps_any_type,
             dead_after: live.dead_after,
             borrowing_arms: live.borrowing_arms,
             callees: checker.callees,

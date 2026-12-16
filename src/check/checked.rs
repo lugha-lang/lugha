@@ -35,6 +35,9 @@ pub struct Checked {
     /// Which parameters each function or method keeps, by key, receiver
     /// first for a method; only keys keeping one.
     pub keeps: HashMap<String, Vec<bool>>,
+    /// As `keeps`, whatever the parameter's type: the MIR hands over any
+    /// counted value a function keeps; codegen reads `keeps` only.
+    pub keeps_any_type: HashMap<String, Vec<bool>>,
     /// The key of the function or extern each call calls, so
     /// codegen never resolves names itself.
     pub callees: HashMap<ExprId, String>,

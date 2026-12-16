@@ -59,6 +59,8 @@ pub(super) struct Liveness {
     /// Per function or method key, which parameters it keeps (receiver
     /// first for a method); only keys with at least one.
     pub keeps: HashMap<String, Vec<bool>>,
+    /// As `keeps`, for any value holding counts, arrays or not.
+    pub keeps_any_type: HashMap<String, Vec<bool>>,
     /// Per statement, the `let` locals of its block that nothing mentions
     /// after it: their values can go when it ends.
     pub dead_after: HashMap<Span, Vec<String>>,
@@ -73,8 +75,23 @@ pub(super) struct Frame {
     /// Each slot's declaration (receiver first); `None` for `mut self`.
     pub params: Vec<Option<Span>>,
     pub kept: Vec<bool>,
-    /// Parameter slots handed on: (slot, callee key, callee slot, argument).
-    pub passed: Vec<(usize, String, usize, ExprId)>,
+    /// As `kept`, for any value holding counts.
+    pub kept_any_type: Vec<bool>,
+    /// Parameter slots handed on: (slot, callee key, callee slot, argument,
+    /// what its value holds).
+    pub passed: Vec<(usize, String, usize, ExprId, Holds)>,
+}
+
+/// What a value may hold: codegen keeps only values holding arrays; the
+/// MIR any value holding counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Holds {
+    /// A number, `bool`, `char` or `()`: nothing counted.
+    Nothing,
+    /// Possibly counted objects, but no array.
+    Counts,
+    /// Possibly arrays.
+    Arrays,
 }
 
 /// How a value read from a place ends its root's life.
@@ -82,8 +99,9 @@ pub(super) enum Dead {
     No,
     /// A `let` local nothing reads again.
     Local,
-    /// The current function's parameter in this slot, on its last use.
-    Param(usize),
+    /// The current function's parameter in this slot, on its last use,
+    /// and what the value read holds.
+    Param(usize, Holds),
 }
 
 /// True if a value of type `ty` may hold arrays: deep, or
@@ -113,7 +131,7 @@ pub(super) type Tables<'a> = (
 pub(super) fn analyse(
     units: &[Unit],
     (mentions, callees, collections): Tables<'_>,
-    deep: &dyn Fn(ExprId) -> bool,
+    holds: &dyn Fn(ExprId) -> Holds,
 ) -> Liveness {
     let mut positions: HashMap<Span, Vec<usize>> = HashMap::new();
     for mention in mentions.values() {
@@ -127,7 +145,7 @@ pub(super) fn analyse(
         positions,
         callees,
         collections,
-        deep,
+        holds,
         loops: Vec::new(),
         closures: 0,
         overwrites: Vec::new(),
@@ -160,40 +178,57 @@ pub(super) fn analyse(
     }
     let mut out = walk.out;
     // Keeping spreads backwards through handed-on parameters, to a fixed point.
+    let mut keeps = spread(&frames, |f| &f.kept, Holds::Arrays);
+    let mut keeps_any_type = spread(&frames, |f| &f.kept_any_type, Holds::Counts);
+    // A parameter handed on counts only if its function keeps it (and so
+    // owns it in its owning instance).
+    for (key, frame) in &frames {
+        for (slot, _, _, arg, _) in &frame.passed {
+            if !keeps[key][*slot] {
+                out.param_hands.remove(arg);
+            }
+        }
+    }
+    keeps_any_type.retain(|_, k| k.iter().any(|&b| b));
+    out.keeps_any_type = keeps_any_type;
+    keeps.retain(|_, k| k.iter().any(|&b| b));
+    out.keeps = keeps;
+    out
+}
+
+/// Which parameters each frame keeps, from `kept` spread backwards through
+/// hand-ons to a fixed point, following those of values holding at least
+/// `least`.
+fn spread(
+    frames: &[(String, Frame)],
+    kept: impl Fn(&Frame) -> &Vec<bool>,
+    least: Holds,
+) -> HashMap<String, Vec<bool>> {
     let mut keeps: HashMap<String, Vec<bool>> = frames
         .iter()
-        .map(|(k, f)| (k.clone(), f.kept.clone()))
+        .map(|(k, f)| (k.clone(), kept(f).clone()))
         .collect();
     loop {
         let mut changed = false;
-        for (key, frame) in &frames {
-            for (slot, callee, at, _) in &frame.passed {
-                let kept = keeps
+        for (key, frame) in frames {
+            for (slot, callee, at, _, holds) in &frame.passed {
+                if *holds < least {
+                    continue;
+                }
+                let theirs = keeps
                     .get(callee)
                     .is_some_and(|k| k.get(*at).copied().unwrap_or(false));
                 let mine = keeps.get_mut(key).expect("every frame has an entry");
-                if kept && !mine[*slot] {
+                if theirs && !mine[*slot] {
                     mine[*slot] = true;
                     changed = true;
                 }
             }
         }
         if !changed {
-            break;
+            return keeps;
         }
     }
-    // A parameter handed on counts only if its function keeps it (and so
-    // owns it in its owning instance).
-    for (key, frame) in &frames {
-        for (slot, _, _, arg) in &frame.passed {
-            if !keeps[key][*slot] {
-                out.param_hands.remove(arg);
-            }
-        }
-    }
-    keeps.retain(|_, k| k.iter().any(|&b| b));
-    out.keeps = keeps;
-    out
 }
 
 impl Walk<'_> {
@@ -213,6 +248,7 @@ impl Walk<'_> {
         let kept = vec![false; params.len()];
         self.frame = Some(Frame {
             params,
+            kept_any_type: kept.clone(),
             kept,
             passed: Vec::new(),
         });
@@ -265,15 +301,15 @@ impl Walk<'_> {
                 }
             }
             // Inside a closure a parameter is a capture, never moved.
-            Binding::Param
-                if self.closures == 0 && self.loops.is_empty() && (self.deep)(value.id) =>
-            {
+            Binding::Param if self.closures == 0 && self.loops.is_empty() => {
                 let slot = self
                     .frame
                     .as_ref()
                     .and_then(|f| f.params.iter().position(|p| *p == Some(mention.decl)));
                 match slot {
-                    Some(slot) if !later(value.span.end) => Dead::Param(slot),
+                    Some(slot) if !later(value.span.end) => {
+                        Dead::Param(slot, (self.holds)(value.id))
+                    }
                     _ => Dead::No,
                 }
             }

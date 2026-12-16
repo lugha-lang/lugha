@@ -151,3 +151,58 @@ fn an_arm_mentioning_the_matched_local_holds_its_bindings() {
     assert_eq!(s.borrows, None);
     assert_eq!(ran(src), ("ab None\n".into(), 0));
 }
+
+const WALK: &str = "enum List { Nil, Cons(i64, List) }\n\
+    fun sum(list: List): i64 {\n\
+        let mut total = 0;\n\
+        let mut rest = list;\n\
+        while let .Cons(head, next) = rest {\n\
+            total += head;\n\
+            rest = next;\n\
+        }\n\
+        total\n\
+    }\n\
+    fun build(n: i64): List {\n\
+        let mut l = List.Nil;\n\
+        for i in 0..n { l = List.Cons(i, l); }\n\
+        l\n\
+    }\n";
+
+#[test]
+fn a_list_a_caller_is_done_with_is_handed_over_whole() {
+    let src = format!(
+        "{WALK}fun main(console: Console) {{\n\
+            let list = build(1000);\n\
+            console.println(sum(list));\n\
+        }}\n"
+    );
+    let program = checked(&src);
+    let printed = print(&program);
+    assert!(printed.contains("call own sum.$own(move _"), "{printed}");
+    let owning = body_of(&printed, "sum.$own");
+    assert!(!owning.contains("retain"), "{owning}");
+    let tally = std::rc::Rc::new(std::cell::Cell::new(crate::mir::Counts::default()));
+    let input = crate::mir::Input {
+        tally: Some(tally.clone()),
+        ..Default::default()
+    };
+    let mut out = Vec::new();
+    assert_eq!(crate::mir::run(&program, &mut out, input), Ok(0));
+    assert_eq!(out, b"499500\n");
+    assert_eq!(tally.get().retains, 0, "{:?}", tally.get());
+}
+
+#[test]
+fn a_list_a_caller_still_reads_is_retained_for_the_call() {
+    let src = format!(
+        "{WALK}fun main(console: Console) {{\n\
+            let list = build(10);\n\
+            console.println(sum(list));\n\
+            console.println(sum(list) + 1);\n\
+        }}\n"
+    );
+    let printed = print(&checked(&src));
+    let main = body_of(&printed, "main");
+    assert!(main.contains("retain _"), "{main}");
+    assert_eq!(ran(&src), ("45\n46\n".into(), 0));
+}

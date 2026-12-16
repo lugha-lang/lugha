@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use super::{Dead, Frame, Liveness, Mention};
+use super::{Dead, Frame, Holds, Liveness, Mention};
 use crate::ast::{Block, Expr, ExprId, ExprKind, ForIter, Part, SelectKind, Stmt, StmtKind};
 use crate::span::Span;
 
@@ -15,8 +15,9 @@ pub(super) struct Walk<'a> {
     pub(super) callees: &'a HashMap<ExprId, String>,
     /// The chosen calls of brace literals built as collections.
     pub(super) collections: &'a std::collections::HashSet<ExprId>,
-    /// Whether a value may hold arrays: only those make a parameter kept.
-    pub(super) deep: &'a dyn Fn(ExprId) -> bool,
+    /// What a value may hold: only values holding arrays make a parameter
+    /// kept in codegen's tables, any holding counts in the MIR's.
+    pub(super) holds: &'a dyn Fn(ExprId) -> Holds,
     /// The loops enclosing the current point.
     pub(super) loops: Vec<Span>,
     /// How many closures enclose the current point.
@@ -194,9 +195,13 @@ impl Walk<'_> {
             Dead::Local => {
                 self.out.moves.insert(value.id);
             }
-            Dead::Param(slot) => {
-                self.out.param_moves.insert(value.id);
-                self.frame.as_mut().expect("parameters are a frame's").kept[slot] = true;
+            Dead::Param(slot, holds) => {
+                let frame = self.frame.as_mut().expect("parameters are a frame's");
+                frame.kept_any_type[slot] |= holds >= Holds::Counts;
+                if holds == Holds::Arrays {
+                    self.out.param_moves.insert(value.id);
+                    frame.kept[slot] = true;
+                }
             }
             Dead::No => {}
         }
@@ -207,10 +212,14 @@ impl Walk<'_> {
     /// move here (an owned local's result already moves).
     pub(super) fn result(&mut self, value: &Expr) {
         if self.closures == 0
-            && let Dead::Param(slot) = self.dead_after(value)
+            && let Dead::Param(slot, holds) = self.dead_after(value)
         {
-            self.out.param_moves.insert(value.id);
-            self.frame.as_mut().expect("parameters are a frame's").kept[slot] = true;
+            let frame = self.frame.as_mut().expect("parameters are a frame's");
+            frame.kept_any_type[slot] |= holds >= Holds::Counts;
+            if holds == Holds::Arrays {
+                self.out.param_moves.insert(value.id);
+                frame.kept[slot] = true;
+            }
         }
         self.expr(value);
     }
@@ -235,11 +244,13 @@ impl Walk<'_> {
             Dead::Local => {
                 self.out.hands.insert(value.id);
             }
-            Dead::Param(mine) => {
-                self.out.param_hands.insert(value.id);
+            Dead::Param(mine, holds) => {
+                if holds == Holds::Arrays {
+                    self.out.param_hands.insert(value.id);
+                }
                 let callee = self.callees.get(&call.id).cloned().unwrap_or_default();
                 let frame = self.frame.as_mut().expect("parameters are a frame's");
-                frame.passed.push((mine, callee, slot, value.id));
+                frame.passed.push((mine, callee, slot, value.id, holds));
             }
             Dead::No => {}
         }

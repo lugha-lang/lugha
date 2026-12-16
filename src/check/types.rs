@@ -239,6 +239,28 @@ impl Type {
         }
     }
 
+    /// True for numbers, `bool`, `char` and `()`: values holding nothing
+    /// counted, whatever an instance makes of other types.
+    pub fn is_scalar(&self) -> bool {
+        matches!(
+            self,
+            Type::I8
+                | Type::I16
+                | Type::I32
+                | Type::I64
+                | Type::U8
+                | Type::U16
+                | Type::U32
+                | Type::U64
+                | Type::F32
+                | Type::F64
+                | Type::CInt(_)
+                | Type::Char
+                | Type::Bool
+                | Type::Unit
+        )
+    }
+
     /// True for arrays, interface values and anything holding one inline:
     /// values that are deep-copied.
     /// Terminates for valid programs: only an array can close a struct cycle (E0307).
