@@ -1,7 +1,7 @@
 //! Lowering the built-in functions a program calls by name, unless a local
 //! of that name shadows them: `to_string`, `parse_i64`, `string_from_utf8`,
-//! `include_str` and `swap`. None has a body in the MIR: each is an
-//! rvalue, a constant or a statement.
+//! `include_str` and `swap`, and the prelude's `$string.from_bytes`. None
+//! has a body in the MIR: each is an rvalue, a constant or a statement.
 
 use super::lower::{Lowerer, unsupported};
 use super::lower_expr::Value;
@@ -12,6 +12,12 @@ impl Lowerer<'_> {
     /// `callee(args)` when it calls one of the built-in functions; `None`
     /// for anything else.
     pub fn builtin_call(&mut self, call: &Expr, callee: &Expr, args: &[Expr]) -> Option<Value> {
+        // Bytes the prelude built from strings, so already UTF-8.
+        if crate::check::string_op(callee) == Some("from_bytes")
+            && let [bytes] = args
+        {
+            return Some(self.builtin_rvalue(call, bytes, Rvalue::FromBytes));
+        }
         let ExprKind::Name(name) = &callee.kind else {
             return None;
         };

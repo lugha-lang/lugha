@@ -1,9 +1,10 @@
 //! Lowering the methods the MIR knows without generics: `x.debug()`, whose
-//! form the spec fixes, and the arrays' own `push`, `pop` and `clear`.
+//! form the spec fixes, the arrays' own `push`, `pop` and `clear`, a
+//! string's `slice` and `to_bytes`, and `is` on channels.
 
 use super::lower::{Lowerer, unit, unsupported};
 use super::lower_expr::Value;
-use super::{Rvalue, Shape, Shapes, Statement, Ty, Unsupported};
+use super::{Operand, Rvalue, Shape, Shapes, Statement, Ty, Unsupported};
 use crate::ast::{Expr, Ident};
 use crate::check::Type;
 use crate::span::Span;
@@ -26,6 +27,27 @@ impl Lowerer<'_> {
         }
         if let Some(value) = self.number_method(call, base, name, args) {
             return Some(value);
+        }
+        let rvalue: Option<fn(Vec<Operand>) -> Rvalue> =
+            match (self.checked_ty(base), name.name.as_str(), args.len()) {
+                (Type::String, "slice", 2) => Some(|o| {
+                    let [s, from, to] = <[Operand; 3]>::try_from(o).expect("three operands");
+                    Rvalue::Slice(s, from, to)
+                }),
+                (Type::String, "to_bytes", 0) => Some(|o| {
+                    let [s] = <[Operand; 1]>::try_from(o).expect("one operand");
+                    Rvalue::Bytes(s)
+                }),
+                (Type::Chan(..), "is", 1) => Some(|o| {
+                    let [a, b] = <[Operand; 2]>::try_from(o).expect("two operands");
+                    Rvalue::Same(a, b)
+                }),
+                _ => None,
+            };
+        if let Some(make) = rvalue
+            && !self.checked.callees.contains_key(&call.id)
+        {
+            return Some(self.runtime_method(call, base, args, make));
         }
         let array = matches!(self.checked_ty(base), Type::Array(_));
         let builtin = matches!(name.name.as_str(), "push" | "pop" | "clear");
@@ -108,6 +130,26 @@ impl Lowerer<'_> {
             Type::Interface(..) => Ok(Ty::Interface(ty.to_string())),
             _ => self.convert_value(ty, span),
         }
+    }
+
+    /// A method the runtime does, as one rvalue of the receiver and the
+    /// arguments, in that order.
+    fn runtime_method(
+        &mut self,
+        call: &Expr,
+        base: &Expr,
+        args: &[Expr],
+        make: fn(Vec<Operand>) -> Rvalue,
+    ) -> Value {
+        let ty = self.value_ty(call)?;
+        let mut operands = Vec::with_capacity(args.len() + 1);
+        for e in std::iter::once(base).chain(args) {
+            let Some(operand) = self.expr(e)? else {
+                return Ok(None);
+            };
+            operands.push(operand);
+        }
+        Ok(Some(self.temp(ty, make(operands))))
     }
 
     /// `base.push(v)`, `base.pop()` or `base.clear()` on an array.

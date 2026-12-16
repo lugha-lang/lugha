@@ -109,7 +109,7 @@ impl Lowerer<'_> {
     /// `key` at `args`, and its instance's type arguments: a built-in
     /// type's block item, the type's own block's method, else the
     /// interface's default at `ty`.
-    fn item_of(
+    pub(super) fn item_of(
         &self,
         ty: &Type,
         key: &str,

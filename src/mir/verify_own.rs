@@ -245,9 +245,19 @@ impl Rule<'_, '_> {
             | Rvalue::FromUtf8(a)
             | Rvalue::Box(a, _)
             | Rvalue::Upcast(a, _)
-            | Rvalue::Holds(a, _) => self.operand(a),
+            | Rvalue::Holds(a, _)
+            | Rvalue::Bytes(a)
+            | Rvalue::FromBytes(a) => self.operand(a),
+            Rvalue::Slice(a, b, c) => {
+                self.operand(a)?;
+                self.operand(b)?;
+                self.operand(c)
+            }
             Rvalue::Pop(place, _) => self.read_all(place_reads(place)),
-            Rvalue::Binary(_, _, a, b) | Rvalue::Repeat(a, b) | Rvalue::Concat(a, b) => {
+            Rvalue::Binary(_, _, a, b)
+            | Rvalue::Repeat(a, b)
+            | Rvalue::Concat(a, b)
+            | Rvalue::Same(a, b) => {
                 self.operand(a)?;
                 self.operand(b)
             }

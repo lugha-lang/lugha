@@ -29,6 +29,9 @@ pub(super) fn debug(
         (Ty::Unit, _) => out.push_str("()"),
         // Which function it is stays hidden, as compiled code hides it.
         (Ty::Fun(..), _) => out.push_str("<fun>"),
+        // Tasks and channels' ends print as compiled code prints them.
+        (Ty::Task(_), _) => out.push_str("<task>"),
+        (Ty::Sender(_) | Ty::Receiver(_), _) => out.push_str("<chan>"),
         // The value inside, by the type its table names.
         (Ty::Interface(_), _) => {
             let (table, inner) = super::interp_interfaces::inside(heap, value)?;

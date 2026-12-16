@@ -189,6 +189,11 @@ impl Lowerer<'_> {
             return value;
         }
         if let ExprKind::Field(base, name) = &callee.kind {
+            // An iterator helper, before the receiver's conversion to
+            // `Iter<T>` makes it look like a call through an interface.
+            if let Some(value) = self.helper_call(call, base, args) {
+                return value;
+            }
             // `Shape.area(s)` is `s.area()`.
             let (receiver, rest) = match args {
                 [first, rest @ ..] if self.checked.qualified.contains(&call.id) => (first, rest),

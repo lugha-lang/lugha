@@ -1,7 +1,12 @@
-//! Floats as text, exactly as compiled code prints them: the shortest
-//! decimal that reads back as the same float, in Lugha's float syntax.
+//! Text in the interpreter: floats exactly as compiled code prints them
+//! (the shortest decimal that reads back as the same float, in Lugha's
+//! float syntax), parsing integers, and the runtime's string methods.
+
+use std::rc::Rc;
 
 use super::FloatTy;
+use super::interp::{Stop, Value};
+use super::interp_heap::{Contents, Heap};
 
 /// `x` as text: always a `.` with a digit on each side, an exponent
 /// (`1.0e16`, `2.5e-7`) when the magnitude is at or above `1e16` or below
@@ -62,6 +67,62 @@ pub(super) fn parse_i64(text: &str) -> Option<i128> {
         return None;
     }
     text.parse::<i64>().ok().map(i128::from)
+}
+
+/// `s.slice(from, to)`: a new string, or the runtime's panic when the
+/// range isn't inside `s`.
+pub(super) fn slice(heap: &mut Heap, s: &Value, from: &Value, to: &Value) -> Result<Value, Stop> {
+    let (Value::Int(from), Value::Int(to)) = (from, to) else {
+        return Err(Stop::Bug(format!("a slice from {from:?} to {to:?}")));
+    };
+    let text = heap.text(s)?;
+    let len = text.len() as i128;
+    if *from < 0 || from > to || *to > len {
+        return Err(Stop::Panic(format!(
+            "slice out of bounds: from {from} to {to} of a string of length {len}"
+        )));
+    }
+    // The interpreter's strings are Rust's, so it can't hold half a
+    // character, which compiled code's slices can.
+    let part = text.get(*from as usize..*to as usize).ok_or_else(|| {
+        Stop::Bug("a slice cutting a character, which the interpreter can't hold".into())
+    })?;
+    let part = Rc::from(part);
+    Ok(heap.alloc(Contents::Text(part)))
+}
+
+/// `s.to_bytes()`: a new array of `s`'s bytes.
+pub(super) fn bytes(heap: &mut Heap, s: &Value) -> Result<Value, Stop> {
+    let bytes: Vec<Value> = (heap.text(s)?.bytes())
+        .map(|b| Value::Int(b.into()))
+        .collect();
+    Ok(heap.alloc(Contents::Items(bytes)))
+}
+
+/// `a.is(b)` on two ends of channels: the same object.
+pub(super) fn same(a: &Value, b: &Value) -> Result<Value, Stop> {
+    match (a, b) {
+        (Value::Obj(a), Value::Obj(b)) => Ok(Value::Bool(a == b)),
+        _ => Err(Stop::Bug(format!("`is` on {a:?} and {b:?}"))),
+    }
+}
+
+/// `$string.from_bytes(bytes)`: a new string of bytes the prelude built
+/// from strings, so UTF-8 unless it cut a character.
+pub(super) fn from_bytes(heap: &mut Heap, bytes: &Value) -> Result<Value, Stop> {
+    let Value::Obj(r) = bytes else {
+        return Err(Stop::Bug(format!("bytes expected, not {bytes:?}")));
+    };
+    let bytes = (heap.items_of(*r)?.iter())
+        .map(|b| match b {
+            Value::Int(n) => Ok(*n as u8),
+            other => Err(Stop::Bug(format!("a byte expected, not {other:?}"))),
+        })
+        .collect::<Result<Vec<u8>, _>>()?;
+    let text = String::from_utf8(bytes).map_err(|_| {
+        Stop::Bug("bytes that aren't UTF-8, which the interpreter can't hold".into())
+    })?;
+    Ok(heap.alloc(Contents::Text(Rc::from(text))))
 }
 
 #[cfg(test)]

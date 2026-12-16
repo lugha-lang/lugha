@@ -416,4 +416,28 @@ mod tests {
             })
         );
     }
+
+    #[test]
+    fn a_slice_reading_an_unassigned_local_is_rejected() {
+        let int = IntTy {
+            bits: 64,
+            signed: true,
+        };
+        let zero = Operand::Const(Const::Int(0, int));
+        let slice = Rvalue::Slice(Operand::local(Local(2)), zero.clone(), zero);
+        let b = body(
+            3,
+            vec![block(
+                vec![Statement::Assign(Place::local(Local(0)), slice)],
+                Terminator::Return,
+            )],
+        );
+        assert_eq!(
+            verify(&b),
+            Err(Invalid::ReadBeforeAssigned {
+                block: BlockId(0),
+                local: Local(2)
+            })
+        );
+    }
 }

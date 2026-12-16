@@ -52,6 +52,15 @@ pub enum Rvalue {
     Upcast(Operand, String),
     /// Whether the interface value holds a value of the type.
     Holds(Operand, Ty),
+    /// `s.slice(from, to)`: a new string of the bytes `from..to`; panics
+    /// unless `0 <= from <= to <= s.len`.
+    Slice(Operand, Operand, Operand),
+    /// `s.to_bytes()`: a new `u8[]` of the string's bytes.
+    Bytes(Operand),
+    /// `$string.from_bytes(bytes)`: a new string of bytes that are UTF-8.
+    FromBytes(Operand),
+    /// `a.is(b)` on channels' ends: whether both are the same end.
+    Same(Operand, Operand),
 }
 
 /// A number's built-in method.

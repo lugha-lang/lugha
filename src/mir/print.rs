@@ -167,6 +167,12 @@ fn statement(statement: &Statement) -> String {
         },
         Rvalue::Upcast(a, to) => format!("upcast {} as {to}", operand(a)),
         Rvalue::Holds(a, t) => format!("holds {} {}", operand(a), ty(t)),
+        Rvalue::Slice(s, from, to) => {
+            format!("slice {}, {}, {}", operand(s), operand(from), operand(to))
+        }
+        Rvalue::Bytes(a) => format!("bytes {}", operand(a)),
+        Rvalue::FromBytes(a) => format!("from_bytes {}", operand(a)),
+        Rvalue::Same(a, b) => format!("same {}, {}", operand(a), operand(b)),
         Rvalue::Repeat(value, count) => format!("[{}; {}]", operand(value), operand(count)),
         Rvalue::Len(of) => format!("len {}", place(of)),
         Rvalue::Concat(a, b) => format!("concat {}, {}", operand(a), operand(b)),

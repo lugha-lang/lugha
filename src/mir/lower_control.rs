@@ -3,9 +3,7 @@
 
 use super::lower::{Lowerer, unit, unsupported};
 use super::lower_expr::Value;
-use super::{
-    BinOp, Const, IntTy, Local, Operand, Place, Projection, Rvalue, Terminator, Ty, Unsupported,
-};
+use super::{BinOp, Const, Local, Operand, Rvalue, Terminator, Ty, Unsupported};
 use crate::ast::{AssignOp, Block, Expr, ForIter, Ident, Stmt, StmtKind};
 
 /// A loop being lowered: where `break` and `continue` go.
@@ -295,78 +293,6 @@ impl Lowerer<'_> {
         // Can't overflow: the head's test held, and `..=` left at `end`.
         let one = Operand::Const(Const::Int(1, int));
         self.assign_local(counter, Rvalue::Binary(BinOp::Add, ty, counter_op, one));
-        self.goto(head);
-        self.enter(exit);
-        Ok(())
-    }
-
-    /// `for var of array { body }`: the array evaluated once and kept in a
-    /// local of its own, then each element by index, `continue` to the step.
-    fn for_of(
-        &mut self,
-        label: Option<&Ident>,
-        var: &Ident,
-        array: &Expr,
-        body: &Block,
-    ) -> Result<(), Unsupported> {
-        let element = match &self.checked_ty(array) {
-            crate::check::Type::Chan(crate::check::End::Recv, element) => {
-                let element = self.convert_value(element, array.span)?;
-                return self.for_of_receiver(label, var, array, element, body);
-            }
-            crate::check::Type::Array(element)
-                if !self.checked.iterations.contains_key(&array.id) =>
-            {
-                self.convert_value(element, array.span)?
-            }
-            _ => return Err(unsupported("`for … of` over an iterator", array.span)),
-        };
-        let Some(op) = self.expr(array)? else {
-            return Ok(());
-        };
-        let array_ty = self.value_ty(array)?;
-        let items = self.local(array_ty, None);
-        self.assign_local(items, Rvalue::Use(op));
-        let int = IntTy {
-            bits: 64,
-            signed: true,
-        };
-        let i64_ty = Ty::Int(int);
-        let len = self.temp(i64_ty.clone(), Rvalue::Len(Place::local(items)));
-        let counter = self.local(i64_ty.clone(), None);
-        self.assign_local(counter, Rvalue::Use(Operand::Const(Const::Int(0, int))));
-
-        let head = self.block();
-        self.goto(head);
-        self.enter(head);
-        self.tick();
-        let more = self.temp(
-            Ty::Bool,
-            Rvalue::Binary(BinOp::Lt, i64_ty.clone(), Operand::local(counter), len),
-        );
-        let (inside, step, exit) = (self.block(), self.block(), self.block());
-        self.terminate(Terminator::Branch {
-            cond: more,
-            then: inside,
-            else_: exit,
-        });
-
-        self.enter(inside);
-        self.scopes.push(Vec::new());
-        let each = self.local(element, Some(var.name.clone()));
-        let at = Place::local(items).project(Projection::Index(counter));
-        self.assign_local(each, Rvalue::Use(Operand::Place(at)));
-        self.bind(&var.name, each);
-        let looped = self.in_loop(label, step, exit, None, body);
-        self.scopes.pop();
-        looped?;
-
-        self.enter(step);
-        let one = Operand::Const(Const::Int(1, int));
-        self.assign_local(
-            counter,
-            Rvalue::Binary(BinOp::Add, i64_ty, Operand::local(counter), one),
-        );
         self.goto(head);
         self.enter(exit);
         Ok(())

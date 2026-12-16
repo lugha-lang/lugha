@@ -67,6 +67,25 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
             let value = read(frame, heap, a)?;
             super::interp_interfaces::holds(heap, &value, ty)
         }
+        Rvalue::Slice(s, from, to) => {
+            let (s, from, to) = (
+                read(frame, heap, s)?,
+                read(frame, heap, from)?,
+                read(frame, heap, to)?,
+            );
+            super::interp_text::slice(heap, &s, &from, &to)
+        }
+        Rvalue::Bytes(s) => {
+            let s = read(frame, heap, s)?;
+            super::interp_text::bytes(heap, &s)
+        }
+        Rvalue::FromBytes(a) => {
+            let bytes = read(frame, heap, a)?;
+            super::interp_text::from_bytes(heap, &bytes)
+        }
+        Rvalue::Same(a, b) => {
+            super::interp_text::same(&read(frame, heap, a)?, &read(frame, heap, b)?)
+        }
         Rvalue::Debug(a, ty, shapes) => {
             let value = read(frame, heap, a)?;
             let mut text = String::new();

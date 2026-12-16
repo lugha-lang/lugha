@@ -277,7 +277,9 @@ impl Lowerer<'_> {
         args: &[Expr],
     ) -> Value {
         let callable = &self.funs[&key];
-        if callable.decl.params.len() != args.len() {
+        // An iterator helper takes its receiver as its first parameter.
+        let first_param = receiver.is_some() && callable.decl.receiver.is_none();
+        if callable.decl.params.len() != args.len() + usize::from(first_param) {
             return Err(unsupported(
                 "a call leaving out default arguments",
                 call.span,
@@ -287,13 +289,16 @@ impl Lowerer<'_> {
         // Which operands are lent, a `mut self` receiver first.
         let decl = callable.decl;
         let lent_self = decl.receiver.as_ref().is_some_and(|r| r.mutable);
-        let lent: Vec<bool> = (receiver.map(|_| lent_self).into_iter())
-            .chain(
-                decl.params
-                    .iter()
-                    .map(|p| matches!(p.mode, Some((PassMode::Mut, _)))),
-            )
-            .collect();
+        let lent: Vec<bool> = (receiver
+            .filter(|_| !first_param)
+            .map(|_| lent_self)
+            .into_iter())
+        .chain(
+            decl.params
+                .iter()
+                .map(|p| matches!(p.mode, Some((PassMode::Mut, _)))),
+        )
+        .collect();
         let all: Vec<&Expr> = receiver.into_iter().chain(args).collect();
         let mut operands = Vec::new();
         let mut mutable = Vec::new();

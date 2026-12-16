@@ -43,11 +43,18 @@ pub(super) fn rvalue_reads(rvalue: &Rvalue) -> Vec<Local> {
         | Rvalue::FromUtf8(a)
         | Rvalue::Box(a, _)
         | Rvalue::Upcast(a, _)
-        | Rvalue::Holds(a, _) => operand_reads(a).collect(),
+        | Rvalue::Holds(a, _)
+        | Rvalue::Bytes(a)
+        | Rvalue::FromBytes(a) => operand_reads(a).collect(),
+        Rvalue::Slice(a, b, c) => operand_reads(a)
+            .chain(operand_reads(b))
+            .chain(operand_reads(c))
+            .collect(),
         Rvalue::Pop(place, _) => place_reads(place).collect(),
-        Rvalue::Binary(_, _, a, b) | Rvalue::Repeat(a, b) | Rvalue::Concat(a, b) => {
-            operand_reads(a).chain(operand_reads(b)).collect()
-        }
+        Rvalue::Binary(_, _, a, b)
+        | Rvalue::Repeat(a, b)
+        | Rvalue::Concat(a, b)
+        | Rvalue::Same(a, b) => operand_reads(a).chain(operand_reads(b)).collect(),
         Rvalue::Aggregate(_, operands) | Rvalue::Number(_, _, operands) => {
             operands.iter().flat_map(operand_reads).collect()
         }

@@ -52,13 +52,16 @@ fn rvalue_may_panic(rvalue: &Rvalue) -> bool {
             ) || operand(a)
                 || operand(b)
         }
-        Rvalue::Unary(UnOp::Neg, Ty::Int(_), _) | Rvalue::Repeat(..) => true,
+        // An out-of-range `slice` panics.
+        Rvalue::Unary(UnOp::Neg, Ty::Int(_), _) | Rvalue::Repeat(..) | Rvalue::Slice(..) => true,
         Rvalue::Use(a)
         | Rvalue::Unary(_, _, a)
         | Rvalue::Cast(a, _)
         | Rvalue::Text(a, _)
         | Rvalue::Debug(a, ..) => operand(a),
-        Rvalue::Binary(_, _, a, b) | Rvalue::Concat(a, b) => operand(a) || operand(b),
+        Rvalue::Binary(_, _, a, b) | Rvalue::Concat(a, b) | Rvalue::Same(a, b) => {
+            operand(a) || operand(b)
+        }
         Rvalue::Aggregate(_, operands) => operands.iter().any(operand),
         // Rounding to a type that can't hold the result panics.
         Rvalue::Number(NumberOp::Convert(how, _), _, operands) => {
@@ -73,7 +76,9 @@ fn rvalue_may_panic(rvalue: &Rvalue) -> bool {
         | Rvalue::Closure(_, a)
         | Rvalue::Box(a, _)
         | Rvalue::Upcast(a, _)
-        | Rvalue::Holds(a, _) => operand(a),
+        | Rvalue::Holds(a, _)
+        | Rvalue::Bytes(a)
+        | Rvalue::FromBytes(a) => operand(a),
         Rvalue::Len(place) | Rvalue::Pop(place, _) => indexes(place),
         // Every constant was computed before `main` started.
         Rvalue::Global(_) => false,
