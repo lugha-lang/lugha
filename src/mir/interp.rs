@@ -192,6 +192,10 @@ impl<'a> Run<'a, '_> {
                     let value = take(top, heap, place)?;
                     heap.release_held(value)?;
                 }
+                Statement::ReleaseExcept(local, place) => {
+                    let value = take(top, heap, &Place::local(*local))?;
+                    heap.release_except(value, &place.projection)?;
+                }
                 Statement::Push(place, value) => {
                     let value = read(top, heap, value)?;
                     items(top, heap, place)?.push(value);

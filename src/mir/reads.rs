@@ -23,9 +23,10 @@ pub(super) fn statement_reads(statement: &Statement) -> Vec<Local> {
             }
             reads
         }
-        Statement::Retain(place) | Statement::Release(place) | Statement::Clear(place) => {
-            place_reads(place).collect()
-        }
+        Statement::Retain(place)
+        | Statement::Release(place)
+        | Statement::ReleaseExcept(_, place)
+        | Statement::Clear(place) => place_reads(place).collect(),
         Statement::Push(place, value) | Statement::Set(place, value) => {
             operand_reads(value).chain(place_reads(place)).collect()
         }

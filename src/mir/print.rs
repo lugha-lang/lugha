@@ -154,6 +154,9 @@ fn statement(statement: &Statement) -> String {
         Statement::Assign(target, rvalue) => (target, rvalue),
         Statement::Retain(at) => return format!("retain {}", place(at)),
         Statement::Release(at) => return format!("release {}", place(at)),
+        Statement::ReleaseExcept(local, at) => {
+            return format!("release _{} except {}", local.0, place(at));
+        }
         Statement::Push(at, value) => return format!("push {}, {}", place(at), operand(value)),
         Statement::Set(at, value) => return format!("set {}, {}", place(at), operand(value)),
         Statement::Clear(at) => return format!("clear {}", place(at)),

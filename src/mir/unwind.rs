@@ -17,9 +17,10 @@ use super::{
 pub(super) fn may_panic(statement: &Statement) -> bool {
     match statement {
         Statement::Assign(place, rvalue) => indexes(place) || rvalue_may_panic(rvalue),
-        Statement::Retain(place) | Statement::Release(place) | Statement::Clear(place) => {
-            indexes(place)
-        }
+        Statement::Retain(place)
+        | Statement::Release(place)
+        | Statement::ReleaseExcept(_, place)
+        | Statement::Clear(place) => indexes(place),
         Statement::Push(place, value) | Statement::Set(place, value) => {
             indexes(place) || matches!(value, Operand::Place(p) if indexes(p))
         }
@@ -116,6 +117,7 @@ pub(super) fn step_held(statement: &Statement, owned: impl Fn(Local) -> bool, he
         Statement::Release(place) if place.projection.is_empty() => {
             held[place.local.0 as usize] = false;
         }
+        Statement::ReleaseExcept(local, _) => held[local.0 as usize] = false,
         Statement::Push(_, Operand::Move(local)) | Statement::Set(_, Operand::Move(local)) => {
             held[local.0 as usize] = false
         }

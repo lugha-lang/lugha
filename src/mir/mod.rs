@@ -8,6 +8,7 @@
 
 mod borrow;
 mod count;
+mod except;
 mod interp;
 mod interp_actors;
 mod interp_chans;
@@ -224,6 +225,11 @@ pub enum Statement {
     /// Lets one holder of each go, freeing an object whose count reaches
     /// zero; the place holds nothing after.
     Release(Place),
+    /// `release _3 except _3.Cons.1`: exactly `retain` of the place, then
+    /// `release` of the local it is in, done as one step. At each box on
+    /// the way in, one with no other holder is freed without the part
+    /// being counted; the local holds nothing after.
+    ReleaseExcept(Local, Place),
     /// `xs.push(v)`: the array at the place, made unique, gets `v` at its
     /// end, holder and all.
     Push(Place, Operand),

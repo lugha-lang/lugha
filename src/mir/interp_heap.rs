@@ -8,6 +8,7 @@
 
 use std::rc::Rc;
 
+use super::Projection;
 use super::interp::{Stop, Value};
 
 /// A counted object's slot and the generation it was made in.
@@ -238,6 +239,88 @@ impl Heap {
             }
         }
         Ok(())
+    }
+
+    /// A `release … except` statement: what `retain` of the part `path`
+    /// leads to inside `value`, then `release` of `value`, do. A box with
+    /// no other holder is freed without its part being counted; one held
+    /// elsewhere too keeps its part, which is retained.
+    pub fn release_except(&mut self, value: Value, path: &[Projection]) -> Result<(), Stop> {
+        let Some((step, rest)) = path.split_first() else {
+            // The part is the whole: retained and released, nothing changes.
+            return Ok(());
+        };
+        let bug = |what: &str| Err(Stop::Bug(format!("`release … except` {what}")));
+        match (step, value) {
+            (Projection::Field { index, .. }, Value::Parts(parts))
+            | (Projection::Payload { index, .. }, Value::Variant(_, parts)) => {
+                let boxed = matches!(step, Projection::Payload { boxed: true, .. });
+                let mut part = None;
+                for (i, v) in parts.into_iter().enumerate() {
+                    if i == *index as usize {
+                        part = Some(v);
+                    } else {
+                        self.release_held(v)?;
+                    }
+                }
+                match (part, boxed) {
+                    (Some(Value::Obj(r)), true) => self.release_box_except(r, rest),
+                    (Some(v), false) => self.release_except(v, rest),
+                    _ => bug("of a missing part"),
+                }
+            }
+            (Projection::Inside(_), Value::Obj(r)) => self.release_box_except(r, rest),
+            _ => bug("along a path it can't take"),
+        }
+    }
+
+    /// What box `r` holds, or an interface value's value.
+    fn unboxed(&self, r: ObjRef) -> Result<Value, Stop> {
+        match self.get(r)? {
+            Contents::Boxed(inner) | Contents::Iface(_, inner) => Ok(inner.clone()),
+            other => Err(Stop::Bug(format!("a box that is {other:?}"))),
+        }
+    }
+
+    /// [`Self::release_except`] at box `r`, its part `rest` further in.
+    fn release_box_except(&mut self, r: ObjRef, rest: &[Projection]) -> Result<(), Stop> {
+        if self.count(r) > 1 {
+            let mut inner = self.unboxed(r)?;
+            for step in rest {
+                inner = match (step, inner) {
+                    (Projection::Field { index, .. }, Value::Parts(mut parts)) => {
+                        parts.swap_remove(*index as usize)
+                    }
+                    (Projection::Payload { index, boxed, .. }, Value::Variant(_, mut parts)) => {
+                        match parts.swap_remove(*index as usize) {
+                            Value::Obj(r) if *boxed => self.unboxed(r)?,
+                            part => part,
+                        }
+                    }
+                    (Projection::Inside(_), Value::Obj(r)) => self.unboxed(r)?,
+                    _ => return Err(Stop::Bug("a part along no path".into())),
+                };
+            }
+            self.retain_held(&inner)?;
+            return self.release_held(Value::Obj(r));
+        }
+        let slot = &mut self.slots[r.index as usize];
+        if slot.generation != r.generation {
+            return Err(Stop::Bug("an object released after it was freed".into()));
+        }
+        let contents = slot.contents.take().expect("a counted box is live");
+        slot.generation += 1;
+        self.free.push(r.index);
+        self.live -= 1;
+        if let Some(tally) = &self.tally {
+            let mut counts = tally.get();
+            counts.releases += 1;
+            tally.set(counts);
+        }
+        match contents {
+            Contents::Boxed(inner) | Contents::Iface(_, inner) => self.release_except(inner, rest),
+            other => Err(Stop::Bug(format!("a box that is {other:?}"))),
+        }
     }
 
     /// Whether object `r` is still live: a `Weak`'s question.

@@ -143,7 +143,10 @@ fn assigned_before_read(body: &Body) -> Result<(), Invalid> {
         for statement in &block.statements {
             let (place, rvalue) = match statement {
                 Statement::Assign(place, rvalue) => (place, rvalue),
-                Statement::Retain(place) | Statement::Release(place) | Statement::Clear(place) => {
+                Statement::Retain(place)
+                | Statement::Release(place)
+                | Statement::ReleaseExcept(_, place)
+                | Statement::Clear(place) => {
                     place_reads(place).try_for_each(|l| check(&have, l))?;
                     continue;
                 }

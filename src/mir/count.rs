@@ -88,6 +88,7 @@ pub(super) fn count(body: &mut Body, checked: &Checked) {
     let live_in = pass.liveness();
     pass.rewrite(&live_in);
     super::unwind::add_cleanup(body, &live_in);
+    super::except::fuse(body);
     super::unwind::renumber(body);
 }
 
@@ -343,7 +344,10 @@ impl Pass<'_, '_> {
             }
             Statement::Clear(place) => (place.local, false, Vec::new()),
             // A swap exchanges what two places hold: no holder changes.
-            Statement::Retain(_) | Statement::Release(_) | Statement::Swap(..) => {
+            Statement::Retain(_)
+            | Statement::Release(_)
+            | Statement::ReleaseExcept(..)
+            | Statement::Swap(..) => {
                 out.push(statement);
                 return;
             }

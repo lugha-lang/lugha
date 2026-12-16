@@ -92,7 +92,7 @@ fn writes_into(statement: &Statement, local: Local) -> bool {
         }
         Statement::Swap(a, b) => a.local == local || b.local == local,
         // Counting adds these later; none is here yet.
-        Statement::Retain(_) | Statement::Release(_) => false,
+        Statement::Retain(_) | Statement::Release(_) | Statement::ReleaseExcept(..) => false,
     }
 }
 

@@ -116,6 +116,11 @@ impl Rule<'_, '_> {
                 Statement::Release(place) if place.projection.is_empty() => {
                     self.let_go(place.local, "released")?;
                 }
+                // Its part's new holder is the copy already made of it.
+                Statement::ReleaseExcept(local, place) => {
+                    self.read_all(place_reads(place))?;
+                    self.let_go(*local, "released")?;
+                }
                 Statement::Release(place) | Statement::Clear(place) => {
                     self.read_all(place_reads(place))?
                 }
