@@ -2517,6 +2517,14 @@ Printing sites and `==` reach a type's own plain `show`/`eq` too (`show_instance
 
 **Not now:** MIR→LLVM (after structs, counting and unwinding lower); `for`, structs, enums, arrays, strings, counting, `defer`, closures, generics, floats and tasks, each a later step.
 
+### 248. The MIR may build a program, only when asked — milestone 369 (PRP-385)
+
+**Decision:** the user's choice (2026-12-16), approving PRP-385: `lughac build --via=mir` and `lughac run --via=mir` compile a program from its MIR bodies; `--via=ast`, the default, is every other build, and codegen's output for it is unchanged. The MIR path lives in codegen (`src/codegen/from_mir/`, an edge codegen → mir; the MIR never reads codegen) and uses codegen's own `Lowerer` for layouts, symbols, runtime calls and the module-wide passes, its setup and finishing steps shared with the AST path. A program is compiled whole from the MIR or not at all: the first thing not covered yet is `not compiled from the MIR yet: <what>`, exit 2, before any code is made; no function falls back to codegen's. `--via=mir` is refused with `--shared`, `--emit=tokens|ast|mir` and a package's `target/` build. `tests/mir_build.rs` builds, runs and compares every suite program it covers.
+
+**Why:** the MIR decides counting and unwinding with far fewer retains than codegen, and the interpreter can't show what its code costs. Compiling from it behind a flag, compared program by program, tests that without putting the default build at risk. Mixing MIR and codegen bodies in one program would need their calling conventions to agree exactly, where bugs hide.
+
+**Not now:** counting and unwinding from the MIR (the next slice, together, as every counted local has a cleanup block); arrays, boxes, closures, interfaces, tasks and extern C after that; making the MIR the default route, a decision of its own once it covers what codegen does and is measured against it.
+
 ## OPEN — Requires human input before implementation
 
 None.
