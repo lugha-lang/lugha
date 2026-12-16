@@ -53,6 +53,7 @@ pub(super) fn rvalue_reads(rvalue: &Rvalue) -> Vec<Local> {
         | Rvalue::ToFloat(a, _)
         | Rvalue::RefNew(a)
         | Rvalue::RefGet(a)
+        | Rvalue::Format(a, ..)
         | Rvalue::WeakNew(a)
         | Rvalue::WeakGet(a) => operand_reads(a).collect(),
         Rvalue::Slice(a, b, c) => operand_reads(a)

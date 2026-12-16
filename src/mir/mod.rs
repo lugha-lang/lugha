@@ -12,6 +12,7 @@ mod interp_chans;
 mod interp_cycles;
 mod interp_debug;
 mod interp_eval;
+mod interp_format;
 mod interp_heap;
 mod interp_interfaces;
 mod interp_numbers;

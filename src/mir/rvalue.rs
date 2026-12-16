@@ -40,6 +40,9 @@ pub enum Rvalue {
     Global(String),
     /// A closure: the named body's code with the environment given.
     Closure(String, Operand),
+    /// `{x:spec}`: an integer or float of the type formatted by the
+    /// specifier as written, or a string padded by it.
+    Format(Operand, Ty, String),
     /// `Ref.new(v)`: a new box holding `v`, holder and all.
     RefNew(Operand),
     /// `r.get()`: a copy of what the box holds, with a holder of its own.

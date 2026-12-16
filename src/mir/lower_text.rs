@@ -33,9 +33,10 @@ impl Lowerer<'_> {
             let piece = match part {
                 Part::Text(text) if text.is_empty() => continue,
                 Part::Text(text) => Operand::Const(Const::Str(text.clone())),
-                Part::Expr(_, Some(format)) => {
-                    return Err(unsupported("a format spec", format.span));
-                }
+                Part::Expr(e, Some(format)) => match self.formatted(e, &format.text)? {
+                    Some(text) => text,
+                    None => return Ok(None),
+                },
                 Part::Expr(e, None) => match self.display_text(e, "interpolating")? {
                     Some(text) => text,
                     None => return Ok(None),
@@ -53,6 +54,27 @@ impl Lowerer<'_> {
 }
 
 impl Lowerer<'_> {
+    /// `{e:spec}`: a number formatted by the specifier, or anything else's
+    /// text padded by it.
+    fn formatted(&mut self, e: &Expr, spec: &str) -> Value {
+        let ty = self.value_ty(e)?;
+        let value = match ty {
+            Ty::Int(_) | Ty::Float(_) => self.expr(e)?,
+            _ => self.display_text(e, "formatting")?,
+        };
+        let Some(value) = value else {
+            return Ok(None);
+        };
+        let of = match ty {
+            Ty::Int(_) | Ty::Float(_) => ty,
+            _ => Ty::Str,
+        };
+        Ok(Some(self.temp(
+            Ty::Str,
+            Rvalue::Format(value, of, spec.to_string()),
+        )))
+    }
+
     /// `e`'s `Display` text, as printing and interpolation write it: a
     /// number's, `bool`'s or `char`'s text, the string itself, or `show`'s,
     /// through the table for an interface value, else the type's own.
@@ -157,3 +179,7 @@ pub(super) fn float(x: f64, ty: FloatTy) -> Const {
         FloatTy::F64 => Const::Float(x, ty),
     }
 }
+
+#[cfg(test)]
+#[path = "format_tests.rs"]
+mod format_tests;

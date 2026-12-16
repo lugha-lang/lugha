@@ -253,6 +253,7 @@ impl Rule<'_, '_> {
             | Rvalue::ToFloat(a, _)
             | Rvalue::RefNew(a)
             | Rvalue::RefGet(a)
+            | Rvalue::Format(a, ..)
             | Rvalue::WeakNew(a)
             | Rvalue::WeakGet(a) => self.operand(a),
             Rvalue::Slice(a, b, c) => {

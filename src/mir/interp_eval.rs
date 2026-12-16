@@ -28,6 +28,11 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
             Value::Obj(r) => Ok(Value::Fun(Rc::from(name.as_str()), Some(r))),
             other => Err(Stop::Bug(format!("a closure of {other:?}"))),
         },
+        Rvalue::Format(a, of, spec) => {
+            let value = read(frame, heap, a)?;
+            let text = super::interp_format::format(heap, &value, of, spec)?;
+            Ok(heap.alloc(Contents::Text(Rc::from(text))))
+        }
         Rvalue::RefNew(a) => {
             let value = read(frame, heap, a)?;
             Ok(heap.new_cell(value))

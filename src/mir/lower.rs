@@ -393,11 +393,11 @@ mod tests {
     }
 
     #[test]
-    fn format_specs_are_unsupported() {
+    fn comparing_units_is_unsupported_at_its_span() {
         let cases = [(
-            "fun main(console: Console) { let x = 2.5; console.println(\"{x:.1}\"); }",
-            ":.1",
-            "a format spec",
+            "fun main(console: Console) { console.println(() < ()); }",
+            "() < ()",
+            "an operator on this type",
         )];
         for (src, at, what) in cases {
             let e = lowered(src).unwrap_err();

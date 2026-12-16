@@ -85,6 +85,7 @@ fn rvalue_may_panic(rvalue: &Rvalue) -> bool {
         | Rvalue::ToFloat(a, _)
         | Rvalue::RefNew(a)
         | Rvalue::RefGet(a)
+        | Rvalue::Format(a, ..)
         | Rvalue::WeakNew(a)
         | Rvalue::WeakGet(a) => operand(a),
         Rvalue::Len(place) | Rvalue::Pop(place, _) => indexes(place),

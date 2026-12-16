@@ -39,6 +39,14 @@ impl Lowerer<'_> {
             ExprKind::Float(x) => self.float_literal(expr, *x),
             ExprKind::Str(text) => Ok(Some(Operand::Const(Const::Str(text.clone())))),
             ExprKind::Interp(parts, _) => self.interpolation(parts),
+            // `format`: its template's parts, lowered as interpolation.
+            ExprKind::Format(call) => {
+                let pieces = crate::template::pieces(&call.template)
+                    .expect("the checker accepted the template");
+                let exact = crate::check::template_exact(call);
+                let parts = crate::template::parts(&pieces, &call.args, call.template_span, exact);
+                self.interpolation(&parts)
+            }
             ExprKind::Bool(b) => Ok(Some(Operand::Const(Const::Bool(*b)))),
             ExprKind::Char(code) => {
                 let c = char::from_u32(*code).expect("the lexer took only scalar values");
@@ -472,7 +480,6 @@ pub(super) fn binary(op: ast::BinOp) -> Option<BinOp> {
 /// How an expression the MIR doesn't lower yet is named.
 fn describe(kind: &ExprKind) -> &'static str {
     match kind {
-        ExprKind::Format(_) => "`format`",
         ExprKind::Try(_) => "`?`",
         ExprKind::Closure(_) => "a closure",
         ExprKind::StructLit(_) => "a collection literal",
