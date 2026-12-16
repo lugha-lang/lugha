@@ -51,6 +51,8 @@ pub(super) struct ScopeRec {
     /// Whether the deadline is still to fire: its body runs, and it hasn't
     /// passed.
     pub timed: bool,
+    /// `independent(f)`'s `f`, which each failing task runs.
+    pub handler: Option<Value>,
 }
 
 /// The root scope, which `main` may take.
@@ -73,6 +75,7 @@ impl ScopeRec {
             room: Vec::new(),
             deadline: None,
             timed: false,
+            handler: None,
         }
     }
 }
@@ -244,6 +247,7 @@ impl Run<'_, '_> {
             typed,
             limit,
             deadline,
+            handler,
         } = op
         {
             let mut args = args.iter();
@@ -260,6 +264,15 @@ impl Run<'_, '_> {
                 None => None,
             };
             let deadline = self.deadline(own);
+            let handler = match handler {
+                true => {
+                    let f = (args.next().cloned())
+                        .ok_or_else(|| Stop::Bug("a scope without its handler".into()))?;
+                    self.heap.retain(&f)?;
+                    Some(f)
+                }
+                false => None,
+            };
             let s = self.sched.scopes.len();
             self.sched.scopes.push(ScopeRec {
                 owner: self.sched.current,
@@ -275,6 +288,7 @@ impl Run<'_, '_> {
                 room: Vec::new(),
                 deadline,
                 timed: deadline.is_some(),
+                handler,
             });
             self.cur().scopes.push(s);
             return self.complete(dest, next, Value::Int(s as i128));
@@ -301,7 +315,7 @@ impl Run<'_, '_> {
                 if let Some((_, kind)) = self.sched.scopes[s].failed.take() {
                     self.heap.release(kind)?;
                 }
-                self.scope_pop(s);
+                self.scope_pop(s)?;
                 self.complete(dest, next, Value::Unit)
             }
             _ => self.scope_exit(s, args.get(1), dest, next),
@@ -309,8 +323,11 @@ impl Run<'_, '_> {
     }
 
     /// Ends `s` as the running task's scope; a cancellation it made is over.
-    fn scope_pop(&mut self, s: usize) {
+    fn scope_pop(&mut self, s: usize) -> Result<(), Stop> {
         self.sched.scopes[s].timed = false;
+        if let Some(f) = self.sched.scopes[s].handler.take() {
+            self.heap.release(f)?;
+        }
         let task = self.cur();
         task.scopes.retain(|&at| at != s);
         if task
@@ -320,6 +337,7 @@ impl Run<'_, '_> {
         {
             task.cancelled = None;
         }
+        Ok(())
     }
 
     /// The scope ends: `Err` with its failure, else `Ok` with `value`. A
@@ -332,7 +350,7 @@ impl Run<'_, '_> {
         next: BlockId,
     ) -> Result<Flow, Stop> {
         let failed = self.sched.scopes[s].failed.take();
-        self.scope_pop(s);
+        self.scope_pop(s)?;
         if self.cur().cancelled.is_some() {
             if let Some((_, kind)) = failed {
                 self.heap.release(kind)?;

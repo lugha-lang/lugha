@@ -91,6 +91,9 @@ pub(super) struct Task<'a> {
     pub shield: super::interp_time::Shield,
     /// Its actor, when it is one's task.
     pub actor: Option<Box<super::interp_actors::Actor>>,
+    /// How it ended, while its scope's `independent(f)` handler runs,
+    /// and what the handler's frame was lent.
+    pub handled: Option<(Outcome, Vec<Value>)>,
 }
 
 impl<'a> Task<'a> {
@@ -115,6 +118,7 @@ impl<'a> Task<'a> {
             selected: None,
             shield: Default::default(),
             actor: None,
+            handled: None,
         }
     }
 }

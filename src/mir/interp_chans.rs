@@ -151,8 +151,11 @@ impl Run<'_, '_> {
     ) -> Result<Flow, Stop> {
         let point = !again && self.cancel_due();
         let value = match op {
-            Op::ChanNew | Op::ChanUnbounded => {
+            Op::ChanNew | Op::ChanUnbounded | Op::RingNew => {
                 let cap = match args.first() {
+                    Some(Value::Int(n)) if *op == Op::RingNew && *n < 1 => {
+                        return Err(Stop::Panic("a ring holds at least one value".into()));
+                    }
                     Some(Value::Int(n)) if *n < 0 => {
                         return Err(Stop::Panic("a channel's capacity can't be negative".into()));
                     }

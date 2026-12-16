@@ -203,11 +203,19 @@ impl Lowerer<'_> {
     }
 }
 
-/// The runtime's operation a `Console`'s read is.
-pub(super) fn stdin_op(key: &str) -> Option<super::Op> {
-    match key {
-        "$prelude.Console.read_line" => Some(super::Op::ReadLine),
-        "$prelude.Console.read_bytes" => Some(super::Op::ReadBytes),
-        _ => None,
+impl Lowerer<'_> {
+    /// A `Console`'s reads, and `flush`, which writes nothing more here:
+    /// what is printed goes out as it is printed.
+    pub(super) fn console_call(&mut self, call: &Expr, key: &str) -> Option<Value> {
+        let op = match key {
+            "$prelude.Console.read_line" => super::Op::ReadLine,
+            "$prelude.Console.read_bytes" => super::Op::ReadBytes,
+            "$prelude.Console.flush" => return Some(Ok(Some(super::lower::unit()))),
+            _ => return None,
+        };
+        Some(
+            self.value_ty(call)
+                .map(|ty| Some(self.rt(op, Vec::new(), ty))),
+        )
     }
 }

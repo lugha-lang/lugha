@@ -167,3 +167,7 @@ impl Lowerer<'_> {
         self.expr(&arm.body)
     }
 }
+
+#[cfg(test)]
+#[path = "rings_tests.rs"]
+mod tests;

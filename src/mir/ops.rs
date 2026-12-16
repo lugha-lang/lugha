@@ -11,6 +11,9 @@ pub enum Op {
     ChanNew,
     /// `Chan<T>.unbounded()`: `()`, giving the two ends.
     ChanUnbounded,
+    /// `Ring<T>.new(n)`: `(slots)`, giving `(RingSender<T>, Receiver<T>)`:
+    /// a channel of `n` places whose writing end only tries to send.
+    RingNew,
     /// `tx.send(v)`: `(tx, v)`; waits while the channel is full.
     Send,
     /// `tx.try_send(v)`: `(tx, v)`, giving `TrySend<T>`; never waits.
@@ -66,13 +69,15 @@ pub enum Op {
     /// `independent` when a task's failure doesn't fail it, and `typed`
     /// for `scope<E>`, whose failure holds a task's error as it is, where
     /// another scope's holds it as an `Error`. Its arguments: `limit`'s
-    /// count, then `deadline`'s milliseconds, each when it has one.
+    /// count, then `deadline`'s milliseconds, then `independent(f)`'s
+    /// `f`, each when it has one.
     ScopeEnter {
         name: String,
         independent: bool,
         typed: bool,
         limit: bool,
         deadline: Option<Deadline>,
+        handler: bool,
     },
     /// `s.remaining()`: `(scope)`, giving `Option<i64>`.
     Remaining,
@@ -137,6 +142,7 @@ impl Op {
         let name = match self {
             Op::ChanNew => "chan_new",
             Op::ChanUnbounded => "chan_unbounded",
+            Op::RingNew => "ring_new",
             Op::Send => "send",
             Op::TrySend => "try_send",
             Op::Recv => "recv",
@@ -163,8 +169,13 @@ impl Op {
                 typed,
                 limit,
                 deadline,
+                handler,
             } => {
-                let word = if *independent { " independent" } else { "" };
+                let word = match (independent, handler) {
+                    (_, true) => " independent(f)",
+                    (true, false) => " independent",
+                    (false, false) => "",
+                };
                 let typed = if *typed { " typed" } else { "" };
                 let limit = if *limit { " limit" } else { "" };
                 let deadline = match deadline {

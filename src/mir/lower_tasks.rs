@@ -74,6 +74,7 @@ impl Lowerer<'_> {
     /// `scope s word… { body }`.
     pub fn scope_expr(&mut self, expr: &Expr, scope: &ScopeExpr) -> Value {
         let (mut independent, mut limit, mut deadline) = (false, None, None);
+        let mut handler = None;
         // The values are evaluated in written order, as the scope starts.
         for word in &scope.words {
             let value = |this: &mut Self, arg: &Expr| -> Value {
@@ -82,6 +83,15 @@ impl Lowerer<'_> {
             };
             match (word.name.name.as_str(), &word.arg) {
                 ("independent", None) => independent = true,
+                // `independent(f)`: each failure goes to `f`.
+                ("independent", Some(f)) => {
+                    let ty = self.value_ty(f)?;
+                    let Some(value) = self.expr(f)? else {
+                        return Ok(None);
+                    };
+                    independent = true;
+                    handler = Some(self.settle(value, &[], ty));
+                }
                 // One thread runs everything here: pinning changes nothing.
                 ("pinned", None) => {}
                 ("limit", Some(n)) => match value(self, n)? {
@@ -115,10 +125,12 @@ impl Lowerer<'_> {
             typed: scope.error.is_some(),
             limit: limit.is_some(),
             deadline: deadline.as_ref().map(|(kind, _)| *kind),
+            handler: handler.is_some(),
         };
         let args = limit
             .into_iter()
             .chain(deadline.map(|(_, ms)| ms))
+            .chain(handler)
             .collect();
         let s = self.local(Ty::Scope, Some(name.clone()));
         self.rt_into(enter, args, s);
@@ -292,9 +304,7 @@ impl Lowerer<'_> {
             Some(YIELD) => Op::Yield,
             Some(k) if k == crate::check::CHAN_NEW => Op::ChanNew,
             Some(k) if k == crate::check::CHAN_UNBOUNDED => Op::ChanUnbounded,
-            Some(k) if k == crate::check::RING_NEW => {
-                return Some(Err(unsupported("a ring", call.span)));
-            }
+            Some(k) if k == crate::check::RING_NEW => Op::RingNew,
             _ => {
                 let ExprKind::Field(base, name) = &callee.kind else {
                     return None;
@@ -334,8 +344,8 @@ impl Lowerer<'_> {
             (Type::Task(_), "cancel") => Op::Cancel,
             (Type::Task(_), "name") => Op::Name,
             (Type::Chan(End::Send, _), "send") => Op::Send,
-            (Type::Chan(End::Send, _), "try_send") => Op::TrySend,
-            (Type::Chan(End::Send, _), "close") => Op::Close,
+            (Type::Chan(End::Send | End::Ring, _), "try_send") => Op::TrySend,
+            (Type::Chan(End::Send | End::Ring, _), "close") => Op::Close,
             (Type::Chan(End::Recv, _), "recv" | "next") => Op::Recv,
             (Type::Chan(End::Recv, _), "try_recv") => Op::TryRecv,
             _ => return None,

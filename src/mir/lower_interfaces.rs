@@ -66,6 +66,11 @@ impl Lowerer<'_> {
         let Type::Interface(key, args) = to else {
             unreachable!("checked: a table is of an interface")
         };
+        // Calls on a `Console` lower to the built-in printing and reading,
+        // so a program's own would be passed over.
+        if key == super::lower::CONSOLE {
+            return Err(unsupported("a program's own `Console`", at.span));
+        }
         if matches!(ty, Type::Fun(..) | Type::Actor(..)) {
             return Err(unsupported(
                 &format!("a `{ty}` as an interface value"),

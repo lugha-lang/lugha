@@ -280,9 +280,8 @@ impl Lowerer<'_> {
         if let Some((newline, stderr)) = print_newline(&key) {
             return self.print(call, callee, args, (newline, stderr));
         }
-        if let Some(op) = super::lower_builtins::stdin_op(&key) {
-            let ty = self.value_ty(call)?;
-            return Ok(Some(self.rt(op, Vec::new(), ty)));
+        if let Some(value) = self.console_call(call, &key) {
+            return value;
         }
         // `geo.two()` names a function in a module, not a variant.
         if !self.funs.contains_key(key.as_str())

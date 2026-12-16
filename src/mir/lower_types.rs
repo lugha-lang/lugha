@@ -105,7 +105,8 @@ pub(super) fn convert(ty: &Type, span: Span) -> Result<Option<Ty>, Unsupported> 
         Type::Task(inner) => Ok(Some(Ty::Task(Box::new(
             convert(inner, span)?.unwrap_or(Ty::Unit),
         )))),
-        Type::Chan(crate::check::End::Send, inner) => {
+        // A ring's writing end is a channel's sender that only tries.
+        Type::Chan(crate::check::End::Send | crate::check::End::Ring, inner) => {
             Ok(Some(Ty::Sender(Box::new(value(inner, span)?))))
         }
         Type::Chan(crate::check::End::Recv, inner) => {

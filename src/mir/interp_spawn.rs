@@ -90,6 +90,16 @@ impl Run<'_, '_> {
     /// The running task, a spawned one, has ended: its joiners and scope
     /// see how.
     pub(super) fn task_done(&mut self, outcome: Outcome) -> Result<Flow, Stop> {
+        // A handler's frame ended: the task's own outcome stands. Else a
+        // failure in an `independent(f)` scope runs the handler first.
+        let outcome = if self.cur().handled.is_some() {
+            self.handled(outcome)?
+        } else {
+            match self.run_handler(outcome)? {
+                Ok(flow) => return Ok(flow),
+                Err(outcome) => outcome,
+            }
+        };
         self.actor_ended(matches!(outcome, Outcome::Panicked(_)))?;
         let current = self.sched.current;
         let task = &mut self.sched.tasks[current];

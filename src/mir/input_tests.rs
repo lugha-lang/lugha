@@ -70,3 +70,26 @@ fn reads_print_as_runtime_calls() {
         assert!(printed.contains(pin), "{pin:?} in\n{printed}");
     }
 }
+
+#[test]
+fn flush_writes_nothing_more_as_printing_goes_out_at_once() {
+    let src = "fun main(console: Console) {\n    console.print(\"a\");\n    console.flush();\n    console.println(\"b\");\n}\n";
+    assert_eq!(crate::mir::test_util::ran(src), ("ab\n".into(), 0));
+}
+
+#[test]
+fn a_programs_own_console_is_unsupported() {
+    let src = "struct Quiet { n: i64 }\n\
+               impl Console for Quiet {\n\
+               fun print(self, x: Display) {}\n\
+               fun println(self, x: Display) {}\n\
+               fun eprint(self, x: Display) {}\n\
+               fun eprintln(self, x: Display) {}\n\
+               fun read_line(self): Result<Option<string>, string> = Ok(None);\n\
+               fun read_bytes(self): Result<u8[], string> = Ok([]);\n\
+               fun flush(self) {}\n}\n\
+               fun greet(console: Console) { console.println(\"hi\"); }\n\
+               fun main(console: Console) { greet(Quiet { n: 1 }); }\n";
+    let what = crate::mir::test_util::lowered(src).err().map(|e| e.what);
+    assert_eq!(what.as_deref(), Some("a program's own `Console`"));
+}

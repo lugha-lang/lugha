@@ -14,6 +14,7 @@ mod interp_cycles;
 mod interp_debug;
 mod interp_eval;
 mod interp_format;
+mod interp_handler;
 mod interp_heap;
 mod interp_input;
 mod interp_interfaces;
