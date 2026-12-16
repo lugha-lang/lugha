@@ -59,27 +59,22 @@ impl Lowerer<'_> {
         if key == super::lower::CONSOLE {
             return Err(unsupported("a program's own `Console`", at));
         }
-        if matches!(ty, Type::Fun(..) | Type::Actor(..)) {
-            return Err(unsupported(&format!("a `{ty}` as an interface value"), at));
-        }
         let mut methods = Vec::new();
         for m in self.checked.interfaces[key].methods_at(args) {
             let owner_args: Vec<Type> = m.owner_args.iter().map(|a| self.concrete(a)).collect();
-            let Some((target, targs)) = self.item_of(ty, &m.owner, &owner_args, &m.name) else {
-                return Err(unsupported(
-                    &format!("the method `{}` of `{ty}` as `{to}`", m.name),
-                    at,
-                ));
+            let item = (m.owner.as_str(), owner_args.as_slice(), m.name.as_str());
+            let body = match ty {
+                // A function value's `call`: through the pair its box holds.
+                Type::Fun(..) if m.name == "call" => self.fun_call_slot(ty, at)?,
+                // An actor's handle: a message running its state's item.
+                Type::Actor(k, targs) => {
+                    let state = Type::Struct(k.clone(), targs.clone());
+                    let run = self.slot_item(&state, item, to, at)?;
+                    self.send_slot(ty, &m, run, at)?
+                }
+                _ => self.slot_item(ty, item, to, at)?,
             };
-            let callable = &self.funs[&target];
-            if callable.block.len() != targs.len() || !callable.decl.type_params.is_empty() {
-                return Err(unsupported("a generic method in a table", at));
-            }
-            methods.push((m.name.clone(), body_name(&target, callable, &targs)));
-            let instance = (target, targs);
-            if !self.called.contains(&instance) {
-                self.called.push(instance);
-            }
+            methods.push((m.name.clone(), body));
         }
         // A type without a debug form the MIR shows has none here either:
         // only a debug of the interface value would need it.
@@ -93,6 +88,33 @@ impl Lowerer<'_> {
             methods,
         });
         Ok(name)
+    }
+
+    /// The body a value of `ty` runs for interface `owner`'s item `name`
+    /// at `owner_args`, lowered with the program.
+    fn slot_item(
+        &mut self,
+        ty: &Type,
+        (owner, owner_args, name): (&str, &[Type], &str),
+        to: &Type,
+        at: Span,
+    ) -> Result<String, Unsupported> {
+        let Some((target, targs)) = self.item_of(ty, owner, owner_args, name) else {
+            return Err(unsupported(
+                &format!("the method `{name}` of `{ty}` as `{to}`"),
+                at,
+            ));
+        };
+        let callable = &self.funs[&target];
+        if callable.block.len() != targs.len() || !callable.decl.type_params.is_empty() {
+            return Err(unsupported("a generic method in a table", at));
+        }
+        let body = body_name(&target, callable, &targs);
+        let instance = (target, targs);
+        if !self.called.contains(&instance) {
+            self.called.push(instance);
+        }
+        Ok(body)
     }
 
     /// The function a value of `ty` runs for item `name` of interface

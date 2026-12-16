@@ -93,16 +93,26 @@ impl Lowerer<'_> {
             }
             _ => {}
         }
-        let Type::Actor(_, targs) = self.checked_ty(base) else {
+        let Type::Actor(actor, targs) = self.checked_ty(base) else {
             unreachable!("checked: a message's receiver is a handle")
         };
-        let Some(key) = self.checked.callees.get(&call.id).cloned() else {
-            return Err(super::lower::unsupported(
-                "a message to a method an interface gives",
-                call.span,
-            ));
-        };
         let targs: Vec<Type> = targs.iter().map(|t| self.concrete(t)).collect();
+        let (key, targs) = match self.checked.callees.get(&call.id).cloned() {
+            Some(key) => (key, targs),
+            // Through a bound (`T: Store` at the actor): the state's item,
+            // the block's method or the interface's default.
+            None => {
+                let missing = || {
+                    super::lower::unsupported("a message to a method an interface gives", call.span)
+                };
+                let (interface, iargs) =
+                    (self.checked.nominal_calls.get(&call.id).cloned()).ok_or_else(missing)?;
+                let iargs: Vec<Type> = iargs.iter().map(|t| self.concrete(t)).collect();
+                let state = Type::Struct(actor, targs);
+                self.item_of(&state, &interface, &iargs, name)
+                    .ok_or_else(missing)?
+            }
+        };
         let callable = &self.funs[&key];
         let body = super::lower_calls::body_name(&key, callable, &targs);
         let mutates = callable.decl.receiver.as_ref().is_some_and(|r| r.mutable);

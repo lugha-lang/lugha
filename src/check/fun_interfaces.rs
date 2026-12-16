@@ -35,7 +35,7 @@ pub(super) fn is_fun_key(key: &str) -> bool {
 }
 
 /// The key of the prelude's function interface for `arity` parameters.
-pub(super) fn fun_interface_key(arity: usize) -> String {
+pub fn fun_interface_key(arity: usize) -> String {
     format!("$prelude.{PREFIX}{arity}")
 }
 

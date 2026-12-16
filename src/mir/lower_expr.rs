@@ -19,13 +19,12 @@ impl Lowerer<'_> {
                 .expect("a spawn binds what it evaluates first");
             return Ok(Some(Operand::Place(place)));
         }
-        if !self.unconverted.contains(&expr.id)
-            && let Some(to @ crate::check::Type::Interface(..)) =
-                self.checked.conversions.get(&expr.id)
-        {
-            return self.converted(expr, &to.clone());
+        match self.checked.conversions.get(&expr.id) {
+            Some(to) if !self.unconverted.contains(&expr.id) => {
+                self.converted_to(expr, &to.clone())
+            }
+            _ => self.plain(expr),
         }
-        self.plain(expr)
     }
 
     /// Lowers `expr` as its own type, any conversion aside.
@@ -216,6 +215,9 @@ impl Lowerer<'_> {
         if let Some(op) = self.checked.derive_calls.get(&call.id) {
             return self.derive_call(call, &op.clone(), args);
         }
+        if self.called_through_call(callee) {
+            return self.call(call, &crate::check::through_call(call, callee), args);
+        }
         if let Some(value) = self.float_from_bits(call, callee, args) {
             return value;
         }
@@ -268,7 +270,7 @@ impl Lowerer<'_> {
             if let Some(variant) = self.constructed_variant(callee) {
                 return self.construct(call, &variant, args);
             }
-            if matches!(self.checked_ty(callee), crate::check::Type::Fun(..)) {
+            if self.is_function_value(callee) {
                 return self.call_value(call, callee, args);
             }
             let what = match callee.kind {

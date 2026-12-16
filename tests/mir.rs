@@ -402,3 +402,78 @@ fn a_program_reaching_the_system_lowers_but_never_runs() {
         Interpreted::NeedsSystem("`main` taking a `Fs`".into())
     );
 }
+
+/// Function values, a callable struct and an actor behind interfaces.
+const WRAPPED: &str = r#"interface Pricing: fun(i64): i64 {}
+
+interface Named {
+    fun name(self): string;
+}
+
+interface Job: fun(): i64 + Named {}
+
+struct Answer {}
+
+impl Named for Answer {
+    fun name(self): string = "answer";
+}
+
+impl fun(): i64 for Answer {
+    fun call(self): i64 = 42;
+}
+
+impl Job for Answer {}
+
+struct Scale { k: i64 }
+
+impl fun(i64): i64 for Scale {
+    fun call(self, x: i64): i64 = x * self.k;
+}
+
+interface Counter {
+    fun add(mut self, n: i64);
+    fun total(self): i64;
+    fun twice(self): i64 = self.total() * 2;
+}
+
+actor Tally { n: i64 }
+
+impl Counter for Tally {
+    fun add(mut self, n: i64) { self.n += n; }
+    fun total(self): i64 = self.n;
+}
+
+fun total(rule: Pricing, xs: i64[]): i64 {
+    let mut sum = 0;
+    for x of xs {
+        sum += rule(x);
+    }
+    sum
+}
+
+fun apply(f: fun(i64): i64, x: i64): i64 = f(x);
+
+fun main(console: Console, root: Scope) {
+    let rate = 3;
+    console.println(total(fun(x: i64): i64 = x * rate, [1, 2]));
+    let job: Job = Answer {};
+    console.println("{job.name()}: {job()}");
+    let s = Scale { k: 4 };
+    console.println("{s(2)} {apply(s, 3)}");
+    let mut c: Counter = root.spawn(Tally { n: 0 });
+    c.add(5);
+    console.println("{c.total()} {c.twice()}");
+}
+"#;
+
+#[test]
+fn functions_callable_structs_and_actors_as_interfaces_run_as_compiled() {
+    let dir = cli::TempDir::with(&[("main.la", WRAPPED.as_bytes())]);
+    assert_eq!(
+        interpret(&dir.0.join("main.la")),
+        Interpreted::Ran {
+            stdout: "9\nanswer: 42\n8 12\n5 10\n".into(),
+            code: 0
+        }
+    );
+}

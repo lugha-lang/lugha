@@ -130,6 +130,12 @@ pub(super) fn convert(ty: &Type, span: Span) -> Result<Option<Ty>, Unsupported> 
                 Box::new(convert(ret, span)?.unwrap_or(Ty::Unit)),
             )))
         }
+        // One function's own type is a function value here: its pair is
+        // called through, which behaves as calling its code directly.
+        Type::Own(own) => convert(
+            &Type::Fun(own.params.clone(), Box::new(own.ret.clone())),
+            span,
+        ),
         other => Err(unsupported(&format!("a value of type `{other}`"), span)),
     }
 }
