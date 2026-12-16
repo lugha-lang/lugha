@@ -228,12 +228,14 @@ mod tests {
                     ty: I64,
                     name: None,
                     counted: false,
+                    borrows: None,
                 };
                 locals
             ],
             blocks,
             frame_bytes: 0,
             mutable: Vec::new(),
+            owned: Vec::new(),
             env: Vec::new(),
         }
     }

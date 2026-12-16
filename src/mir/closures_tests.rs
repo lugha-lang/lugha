@@ -78,12 +78,13 @@ fn a_closure_letting_go_of_a_capture_is_rejected() {
 
 #[test]
 fn copying_a_whole_array_on_each_step_counts_toward_the_limit() {
-    // Each call copies the caller's array before pushing: quadratic work
+    // Through a function value, which never hands its argument over,
+    // each call copies the caller's array before pushing: quadratic work
     // in few steps, which ends as too long rather than running for hours.
     let src = "struct Bag { items: i64[] }\n\
                fun insert(b: Bag, k: i64): Bag { let mut out = b; out.items.push(k); out }\n\
-               fun main(console: Console) { let mut bag = Bag { items: [] }; \
-               for k in 0..100000 { bag = insert(bag, k); } console.println(bag.items.len); }";
+               fun main(console: Console) { let mut bag = Bag { items: [] }; let f = insert; \
+               for k in 0..100000 { bag = f(bag, k); } console.println(bag.items.len); }";
     let started = std::time::Instant::now();
     let mut out = Vec::new();
     let stop = crate::mir::run(&bodies(src), &mut out, Default::default());

@@ -9,10 +9,12 @@ fn each_instance_is_its_own_body_and_runs_as_compiled_code() {
         names,
         [
             "main",
-            "flip<i64, string>",
-            "flip<string, i64>",
             "size<string>",
-            "size<f64>"
+            "size<f64>",
+            // `flip` keeps its parameter: direct calls reach its owning
+            // instance.
+            "flip<i64, string>.$own",
+            "flip<string, i64>.$own"
         ]
     );
     let printed = "one\none\n2\n1\nNode(Leaf, \"x\", Node(Leaf, \"y\", Leaf))\n";
@@ -30,7 +32,10 @@ fn an_instance_at_a_string_counts_where_one_at_an_integer_does_not() {
         rest[..rest.find("\nfun ").unwrap_or(rest.len())].to_string()
     };
     assert!(!body("keep<i64>").contains("retain"), "{text}");
-    assert!(body("keep<string>").contains("retain"), "{text}");
+    // At a string, `keep` takes `x` over and moves it into `y`; the caller
+    // hands it a fresh value.
+    assert!(body("keep<string>.$own").contains("= move _1"), "{text}");
+    assert!(text.contains("call own keep<string>.$own(move _"), "{text}");
     assert_eq!(ran(src), ("1\nab\n".into(), 0));
 }
 

@@ -284,9 +284,9 @@ impl<'a> Run<'a, '_> {
                     _ => None,
                 };
                 match callee {
-                    Callee::Value(_) | Callee::Fn(_) | Callee::Dynamic(_) => {
+                    Callee::Value(_) | Callee::Fn(_) | Callee::Own { .. } | Callee::Dynamic(_) => {
                         let key = match (callee, &key) {
-                            (Callee::Fn(key), _) => key.as_str(),
+                            (Callee::Fn(key) | Callee::Own { name: key, .. }, _) => key.as_str(),
                             (_, Some(name)) => name,
                             _ => unreachable!("a value's key was read above"),
                         };

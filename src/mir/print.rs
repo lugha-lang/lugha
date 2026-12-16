@@ -300,6 +300,7 @@ fn terminator(terminator: &Terminator) -> String {
         } => {
             let name = match callee {
                 Callee::Fn(key) => key.clone(),
+                Callee::Own { name, .. } => format!("own {name}"),
                 Callee::Print { newline, stderr } => {
                     let e = if *stderr { "e" } else { "" };
                     let ln = if *newline { "ln" } else { "" };

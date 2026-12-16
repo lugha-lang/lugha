@@ -32,7 +32,8 @@ impl Lowerer<'_> {
             let fail = self.block();
             let bindings = self.test(&place, &ty, &arm.pattern, fail)?;
             self.scopes.push(Vec::new());
-            self.bind_all(bindings);
+            let lent = self.lent_by(&place, arm);
+            self.bind_all(bindings, lent);
             let guarded = match &arm.guard {
                 Some(guard) => self.guard(guard, fail),
                 None => Ok(true),
@@ -71,7 +72,7 @@ impl Lowerer<'_> {
         let (fail, join) = (self.block(), self.block());
         let bindings = self.test(&place, &ty, &if_let.pattern, fail)?;
         self.scopes.push(Vec::new());
-        self.bind_all(bindings);
+        self.bind_all(bindings, None);
         let value = self.block_value(&if_let.then);
         self.scopes.pop();
         self.arm_value(value?, result, join);
@@ -114,7 +115,7 @@ impl Lowerer<'_> {
             defers: self.defers.len(),
         });
         self.scopes.push(Vec::new());
-        self.bind_all(bindings);
+        self.bind_all(bindings, None);
         let value = self.scoped(body);
         self.scopes.pop();
         self.loops.pop();
@@ -137,7 +138,7 @@ impl Lowerer<'_> {
         };
         let fail = self.block();
         let bindings = self.test(&place, &ty, pattern, fail)?;
-        self.bind_all(bindings);
+        self.bind_all(bindings, None);
         let after = self.current;
         self.current = Some(fail);
         match else_ {
@@ -263,9 +264,17 @@ impl Lowerer<'_> {
     }
 
     /// Copies each binding into a new local, in the current scope.
-    fn bind_all(&mut self, bindings: Bindings) {
+    fn bind_all(&mut self, bindings: Bindings, lent: Option<(Local, Vec<String>)>) {
         for (name, place, ty) in bindings {
             let local = self.local(ty, Some(name.clone()));
+            // Borrowed from the matched local, unless the arm's own (`mut`).
+            if let Some((from, own)) = &lent
+                && place.local == *from
+                && !own.contains(&name)
+                && self.locals[local.0 as usize].counted
+            {
+                self.locals[local.0 as usize].borrows = Some(*from);
+            }
             self.assign_local(local, Rvalue::Use(Operand::Place(place)));
             self.bind(&name, local);
         }

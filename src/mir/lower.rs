@@ -35,16 +35,17 @@ pub fn lower(
     let (mut bodies, called, mut tables) =
         super::lower_consts::const_bodies(units, checked, &funs, sources)?;
     // Instances to lower: a function's key and its type arguments.
-    let mut queue: Vec<(String, Vec<Type>)> = vec![("main".to_string(), Vec::new())];
+    // An owning instance (`f.$own`) is marked `true`.
+    let mut queue: Vec<(String, Vec<Type>, bool)> = vec![("main".to_string(), Vec::new(), false)];
     let mut seen = vec!["main".to_string()];
     for (key, args) in called {
         let name = super::lower_calls::body_name(&key, &funs[&key], &args);
         if !seen.contains(&name) {
             seen.push(name);
-            queue.insert(0, (key, args));
+            queue.insert(0, (key, args, false));
         }
     }
-    while let Some((key, args)) = queue.pop() {
+    while let Some((key, args, own)) = queue.pop() {
         let callable = &funs[&key];
         let decl = callable.decl;
         let mut lowerer = Lowerer::new(checked, &funs, sources);
@@ -58,7 +59,12 @@ pub fn lower(
         let receiver = (callable.owner.as_ref())
             .filter(|_| decl.receiver.is_some())
             .map(|(ty, _)| lowerer.concrete(ty));
-        let name = super::lower_calls::body_name(&key, callable, &args);
+        let mut name = super::lower_calls::body_name(&key, callable, &args);
+        lowerer.hands_over = true;
+        if own {
+            name.push_str(OWN);
+            lowerer.kept = checked.keeps[&key].clone();
+        }
         lowerer.name = name.clone();
         let body = lowerer.function(&name, decl, receiver)?;
         // The interpreter hands `main` a `Console`, the root scope and
@@ -79,11 +85,15 @@ pub fn lower(
         if key == "main" {
             lowerer.real_capabilities(decl, &body)?;
         }
-        for (key, args) in lowerer.called {
-            let name = super::lower_calls::body_name(&key, &funs[&key], &args);
+        let owning = lowerer.owning.into_iter().map(|i| (i, true));
+        for ((key, args), own) in lowerer.called.into_iter().map(|i| (i, false)).chain(owning) {
+            let mut name = super::lower_calls::body_name(&key, &funs[&key], &args);
+            if own {
+                name.push_str(OWN);
+            }
             if !seen.contains(&name) {
                 seen.push(name);
-                queue.insert(0, (key, args));
+                queue.insert(0, (key, args, own));
             }
         }
         bodies.push(body);
@@ -163,7 +173,18 @@ pub(super) struct Lowerer<'a> {
     /// Calls whose result isn't their expression's type, by id: a map's
     /// `$entry` at `m[k]`, which gives a `Result`.
     pub returns: HashMap<crate::ast::ExprId, Ty>,
+    /// Whether a direct call of a function keeping a parameter reaches its
+    /// owning instance: in a function's body, not a closure's or a
+    /// constant's.
+    pub hands_over: bool,
+    /// The owning instances this body calls.
+    pub owning: Vec<(String, Vec<Type>)>,
+    /// In an owning instance, which slots it keeps, receiver first.
+    pub kept: Vec<bool>,
 }
+
+/// The suffix of an owning instance's name (`insert.$own`).
+pub(super) const OWN: &str = ".$own";
 
 impl<'a> Lowerer<'a> {
     pub(super) fn new(
@@ -199,6 +220,9 @@ impl<'a> Lowerer<'a> {
             tables: Vec::new(),
             unconverted: std::collections::HashSet::new(),
             returns: HashMap::new(),
+            hands_over: false,
+            owning: Vec::new(),
+            kept: Vec::new(),
         }
     }
 
@@ -259,7 +283,12 @@ impl<'a> Lowerer<'a> {
     /// A new local of type `ty`.
     pub fn local(&mut self, ty: Ty, name: Option<String>) -> Local {
         let counted = super::count::holds_counts(&ty, self.checked);
-        self.locals.push(LocalDecl { ty, name, counted });
+        self.locals.push(LocalDecl {
+            ty,
+            name,
+            counted,
+            borrows: None,
+        });
         Local(self.locals.len() as u32 - 1)
     }
 

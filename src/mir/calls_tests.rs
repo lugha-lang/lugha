@@ -31,7 +31,8 @@ fn methods_call_methods_and_generic_methods_take_their_own_arguments() {
     assert_eq!(ran(src), ("Ada L!\n(\"x\", 2.5)\n".into(), 0));
     let names: Vec<String> = bodies(src).into_iter().map(|b| b.name).collect();
     assert!(
-        names.contains(&"Box<string>.with<f64>".to_string()),
+        // It keeps `self`, so the call reaches its owning instance.
+        names.contains(&"Box<string>.with<f64>.$own".to_string()),
         "{names:?}"
     );
 }

@@ -153,12 +153,17 @@ fn moved(rvalue: &Rvalue) -> Vec<Local> {
 /// A block whose lowering named an unwind chain keeps going there, through
 /// a block releasing what the chain doesn't need.
 pub(super) fn add_cleanup(body: &mut Body, live_in: &[HashSet<Local>]) {
-    let (locals, params) = (body.locals.clone(), body.params);
-    let owned = |l: Local| locals[l.0 as usize].counted && (l.0 == 0 || l.0 > params);
+    let owns: Vec<bool> = (0..body.locals.len())
+        .map(|i| body.owns(Local(i as u32)))
+        .collect();
+    let owned = |l: Local| owns[l.0 as usize];
     let mut cleanup: HashMap<(Vec<Local>, Option<BlockId>), BlockId> = HashMap::new();
     let mut seen = vec![false; body.blocks.len()];
     seen[0] = true;
-    let mut work: Vec<(usize, Vec<bool>)> = vec![(0, vec![false; body.locals.len()])];
+    // An owning instance holds the parameters it takes over.
+    let mut start = vec![false; body.locals.len()];
+    body.owned.iter().for_each(|l| start[l.0 as usize] = true);
+    let mut work: Vec<(usize, Vec<bool>)> = vec![(0, start)];
     while let Some((b, mut held)) = work.pop() {
         let chain = body.blocks[b].unwind;
         let mut set: Option<Vec<Local>> = None;
@@ -176,6 +181,10 @@ pub(super) fn add_cleanup(body: &mut Body, live_in: &[HashSet<Local>]) {
                 }
             }
             step_held(statement, owned, &mut held);
+        }
+        // What a call hands over is the callee's, whether it panics or not.
+        if split.is_none() {
+            handed(&body.blocks[b].terminator).for_each(|l| held[l.0 as usize] = false);
         }
         if split.is_none() && terminator_may_panic(&body.blocks[b].terminator) {
             let here = holding(&held);
@@ -242,6 +251,22 @@ pub(super) fn add_cleanup(body: &mut Body, live_in: &[HashSet<Local>]) {
             )),
         };
     }
+}
+
+/// The locals a call of an owning instance moves into it.
+pub(super) fn handed(terminator: &Terminator) -> impl Iterator<Item = Local> + '_ {
+    let args = match terminator {
+        Terminator::Call {
+            callee: super::Callee::Own { .. },
+            args,
+            ..
+        } => args.as_slice(),
+        _ => &[],
+    };
+    args.iter().filter_map(|a| match a {
+        Operand::Move(l) => Some(*l),
+        _ => None,
+    })
 }
 
 /// The locals `held` marks, in order.

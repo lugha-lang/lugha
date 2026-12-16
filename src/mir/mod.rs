@@ -47,6 +47,7 @@ mod lower_methods;
 mod lower_mut_loop;
 mod lower_numbers;
 mod lower_operators;
+mod lower_own;
 mod lower_refs;
 mod lower_shields;
 mod lower_tasks;
@@ -83,6 +84,17 @@ use crate::span::Span;
 pub struct Program {
     pub bodies: Vec<Body>,
     pub tables: Vec<Table>,
+}
+
+impl Body {
+    /// Whether `local` owns what it holds: a counted local other than a
+    /// parameter or a borrowing binding, or a parameter an owning instance
+    /// takes over.
+    pub fn owns(&self, local: Local) -> bool {
+        let decl = &self.locals[local.0 as usize];
+        (decl.counted && decl.borrows.is_none() && (local.0 == 0 || local.0 > self.params))
+            || self.owned.contains(&local)
+    }
 }
 
 impl std::ops::Deref for Program {
@@ -149,6 +161,9 @@ pub struct Body {
     /// The parameters taken `mut` (`mut self` among them): each holds the
     /// caller's value, lent for the call, and gives it back at the end.
     pub mutable: Vec<Local>,
+    /// The parameters an owning instance (`f.$own`) takes over from its
+    /// caller: each is released or moved once, as a `let` local is.
+    pub owned: Vec<Local>,
     /// A closure body's environment fields, its captures, which its first
     /// parameter holds.
     pub env: Vec<(String, Ty)>,
@@ -163,6 +178,10 @@ pub struct LocalDecl {
     /// A counted local other than a parameter owns what it holds: it is
     /// released or moved exactly once on every path. Parameters borrow.
     pub counted: bool,
+    /// A pattern's binding in an arm that leaves the matched local alone:
+    /// the local it borrows from, as a parameter does, so it binds without
+    /// a retain, is never released, and keeps that local live.
+    pub borrows: Option<Local>,
 }
 
 /// A local: `_0` is the return value, then the parameters, then the rest.
@@ -272,6 +291,9 @@ impl Place {
 pub enum Callee {
     /// A function lowered in the same set of bodies, by key.
     Fn(String),
+    /// A function's owning instance (`insert.$own`), by key: each argument
+    /// whose slot `kept` marks is the callee's, moved in or retained first.
+    Own { name: String, kept: Vec<bool> },
     /// `console.print(x)` or `console.println(x)` (`newline`) of an
     /// integer, a `bool`, a float or a string, to stdout or (`stderr`,
     /// `eprint`, `eprintln` and `debug(x)`) stderr: the interpreter prints

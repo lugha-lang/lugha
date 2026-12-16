@@ -18,8 +18,8 @@ use super::{BlockId, Body, Local, Operand, Rvalue, Statement, Terminator};
 pub(super) fn owned_once(body: &Body) -> Result<(), Invalid> {
     let mut entry: Vec<Option<Vec<bool>>> = vec![None; body.blocks.len()];
     let mut start = vec![false; body.locals.len()];
-    for lent in &body.mutable {
-        start[lent.0 as usize] = true;
+    for held in body.mutable.iter().chain(&body.owned) {
+        start[held.0 as usize] = true;
     }
     entry[0] = Some(start);
     // Breadth first, so the paths into a block are usually all seen before
@@ -126,6 +126,10 @@ impl Rule<'_, '_> {
                 Statement::Swap(a, b) => self.read_all(place_reads(a).chain(place_reads(b)))?,
             }
         }
+        // What a call hands over is the callee's before it can panic.
+        for local in super::unwind::handed(&block.terminator) {
+            self.let_go(local, "moved")?;
+        }
         if terminator_may_panic(&block.terminator) {
             self.may_panic()?;
         }
@@ -149,11 +153,15 @@ impl Rule<'_, '_> {
                 if let super::Callee::Value(place) = callee {
                     self.read_all(place_reads(place))?;
                 }
+                let own = matches!(callee, super::Callee::Own { .. });
                 for (i, arg) in args.iter().enumerate() {
                     if mutable.contains(&(i as u32)) && !matches!(arg, Operand::Place(_)) {
                         return Err(self.broken(*dest, "a `mut` argument that isn't a place"));
                     }
-                    self.operand(arg)?;
+                    // Handed over above.
+                    if !(own && matches!(arg, Operand::Move(_))) {
+                        self.operand(arg)?;
+                    }
                 }
                 self.fill(*dest)?;
             }
@@ -199,17 +207,17 @@ impl Rule<'_, '_> {
     /// lent parameter.
     fn owned(&self, local: Local) -> bool {
         let i = local.0 as usize;
-        self.body.locals[i].counted
-            && (i == 0 || i > self.body.params as usize || lent(self.body, i))
+        self.body.owns(local) || (self.body.locals[i].counted && lent(self.body, i))
     }
 
-    /// Whether `local` is a counted parameter, which borrows.
+    /// Whether `local` borrows: a counted parameter neither lent nor taken
+    /// over, or a borrowing binding.
     fn borrowed(&self, local: Local) -> bool {
         let i = local.0 as usize;
-        self.body.locals[i].counted
-            && i >= 1
-            && i <= self.body.params as usize
-            && !lent(self.body, i)
+        let decl = &self.body.locals[i];
+        decl.counted
+            && !self.owned(local)
+            && (decl.borrows.is_some() || (i >= 1 && i <= self.body.params as usize))
     }
 
     /// At an exit, each lent parameter must hold a value for its caller.

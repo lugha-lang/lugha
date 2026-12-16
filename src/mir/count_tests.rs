@@ -80,6 +80,7 @@ fn string() -> LocalDecl {
         ty: Ty::Str,
         name: None,
         counted: true,
+        borrows: None,
     }
 }
 
@@ -102,17 +103,20 @@ fn main_with(blocks: Vec<Block>) -> Body {
                 ty: Ty::Unit,
                 name: None,
                 counted: false,
+                borrows: None,
             },
             string(),
             LocalDecl {
                 ty: Ty::Bool,
                 name: None,
                 counted: false,
+                borrows: None,
             },
         ],
         blocks,
         frame_bytes: 0,
         mutable: Vec::new(),
+        owned: Vec::new(),
         env: Vec::new(),
     }
 }

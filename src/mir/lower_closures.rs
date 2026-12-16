@@ -37,6 +37,11 @@ impl Lowerer<'_> {
 
     /// The body lowered so far, named `name`, counted.
     pub(super) fn seal(&mut self, name: &str, params: u32, mutable: Vec<Local>) -> Body {
+        // An owning instance's kept parameters that hold counts are its own.
+        let owned = (self.kept.iter().enumerate())
+            .filter(|&(i, &k)| k && self.locals.get(i + 1).is_some_and(|l| l.counted))
+            .map(|(i, _)| Local(i as u32 + 1))
+            .collect();
         let locals = std::mem::take(&mut self.locals);
         // A call's return address and saved registers, then its locals.
         let frame_bytes = 32 + locals.iter().map(|l| self.bytes(&l.ty)).sum::<u64>();
@@ -47,6 +52,7 @@ impl Lowerer<'_> {
             blocks: self.finish(),
             frame_bytes,
             mutable,
+            owned,
             env: std::mem::take(&mut self.captured),
         };
         super::unwind::renumber(&mut body);

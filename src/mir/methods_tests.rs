@@ -45,11 +45,13 @@ fn a_push_into_a_local_holding_nothing_is_rejected() {
         ty: Ty::Array(Box::new(Ty::Str)),
         name: Some(name.into()),
         counted: true,
+        borrows: None,
     };
     let unit = LocalDecl {
         ty: Ty::Unit,
         name: None,
         counted: false,
+        borrows: None,
     };
     let body = Body {
         name: "main".into(),
@@ -76,6 +78,7 @@ fn a_push_into_a_local_holding_nothing_is_rejected() {
         }],
         frame_bytes: 64,
         mutable: Vec::new(),
+        owned: Vec::new(),
         env: Vec::new(),
     };
     match verify(&body) {

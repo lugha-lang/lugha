@@ -7,7 +7,6 @@
 
 use std::collections::HashMap;
 
-use super::Callee;
 use super::Operand;
 use super::lower::{Lowerer, unsupported};
 use super::lower_expr::Value;
@@ -304,6 +303,8 @@ impl Lowerer<'_> {
         let all: Vec<&Expr> = receiver.into_iter().chain(args).collect();
         let mut operands = Vec::new();
         let mut mutable = Vec::new();
+        // Which operands hold counts, the lent ones left out.
+        let mut counts = Vec::new();
         for (i, arg) in all.iter().enumerate() {
             if lent.get(i).copied().unwrap_or(false) {
                 // `mut c` and a `mut self` receiver lend their place.
@@ -322,13 +323,12 @@ impl Lowerer<'_> {
             let Some(value) = self.expr(arg)? else {
                 return Ok(None);
             };
+            counts.push((i, super::count::holds_counts(&ty, self.checked)));
             operands.push(self.settle(value, &all[i + 1..], ty));
         }
         let instance = (key, targs);
-        if !self.called.contains(&instance) {
-            self.called.push(instance);
-        }
-        self.finish_call(call, Callee::Fn(name), operands, mutable)
+        let callee = self.direct(name, instance, &counts);
+        self.finish_call(call, callee, operands, mutable)
     }
 }
 

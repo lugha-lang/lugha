@@ -96,9 +96,10 @@ struct Pass<'b, 'c> {
 }
 
 impl Pass<'_, '_> {
-    /// Whether `local` owns what it holds: a counted local, not a parameter.
+    /// Whether `local` owns what it holds: a counted local, not a parameter
+    /// (unless an owning instance takes it over) or a borrowing binding.
     fn owned(&self, local: Local) -> bool {
-        self.body.locals[local.0 as usize].counted && (local.0 == 0 || local.0 > self.body.params)
+        self.body.owns(local)
     }
 
     /// The type of the value at `place`.
@@ -199,6 +200,7 @@ impl Pass<'_, '_> {
                     ty,
                     name: None,
                     counted,
+                    borrows: None,
                 });
                 let temp = Local(self.body.locals.len() as u32 - 1);
                 let Statement::Assign(dst, rvalue) = statement else {
@@ -251,7 +253,7 @@ impl Pass<'_, '_> {
         if let Terminator::Call { dest, .. } = &block.terminator {
             live.remove(dest);
         }
-        live.extend(terminator_reads(&block.terminator).filter(|l| self.owned(*l)));
+        live.extend(self.live_reads(terminator_reads(&block.terminator)));
         if terminator_may_panic(&block.terminator) {
             live.extend(unwind_live(block, live_in).into_iter().flatten());
         }
@@ -270,11 +272,7 @@ impl Pass<'_, '_> {
         if let Some(def) = defined(statement) {
             live.remove(&def);
         }
-        live.extend(
-            statement_reads(statement)
-                .into_iter()
-                .filter(|l| self.owned(*l)),
-        );
+        live.extend(self.live_reads(statement_reads(statement)));
         if may_panic(statement) {
             live.extend(unwinding.into_iter().flatten());
         }
@@ -298,9 +296,11 @@ impl Pass<'_, '_> {
                 self.count_statement(statement, &after, &mut out);
             }
             self.body.blocks[b].statements = out;
+            let handed = self.hand_over(b, live_in);
             // What the terminator reads or defines and no successor needs.
             let block = &self.body.blocks[b];
             let mut ending = self.before_terminator(block, live_in);
+            ending.retain(|l| !handed.contains(l));
             if let Terminator::Call { dest, .. } = &block.terminator
                 && self.owned(*dest)
             {
@@ -348,7 +348,9 @@ impl Pass<'_, '_> {
             }
         };
         let mut moved = Vec::new();
-        for operand in stored {
+        // A borrowing binding takes its value without a holder.
+        let borrows = whole && self.body.locals[target.0 as usize].borrows.is_some();
+        for operand in stored.into_iter().filter(|_| !borrows) {
             let Operand::Place(p) = operand else {
                 continue;
             };
@@ -374,7 +376,9 @@ impl Pass<'_, '_> {
         {
             out.push(Statement::Release(dst.clone()));
         }
-        let mut ending: Vec<Local> = reads
+        // A borrowing binding's last read may be its source's.
+        let mut ending: Vec<Local> = self
+            .live_reads(reads)
             .into_iter()
             .chain(whole.then_some(target))
             .filter(|l| l.0 != 0 && self.owned(*l) && !after.contains(l) && !moved.contains(l))
@@ -421,6 +425,9 @@ impl Pass<'_, '_> {
         }
     }
 }
+
+#[path = "count_own.rs"]
+mod own;
 
 /// What `block`'s unwind block needs live, if it has one.
 fn unwind_live<'l>(block: &Block, live_in: &'l [HashSet<Local>]) -> Option<&'l HashSet<Local>> {
