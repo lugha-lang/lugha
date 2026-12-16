@@ -43,7 +43,7 @@ impl Lowerer<'_> {
                 return match self.checked.iterations.get(&array.id) {
                     Some(iteration) if iteration.default.is_none() => {
                         let element = iteration.element.clone();
-                        self.for_of_iterator(label, var, array, &element, body)
+                        self.for_of_iterator(label, var, (array, false), &element, body)
                     }
                     _ => Err(unsupported("`for … of` over an iterator", array.span)),
                 };
@@ -121,12 +121,13 @@ impl Lowerer<'_> {
         Some(self.call_instance(call, key, targs, Some(base), args))
     }
 
-    /// `for var of iterated { body }` over an iterator yielding `element`.
+    /// `for var of iterated { body }` over an iterator yielding `element`;
+    /// `for var of mut iterated` (`in_place`) steps it where it is.
     pub(super) fn for_of_iterator(
         &mut self,
         label: Option<&Ident>,
         var: &Ident,
-        iterated: &Expr,
+        (iterated, in_place): (&Expr, bool),
         element: &Type,
         body: &Block,
     ) -> Result<(), Unsupported> {
@@ -154,13 +155,23 @@ impl Lowerer<'_> {
             _ => return Err(unsupported("`for … of` over an iterator", iterated.span)),
         };
         let element = self.convert_value(&element, iterated.span)?;
-        let Some(op) = self.expr(iterated)? else {
-            return Ok(());
+        let it = if in_place {
+            // The body can't change what holds the iterator (the checker
+            // rejects that), so its place stays valid for the whole loop.
+            let Some(place) = self.place_of(iterated)? else {
+                return Ok(());
+            };
+            place
+        } else {
+            let Some(op) = self.expr(iterated)? else {
+                return Ok(());
+            };
+            // The loop steps a copy: the iterator it was given doesn't change.
+            let it_ty = self.value_ty(iterated)?;
+            let it = self.local(it_ty, None);
+            self.assign_local(it, Rvalue::Use(op));
+            Place::local(it)
         };
-        // The loop steps a copy: the iterator it was given doesn't change.
-        let it_ty = self.value_ty(iterated)?;
-        let it = self.local(it_ty, None);
-        self.assign_local(it, Rvalue::Use(op));
         let head = self.block();
         self.goto(head);
         self.enter(head);
@@ -170,7 +181,7 @@ impl Lowerer<'_> {
         let next = self.block();
         self.terminate(Terminator::Call {
             callee,
-            args: vec![Operand::local(it)],
+            args: vec![Operand::Place(it)],
             dest: got,
             next,
             mutable: vec![0],

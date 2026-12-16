@@ -227,6 +227,9 @@ impl Lowerer<'_> {
             given
         } else if targs.len() == block && given.len() == own {
             targs.into_iter().chain(given).collect()
+        } else if matches!(&callable.owner, Some((Type::Param(p), _)) if p == crate::check::SELF) {
+            // An interface's default, at the receiver's type.
+            return None;
         } else {
             return Some(Err(unsupported("a call of a generic method", call.span)));
         };

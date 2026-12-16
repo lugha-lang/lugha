@@ -359,11 +359,23 @@ impl Lowerer<'_> {
             }
             PatternKind::Or(alternatives) => {
                 let matched = self.block();
+                // Each alternative binds the same names at the same types
+                // (the checker's rule), each from its own place: copied
+                // into one local per name, which the arm reads.
+                let mut shared: Vec<(String, Local, Ty)> = Vec::new();
                 for (i, alt) in alternatives.iter().enumerate() {
                     let last = i + 1 == alternatives.len();
                     let next = if last { fail } else { self.block() };
-                    if !self.test(place, ty, alt, next)?.is_empty() {
-                        return Err(unsupported("`|` between patterns that bind names", span));
+                    for (name, at, bound) in self.test(place, ty, alt, next)? {
+                        let local = match shared.iter().find(|(n, ..)| *n == name) {
+                            Some((_, local, _)) => *local,
+                            None => {
+                                let local = self.local(bound.clone(), None);
+                                shared.push((name, local, bound));
+                                local
+                            }
+                        };
+                        self.assign_local(local, Rvalue::Use(Operand::Place(at)));
                     }
                     self.goto(matched);
                     if !last {
@@ -371,6 +383,7 @@ impl Lowerer<'_> {
                     }
                 }
                 self.enter(matched);
+                bindings.extend((shared.into_iter()).map(|(n, l, t)| (n, Place::local(l), t)));
             }
             PatternKind::Str(text) => {
                 let text = Const::Str(text.clone());

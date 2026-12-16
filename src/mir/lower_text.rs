@@ -117,15 +117,52 @@ impl Lowerer<'_> {
         self.call_text_item(e, item)
     }
 
-    /// `e.debug()` through `e`'s type's own `impl Debug`, when it has
-    /// one: the MIR's debug form can't call Lugha partway through.
+    /// `e.debug()` in Lugha, when `e`'s type's debug form reaches a
+    /// hand-written `impl Debug`: the MIR's built-in debug form can't call
+    /// Lugha partway through.
     pub(super) fn own_debug(&mut self, e: &Expr) -> Option<Value> {
         let ty = self.checked_ty(e);
-        if !self.own_debug_of(&ty) {
+        let item = self.debug_item(&ty)?;
+        Some(self.call_text_item(e, item))
+    }
+
+    /// The item giving `ty`'s debug form in Lugha, if its form reaches a
+    /// hand-written `impl Debug`: that impl, or else the prelude's block
+    /// for `ty`, whose parts' `debug()` come back here.
+    pub(super) fn debug_item(&self, ty: &Type) -> Option<(String, Vec<Type>)> {
+        if self.own_debug_of(ty) {
+            return self.item_of(ty, DEBUG, &[], "debug");
+        }
+        if !self.reaches_own_debug(ty, &mut Vec::new()) {
             return None;
         }
-        let item = self.item_of(&ty, DEBUG, &[], "debug")?;
-        Some(self.call_text_item(e, item))
+        let t = (self.checked.derives).target_at(DEBUG, Some(&[]), "debug", ty, |_| false)?;
+        self.funs.contains_key(&t.key).then_some((t.key, t.args))
+    }
+
+    /// Whether a part of `ty`, at any depth, has a hand-written
+    /// `impl Debug`; `seen` stops a type reaching itself.
+    fn reaches_own_debug(&self, ty: &Type, seen: &mut Vec<String>) -> bool {
+        match ty {
+            Type::Array(inner) | Type::Option(inner) | Type::Ref(inner) => {
+                self.own_debug_of(inner) || self.reaches_own_debug(inner, seen)
+            }
+            Type::Struct(..) | Type::Enum(..) => {
+                if seen.contains(&ty.to_string()) {
+                    return false;
+                }
+                seen.push(ty.to_string());
+                let span = crate::span::Span { start: 0, end: 0 };
+                let parts: Vec<Type> = match self.fields(ty, span) {
+                    Ok(fields) => fields.into_iter().map(|(_, t)| t).collect(),
+                    Err(_) => (self.variants(ty, span).unwrap_or_default().into_iter())
+                        .flat_map(|(_, payloads)| payloads)
+                        .collect(),
+                };
+                (parts.iter()).any(|t| self.own_debug_of(t) || self.reaches_own_debug(t, seen))
+            }
+            _ => false,
+        }
     }
 
     /// Whether `ty` is a struct or enum with a hand-written `impl Debug`.

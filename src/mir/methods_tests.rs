@@ -87,14 +87,18 @@ fn a_push_into_a_local_holding_nothing_is_rejected() {
 }
 
 #[test]
-fn a_hand_written_impl_debug_is_unsupported_and_an_own_debug_method_runs() {
+fn a_hand_written_impl_debug_inside_a_value_runs_but_not_inside_a_ref() {
     let unsupported = |src: &str| match lowered(src) {
         Err(e) => e.what,
         Ok(b) => panic!("lowered: {}", crate::mir::print(&b)),
     };
     let by_impl = "struct P { x: i64 }\nimpl Debug for P { fun debug(self): string = \"p\"; }\n\
                    fun main(console: Console) { console.println([P { x: 1 }].debug()); }";
-    assert_eq!(unsupported(by_impl), "a hand-written `impl Debug`");
+    assert_eq!(crate::mir::test_util::ran(by_impl), ("[p]\n".into(), 0));
+    // A `Ref`'s debug form is the runtime's, which cuts cycles short.
+    let in_ref = "struct P { x: i64 }\nimpl Debug for P { fun debug(self): string = \"p\"; }\n\
+                  fun main(console: Console) { console.println(Ref.new(P { x: 1 }).debug()); }";
+    assert_eq!(unsupported(in_ref), "a hand-written `impl Debug`");
     let own = "struct P { x: i64 }\nimpl P { fun debug(self): string = \"p\"; }\n\
                fun main(console: Console) { console.println(P { x: 1 }.debug()); }";
     // A type's own `debug` wins over the debug form, as any own method.

@@ -121,8 +121,8 @@ impl Lowerer<'_> {
     fn debug_print(&mut self, call: &Expr, x: &Expr) -> Value {
         let ty = self.checked_ty(x);
         let mut shapes = super::Shapes::default();
-        let own = self.own_debug_of(&ty);
-        if !own {
+        let item = self.debug_item(&ty);
+        if item.is_none() {
             self.shape(&ty, x.span, &mut shapes)?;
         }
         let of = self.value_ty(x)?;
@@ -130,9 +130,7 @@ impl Lowerer<'_> {
             return Ok(None);
         };
         let value = self.temp(of.clone(), Rvalue::Use(value));
-        let form = if own {
-            let item = (self.item_of(&ty, crate::check::DEBUG, &[], "debug"))
-                .expect("a type with its own `impl Debug` has `debug`");
+        let form = if let Some(item) = item {
             let Some(form) = self.call_value_item(value.clone(), item)? else {
                 return Ok(None);
             };

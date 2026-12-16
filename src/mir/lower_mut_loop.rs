@@ -18,13 +18,15 @@ impl Lowerer<'_> {
         array: &Expr,
         body: &Block,
     ) -> Result<(), Unsupported> {
-        if !matches!(self.checked_ty(array), Type::Array(_))
-            || self.checked.iterations.contains_key(&array.id)
-        {
-            return Err(unsupported(
-                "`for … of mut` over a map or an iterator",
-                array.span,
-            ));
+        if let Some(iteration) = self.checked.iterations.get(&array.id) {
+            if iteration.default.is_some() {
+                return Err(unsupported("`for … of mut` over a map", array.span));
+            }
+            let element = iteration.element.clone();
+            return self.for_of_iterator(label, var, (array, true), &element, body);
+        }
+        if !matches!(self.checked_ty(array), Type::Array(_)) {
+            return Err(unsupported("`for … of mut` over a map", array.span));
         }
         let Some(items) = self.place_of(array)? else {
             return Ok(());
@@ -81,3 +83,7 @@ impl Lowerer<'_> {
         (!inner).then(|| place.clone())
     }
 }
+
+#[cfg(test)]
+#[path = "gaps_tests.rs"]
+mod tests;

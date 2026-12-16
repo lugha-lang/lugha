@@ -229,15 +229,43 @@ impl Lowerer<'_> {
     ) -> Option<Value> {
         let callable = self.funs.get(key)?;
         let is_default = matches!(&callable.owner, Some((Type::Param(p), _)) if p == SELF);
-        if !is_default || callable.decl.receiver.is_none() {
+        if !is_default {
             return None;
         }
-        let ty = self.checked_ty(receiver);
         let given = self.checked.nominal_calls.get(&call.id);
         let given: Vec<Type> = given.map_or_else(Vec::new, |(_, a)| a.to_vec());
         let iface: Vec<Type> = given.iter().map(|a| self.concrete(a)).collect();
+        if callable.decl.receiver.is_none() {
+            return self.associated_call(call, key, receiver, iface, args);
+        }
+        let ty = self.checked_ty(receiver);
         let targs: Vec<Type> = std::iter::once(ty).chain(iface).collect();
         Some(self.call_instance(call, key.to_string(), targs, Some(receiver), args))
+    }
+}
+
+impl Lowerer<'_> {
+    /// `T.f(args)` where the checker found interface item `key`, an
+    /// associated function: the item of the type `T` is at this instance,
+    /// its own or the interface's default.
+    fn associated_call(
+        &mut self,
+        call: &Expr,
+        key: &str,
+        named: &Expr,
+        iface: Vec<Type>,
+        args: &[Expr],
+    ) -> Option<Value> {
+        let crate::ast::ExprKind::Name(name) = &named.kind else {
+            return None;
+        };
+        let ty = self.concrete(&Type::Param(name.clone()));
+        if matches!(ty, Type::Param(_)) {
+            return None;
+        }
+        let (interface, item) = key.rsplit_once('.')?;
+        let (key, targs) = self.item_of(&ty, interface, &iface, item)?;
+        Some(self.call_instance(call, key, targs, None, args))
     }
 }
 
