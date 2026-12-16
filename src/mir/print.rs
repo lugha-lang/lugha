@@ -70,6 +70,7 @@ fn ty(ty: &Ty) -> String {
     match ty {
         Ty::Int(int) => int.name(),
         Ty::Bool => "bool".into(),
+        Ty::Char => "char".into(),
         Ty::Unit => "()".into(),
         Ty::Float(float) => float.name().into(),
         Ty::Str => "string".into(),
@@ -172,6 +173,7 @@ fn statement(statement: &Statement) -> String {
         }
         Rvalue::Bytes(a) => format!("bytes {}", operand(a)),
         Rvalue::FromBytes(a) => format!("from_bytes {}", operand(a)),
+        Rvalue::CharOf(a) => format!("char {}", operand(a)),
         Rvalue::Same(a, b) => format!("same {}, {}", operand(a), operand(b)),
         Rvalue::Repeat(value, count) => format!("[{}; {}]", operand(value), operand(count)),
         Rvalue::Len(of) => format!("len {}", place(of)),
@@ -255,6 +257,7 @@ fn operand(operand: &Operand) -> String {
             Const::Bool(b) => format!("const {b}"),
             Const::Unit => "const ()".into(),
             Const::Str(s) => format!("const {s:?}"),
+            Const::Char(c) => format!("const {}", super::interp_debug::quote_char(*c)),
             Const::Fn(name) => format!("const {name}"),
             Const::Float(x, float) => {
                 format!("const {}", super::interp_text::float_text(*x, *float))

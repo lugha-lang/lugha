@@ -27,6 +27,7 @@ impl Lowerer<'_> {
                 fields.iter().map(|(_, t)| checked_bytes(t, 0)).sum()
             }),
             Ty::Int(int) => u64::from(int.bits / 8),
+            Ty::Char => 4,
             Ty::Float(super::FloatTy::F32) => 4,
             Ty::Float(super::FloatTy::F64) => 8,
             Ty::Bool => 1,

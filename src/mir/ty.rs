@@ -7,6 +7,8 @@ pub enum Ty {
     Bool,
     Unit,
     Float(FloatTy),
+    /// A Unicode scalar value, held as its code point.
+    Char,
     /// `string`: immutable UTF-8 bytes.
     Str,
     /// `main`'s `Console`.

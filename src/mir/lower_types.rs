@@ -96,6 +96,7 @@ pub(super) fn convert(ty: &Type, span: Span) -> Result<Option<Ty>, Unsupported> 
         Type::F64 => Ok(Some(Ty::Float(super::FloatTy::F64))),
         Type::String => Ok(Some(Ty::Str)),
         Type::Bool => Ok(Some(Ty::Bool)),
+        Type::Char => Ok(Some(Ty::Char)),
         Type::Unit => Ok(Some(Ty::Unit)),
         Type::Never => Ok(None),
         Type::Struct(key, _) | Type::Interface(key, _) if key == CONSOLE => Ok(Some(Ty::Console)),
@@ -134,3 +135,7 @@ pub(super) fn convert(ty: &Type, span: Span) -> Result<Option<Ty>, Unsupported> 
 pub(super) fn value(ty: &Type, span: Span) -> Result<Ty, Unsupported> {
     convert(ty, span)?.ok_or_else(|| unsupported("a value that never exists", span))
 }
+
+#[cfg(test)]
+#[path = "chars_tests.rs"]
+mod chars_tests;

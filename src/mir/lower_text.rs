@@ -43,7 +43,10 @@ impl Lowerer<'_> {
                 }
                 Part::Expr(e, None) => {
                     let ty = self.value_ty(e)?;
-                    if !matches!(ty, Ty::Int(_) | Ty::Bool | Ty::Float(_) | Ty::Str) {
+                    if !matches!(
+                        ty,
+                        Ty::Int(_) | Ty::Bool | Ty::Char | Ty::Float(_) | Ty::Str
+                    ) {
                         return Err(unsupported("interpolating a value of this type", e.span));
                     }
                     let Some(value) = self.expr(e)? else {

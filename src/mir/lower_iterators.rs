@@ -1,5 +1,5 @@
-//! Loops over values and iterators. `for x of xs` over an array keeps
-//! the array in a local and steps an index; over anything with a `next`
+//! Loops over values and iterators. `for x of xs` over an array (or a
+//! string's bytes) keeps it in a local and steps an index; over anything with a `next`
 //! method it copies the iterator into a local of its own and calls `next`
 //! on that, lent `mut`, until it gives `None`. And an iterator helper
 //! called as a method, `it.map(f)`, a prelude function taking its
@@ -34,6 +34,11 @@ impl Lowerer<'_> {
             {
                 self.convert_value(element, array.span)?
             }
+            // A string's bytes, by index as an array's elements.
+            crate::check::Type::String => Ty::Int(IntTy {
+                bits: 8,
+                signed: false,
+            }),
             _ => {
                 return match self.checked.iterations.get(&array.id) {
                     Some(iteration) if iteration.default.is_none() => {

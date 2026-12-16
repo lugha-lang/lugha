@@ -247,7 +247,8 @@ impl Rule<'_, '_> {
             | Rvalue::Upcast(a, _)
             | Rvalue::Holds(a, _)
             | Rvalue::Bytes(a)
-            | Rvalue::FromBytes(a) => self.operand(a),
+            | Rvalue::FromBytes(a)
+            | Rvalue::CharOf(a) => self.operand(a),
             Rvalue::Slice(a, b, c) => {
                 self.operand(a)?;
                 self.operand(b)?;

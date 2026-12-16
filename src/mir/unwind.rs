@@ -78,7 +78,8 @@ fn rvalue_may_panic(rvalue: &Rvalue) -> bool {
         | Rvalue::Upcast(a, _)
         | Rvalue::Holds(a, _)
         | Rvalue::Bytes(a)
-        | Rvalue::FromBytes(a) => operand(a),
+        | Rvalue::FromBytes(a)
+        | Rvalue::CharOf(a) => operand(a),
         Rvalue::Len(place) | Rvalue::Pop(place, _) => indexes(place),
         // Every constant was computed before `main` started.
         Rvalue::Global(_) => false,

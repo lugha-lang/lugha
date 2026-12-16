@@ -59,6 +59,8 @@ pub enum Rvalue {
     Bytes(Operand),
     /// `$string.from_bytes(bytes)`: a new string of bytes that are UTF-8.
     FromBytes(Operand),
+    /// `b as char`: the character of a byte's code point.
+    CharOf(Operand),
     /// `a.is(b)` on channels' ends: whether both are the same end.
     Same(Operand, Operand),
 }
@@ -167,6 +169,7 @@ pub enum Const {
     Bool(bool),
     /// A float; an `f32`'s value is already rounded to `f32`.
     Float(f64, FloatTy),
+    Char(char),
     Unit,
     Str(String),
     /// A function as a value, by its body's name: no captures.

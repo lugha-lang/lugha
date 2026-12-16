@@ -7,8 +7,8 @@ use super::lower::{Lowerer, unit, unsupported};
 use super::lower_control::Loop;
 use super::lower_expr::Value;
 use super::{
-    Aggregate, BinOp, BlockId, Const, IntTy, Local, Operand, Place, Projection, Rvalue, Terminator,
-    Ty, Unsupported,
+    Aggregate, BinOp, BlockId, Const, Local, Operand, Place, Projection, Rvalue, Terminator, Ty,
+    Unsupported,
 };
 use crate::ast::{Arm, Block, Expr, Ident, IfLet, Pattern, PatternKind};
 use crate::check::Type;
@@ -292,22 +292,23 @@ impl Lowerer<'_> {
                 ));
             }
             PatternKind::Mut(inner) => return self.test(place, ty, inner, fail),
-            PatternKind::Int { .. } => {
+            PatternKind::Int { .. } | PatternKind::Char(_) => {
                 let value = pattern
                     .literal_value()
-                    .expect("an integer pattern has a value");
-                let int = int_of(ty, span)?;
-                self.compare(BinOp::Eq, place, Const::Int(value, int), Ty::Int(int), fail);
+                    .expect("an integer or char pattern has a value");
+                let (value, ty) = scalar(ty, value, span)?;
+                self.compare(BinOp::Eq, place, value, ty, fail);
             }
             PatternKind::Bool(b) => self.compare(BinOp::Eq, place, Const::Bool(*b), Ty::Bool, fail),
             PatternKind::Range { lo, hi, inclusive } => {
-                let int = int_of(ty, span)?;
                 let (Some(lo), Some(hi)) = (lo.literal_value(), hi.literal_value()) else {
                     return Err(unsupported("a range pattern of this kind", span));
                 };
-                self.compare(BinOp::Ge, place, Const::Int(lo, int), Ty::Int(int), fail);
+                let (lo, at) = scalar(ty, lo, span)?;
+                let (hi, _) = scalar(ty, hi, span)?;
+                self.compare(BinOp::Ge, place, lo, at.clone(), fail);
                 let op = if *inclusive { BinOp::Le } else { BinOp::Lt };
-                self.compare(op, place, Const::Int(hi, int), Ty::Int(int), fail);
+                self.compare(op, place, hi, at, fail);
             }
             PatternKind::Variant(name, payloads) => {
                 let variants = self.variants(ty, span)?;
@@ -373,7 +374,6 @@ impl Lowerer<'_> {
                 let text = Const::Str(text.clone());
                 self.compare(BinOp::Eq, place, text, Ty::Str, fail);
             }
-            PatternKind::Char(_) => return Err(unsupported("a char pattern", span)),
             PatternKind::Type(name, written) => {
                 let inside = self.written(written)?;
                 let read = Operand::Place(place.clone());
@@ -413,9 +413,16 @@ impl Lowerer<'_> {
 }
 
 /// The integer type of a literal or range pattern's scrutinee.
-fn int_of(ty: &Type, span: crate::span::Span) -> Result<IntTy, Unsupported> {
+/// A literal pattern's `value` as a constant of the matched type `ty`, an
+/// integer or a `char`, and that type.
+fn scalar(ty: &Type, value: i128, span: crate::span::Span) -> Result<(Const, Ty), Unsupported> {
     match super::lower_types::convert(ty, span)? {
-        Some(Ty::Int(int)) => Ok(int),
+        Some(Ty::Int(int)) => Ok((Const::Int(value, int), Ty::Int(int))),
+        Some(Ty::Char) => {
+            let c = u32::try_from(value).ok().and_then(char::from_u32);
+            let c = c.expect("the lexer took only scalar values");
+            Ok((Const::Char(c), Ty::Char))
+        }
         _ => Err(unsupported("a pattern of this type", span)),
     }
 }

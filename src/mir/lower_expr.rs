@@ -40,6 +40,10 @@ impl Lowerer<'_> {
             ExprKind::Str(text) => Ok(Some(Operand::Const(Const::Str(text.clone())))),
             ExprKind::Interp(parts, _) => self.interpolation(parts),
             ExprKind::Bool(b) => Ok(Some(Operand::Const(Const::Bool(*b)))),
+            ExprKind::Char(code) => {
+                let c = char::from_u32(*code).expect("the lexer took only scalar values");
+                Ok(Some(Operand::Const(Const::Char(c))))
+            }
             ExprKind::Name(_) | ExprKind::Field(..)
                 if self.checked.variant_values.contains_key(&expr.id) =>
             {
@@ -126,11 +130,17 @@ impl Lowerer<'_> {
         Ok(Some(self.temp(ty.clone(), Rvalue::Unary(op, ty, value))))
     }
 
-    /// `inner as T` between integer types.
+    /// `inner as T` between integer types, from a `char` to its code
+    /// point, or from a `u8` to its `char`.
     fn cast(&mut self, expr: &Expr, inner: &Expr) -> Value {
-        let integers = [inner, expr]
-            .iter()
-            .all(|e| self.checked_ty(e).is_integer());
+        let (from, to) = (self.checked_ty(inner), self.checked_ty(expr));
+        if to == crate::check::Type::Char && from.is_integer() {
+            let Some(value) = self.expr(inner)? else {
+                return Ok(None);
+            };
+            return Ok(Some(self.temp(Ty::Char, Rvalue::CharOf(value))));
+        }
+        let integers = (from.is_integer() || from == crate::check::Type::Char) && to.is_integer();
         if !integers {
             return Err(unsupported(
                 "`as` to or from a type other than an integer",
@@ -152,7 +162,10 @@ impl Lowerer<'_> {
             return value;
         }
         let operand_ty = self.value_ty(lhs)?;
-        if !matches!(operand_ty, Ty::Int(_) | Ty::Bool | Ty::Float(_) | Ty::Str) {
+        if !matches!(
+            operand_ty,
+            Ty::Int(_) | Ty::Bool | Ty::Char | Ty::Float(_) | Ty::Str
+        ) {
             return Err(unsupported("an operator on this type", expr.span));
         }
         let Some(a) = self.expr(lhs)? else {
@@ -280,6 +293,11 @@ impl Lowerer<'_> {
         let printed = self.ty_of(arg);
         let value = match printed {
             Ok(Some(Ty::Int(_) | Ty::Bool | Ty::Float(_) | Ty::Str)) => self.expr(arg),
+            // The interpreter prints a value as it is held, and a `char`
+            // is held as its code point: its text is printed instead.
+            Ok(Some(Ty::Char)) => self
+                .expr(arg)
+                .map(|value| value.map(|c| self.temp(Ty::Str, Rvalue::Text(c, Ty::Char)))),
             Ok(_) => Err(unsupported("printing a value of this type", arg.span)),
             Err(e) => Err(e),
         };
@@ -403,7 +421,6 @@ pub(super) fn binary(op: ast::BinOp) -> Option<BinOp> {
 /// How an expression the MIR doesn't lower yet is named.
 fn describe(kind: &ExprKind) -> &'static str {
     match kind {
-        ExprKind::Char(_) => "a char literal",
         ExprKind::Format(_) => "`format`",
         ExprKind::Try(_) => "`?`",
         ExprKind::Closure(_) => "a closure",

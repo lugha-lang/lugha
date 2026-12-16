@@ -138,6 +138,11 @@ fn convert(how: Conversion, from: &Ty, to: &Ty, x: &Value) -> Result<Value, Stop
             _ if fits(*n, *t) => Value::Int(*n),
             _ => return Err(out_of_range()),
         },
+        // `n.try_into<char>()`: `Some` for a Unicode scalar value.
+        (Value::Int(n), Ty::Char) if how == Conversion::TryInto => {
+            let scalar = u32::try_from(*n).ok().and_then(char::from_u32).is_some();
+            some(scalar.then_some(Value::Int(*n)))
+        }
         (Value::Int(n), Ty::Float(t)) => {
             let near = nearest(*n as f64, *t, *n as f32);
             match how {

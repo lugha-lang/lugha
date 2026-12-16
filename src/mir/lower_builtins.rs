@@ -55,7 +55,10 @@ impl Lowerer<'_> {
             return self.shown(x);
         }
         let ty = self.value_ty(x)?;
-        if !matches!(ty, Ty::Int(_) | Ty::Bool | Ty::Float(_) | Ty::Str) {
+        if !matches!(
+            ty,
+            Ty::Int(_) | Ty::Bool | Ty::Char | Ty::Float(_) | Ty::Str
+        ) {
             return Err(unsupported("`to_string` of a value of this type", x.span));
         }
         let Some(value) = self.expr(x)? else {

@@ -26,6 +26,7 @@ pub(super) fn read(frame: &mut Frame, heap: &Heap, operand: &Operand) -> Result<
         }
         Operand::Const(c) => Ok(match c {
             Const::Int(n, _) => Value::Int(*n),
+            Const::Char(c) => Value::Int(u32::from(*c).into()),
             Const::Bool(b) => Value::Bool(*b),
             Const::Unit => Value::Unit,
             Const::Str(s) => Value::Str(Rc::from(s.as_str())),

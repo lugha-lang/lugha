@@ -8,14 +8,15 @@ use super::interp::{Frame, Stop, Value};
 use super::interp_heap::{Contents, Heap};
 use super::interp_place::{read, read_place};
 use super::interp_text::float_text;
-use super::{Aggregate, BinOp, FloatTy, IntTy, Rvalue, Ty, UnOp};
+use super::{Aggregate, BinOp, FloatTy, IntTy, Operand, Rvalue, Ty, UnOp};
 
 /// An rvalue's value, or the panic it causes.
 pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> Result<Value, Stop> {
     let overflow = || Stop::Panic("integer overflow".to_string());
     match rvalue {
         // The checker allows only casts that keep the value.
-        Rvalue::Use(a) | Rvalue::Cast(a, _) => read(frame, heap, a),
+        // Lossless: a `char` and a byte are held as their code points.
+        Rvalue::Use(a) | Rvalue::Cast(a, _) | Rvalue::CharOf(a) => read(frame, heap, a),
         // The environment's holder becomes the function value's.
         Rvalue::Closure(name, env) => match read(frame, heap, env)? {
             Value::Obj(r) => Ok(Value::Fun(Rc::from(name.as_str()), Some(r))),
@@ -123,7 +124,13 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
         },
         Rvalue::Binary(op, ty, a, b) => {
             let (x, y) = (read(frame, heap, a)?, read(frame, heap, b)?);
-            binary(*op, ty, &x, &y, heap)
+            let value = binary(*op, ty, &x, &y, heap)?;
+            let constants = matches!((a, b), (Operand::Const(_), Operand::Const(_)));
+            Ok(if constants {
+                folded(value, &x, &y)
+            } else {
+                value
+            })
         }
         Rvalue::Aggregate(kind, ops) => {
             let parts = ops
@@ -181,8 +188,9 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
             let joined = format!("{}{}", heap.text(&x)?, heap.text(&y)?);
             Ok(heap.alloc(Contents::Text(Rc::from(joined))))
         }
-        Rvalue::Text(a, _) => {
+        Rvalue::Text(a, ty) => {
             let text = match read(frame, heap, a)? {
+                Value::Int(n) if *ty == Ty::Char => char_of(n)?.to_string(),
                 Value::Int(n) => n.to_string(),
                 Value::Bool(b) => b.to_string(),
                 Value::Float(x, ty) => float_text(x, ty),
@@ -222,6 +230,10 @@ fn binary(op: BinOp, ty: &Ty, x: &Value, y: &Value, heap: &Heap) -> Result<Value
     if *ty == Ty::Str {
         let (x, y) = (heap.text(x)?, heap.text(y)?);
         return compare(op, x.as_bytes().cmp(y.as_bytes()));
+    }
+    // Characters compare by code point.
+    if let (Ty::Char, Value::Int(x), Value::Int(y)) = (ty, x, y) {
+        return compare(op, x.cmp(y));
     }
     let (Value::Int(x), Value::Int(y)) = (x, y) else {
         return Err(Stop::Bug(format!("{op:?} on {x:?} and {y:?}")));
@@ -316,4 +328,22 @@ fn int(ty: &Ty) -> Result<IntTy, Stop> {
 /// `n` if it fits `ty`.
 fn fit(n: i128, ty: IntTy) -> Option<Value> {
     (ty.min()..=ty.max()).contains(&n).then_some(Value::Int(n))
+}
+
+/// The character with code point `n`, which a `char` always is.
+pub(super) fn char_of(n: i128) -> Result<char, Stop> {
+    (u32::try_from(n).ok().and_then(char::from_u32))
+        .ok_or_else(|| Stop::Bug(format!("a char with code point {n}")))
+}
+
+/// `value`, of an operation on two constants, as compiled code has it:
+/// LLVM folds such an operation, giving a NaN it makes the positive sign,
+/// where x86 computing it at run time sets the sign bit. A NaN operand's
+/// own NaN is kept.
+fn folded(value: Value, x: &Value, y: &Value) -> Value {
+    let nan = |v: &Value| matches!(v, Value::Float(f, _) if f.is_nan());
+    match value {
+        Value::Float(r, float) if r.is_nan() && !nan(x) && !nan(y) => Value::Float(f64::NAN, float),
+        value => value,
+    }
 }

@@ -2,7 +2,7 @@
 //! against what compiled lughac prints.
 
 use crate::mir::print;
-use crate::mir::test_util::{bodies, lowered, ran};
+use crate::mir::test_util::{bodies, ran};
 
 const OBJECTIVE: &str = r#"struct Countdown { n: i64 }
 
@@ -200,8 +200,8 @@ fn a_loop_copies_its_iterator_first() {
 }
 
 #[test]
-fn a_char_iterator_stays_unsupported() {
+fn a_char_iterator_runs() {
     let src =
         "fun main(console: Console) {\n    for c of \"ab\".chars() { console.println(c); }\n}\n";
-    assert!(lowered(src).is_err());
+    assert_eq!(ran(src), ("a\nb\n".into(), 0));
 }

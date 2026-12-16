@@ -45,7 +45,8 @@ pub(super) fn rvalue_reads(rvalue: &Rvalue) -> Vec<Local> {
         | Rvalue::Upcast(a, _)
         | Rvalue::Holds(a, _)
         | Rvalue::Bytes(a)
-        | Rvalue::FromBytes(a) => operand_reads(a).collect(),
+        | Rvalue::FromBytes(a)
+        | Rvalue::CharOf(a) => operand_reads(a).collect(),
         Rvalue::Slice(a, b, c) => operand_reads(a)
             .chain(operand_reads(b))
             .chain(operand_reads(c))

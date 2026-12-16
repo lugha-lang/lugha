@@ -25,6 +25,7 @@ pub(super) fn debug(
     match (ty, value) {
         (Ty::Int(_), Value::Int(n)) => out.push_str(&n.to_string()),
         (Ty::Bool, Value::Bool(b)) => out.push_str(&b.to_string()),
+        (Ty::Char, Value::Int(n)) => out.push_str(&quote_char(super::interp_eval::char_of(*n)?)),
         (Ty::Float(_), Value::Float(x, float)) => out.push_str(&float_text(*x, *float)),
         (Ty::Unit, _) => out.push_str("()"),
         // Which function it is stays hidden, as compiled code hides it.
@@ -134,6 +135,20 @@ fn parts(
 
 /// `text` between double quotes, with `"`, `\` and control bytes escaped
 /// as the runtime escapes them.
+/// `c` quoted as the runtime quotes a `char`: `'a'`, `'\''`, `'\u{01}'`.
+pub(super) fn quote_char(c: char) -> String {
+    match c {
+        '\'' => "'\\''".into(),
+        '\\' => "'\\\\'".into(),
+        '\n' => "'\\n'".into(),
+        '\t' => "'\\t'".into(),
+        '\r' => "'\\r'".into(),
+        '\0' => "'\\0'".into(),
+        c if (c as u32) < 0x20 => format!("'\\u{{{:02x}}}'", c as u32),
+        c => format!("'{c}'"),
+    }
+}
+
 fn quote(text: &str, out: &mut String) {
     out.push('"');
     for c in text.chars() {

@@ -347,7 +347,11 @@ impl<'a> Lowerer<'a> {
 /// it may panic but changes no local.
 fn is_simple(expr: &Expr) -> bool {
     match &expr.kind {
-        ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Name(_) | ExprKind::Str(_) => true,
+        ExprKind::Int(_)
+        | ExprKind::Bool(_)
+        | ExprKind::Char(_)
+        | ExprKind::Name(_)
+        | ExprKind::Str(_) => true,
         ExprKind::Field(base, _) | ExprKind::Unary(_, base) => is_simple(base),
         ExprKind::Index(base, _, index) => is_simple(base) && is_simple(index),
         ExprKind::Binary(_, _, a, b) => is_simple(a) && is_simple(b),
@@ -385,19 +389,12 @@ mod tests {
     }
 
     #[test]
-    fn chars_and_format_specs_are_unsupported() {
-        let cases = [
-            (
-                "fun main(console: Console) { let c = 'x'; }",
-                "'x'",
-                "a char literal",
-            ),
-            (
-                "fun main(console: Console) { let x = 2.5; console.println(\"{x:.1}\"); }",
-                ":.1",
-                "a format spec",
-            ),
-        ];
+    fn format_specs_are_unsupported() {
+        let cases = [(
+            "fun main(console: Console) { let x = 2.5; console.println(\"{x:.1}\"); }",
+            ":.1",
+            "a format spec",
+        )];
         for (src, at, what) in cases {
             let e = lowered(src).unwrap_err();
             assert_eq!(

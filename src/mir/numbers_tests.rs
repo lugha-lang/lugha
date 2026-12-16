@@ -105,3 +105,11 @@ fn a_generic_block_for_a_built_in_type_runs_at_each_instance() {
     let names: Vec<String> = bodies(src).into_iter().map(|b| b.name).collect();
     assert_eq!(names.len(), 3, "{names:?}");
 }
+
+#[test]
+fn a_nan_from_two_constants_is_positive_as_llvm_folds_it() {
+    // Divided at run time, the NaN's sign is the CPU's: only the folded
+    // one is pinned.
+    let src = "fun main(console: Console) { console.println((0.0 / 0.0).to_bits()); }";
+    assert_eq!(ran(src), ("9221120237041090560\n".into(), 0));
+}
