@@ -453,6 +453,8 @@ impl<'a> Run<'a, '_> {
                 let value = self.read_stdin(*op == Op::ReadLine);
                 self.complete(dest, next, value)
             }
+            // A program reaching the system is refused before it runs.
+            Op::Os(name) => Err(Stop::Bug(format!("`$os.{name}` reached the interpreter"))),
             _ => self.chan_op(op, args, dest, next, again),
         }
     }

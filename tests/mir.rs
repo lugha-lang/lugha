@@ -23,7 +23,7 @@ fn lowered_programs_match_the_compiled_ones() {
         Ok(cases) => cases,
         Err(malformed) => panic!("\n{}", format_malformed(&malformed)),
     };
-    let (mut lowered, mut matched, mut too_long) = (0, 0, 0);
+    let (mut lowered, mut matched, mut too_long, mut system) = (0, 0, 0, 0);
     let mut failures = Vec::new();
     let mut gaps: BTreeMap<String, usize> = BTreeMap::new();
     let mut considered = 0;
@@ -63,6 +63,7 @@ fn lowered_programs_match_the_compiled_ones() {
                 }
             }
             Interpreted::TooLong => too_long += 1,
+            Interpreted::NeedsSystem(_) => system += 1,
             Interpreted::Unsupported(what) => *gaps.entry(what).or_default() += 1,
             Interpreted::Rejected => {}
             Interpreted::Broken(why) => failures.push(format!("{}: broken MIR: {why}", case.name)),
@@ -71,7 +72,7 @@ fn lowered_programs_match_the_compiled_ones() {
     let mut common: Vec<_> = gaps.into_iter().collect();
     common.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     eprintln!(
-        "mir: {lowered} of {considered} programs lower; {matched} of {lowered} match; {too_long} too long to interpret"
+        "mir: {lowered} of {considered} programs lower and run; {matched} of {lowered} match; {too_long} too long to interpret; {system} lower but need the system"
     );
     for (what, count) in common.iter().take(10) {
         eprintln!("  {count:4}  {what}");
@@ -380,5 +381,24 @@ fn derive_blocks_read_and_build_values_as_compiled() {
             stdout: printed.into(),
             code: 0
         }
+    );
+}
+
+/// Reads a file through the capability `main` takes.
+const FILES: &str = "fun main(console: Console, fs: Fs) {
+    console.println(\"before\");
+    match fs.cwd().read_file(\"main.la\") {
+        .Ok(text) => console.println(text.len),
+        .Err(e) => console.println(e),
+    }
+}
+";
+
+#[test]
+fn a_program_reaching_the_system_lowers_but_never_runs() {
+    let dir = cli::TempDir::with(&[("main.la", FILES.as_bytes())]);
+    assert_eq!(
+        interpret(&dir.0.join("main.la")),
+        Interpreted::NeedsSystem("`main` taking a `Fs`".into())
     );
 }

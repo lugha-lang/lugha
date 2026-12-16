@@ -34,6 +34,7 @@ pub(super) fn holds_counts(ty: &Ty, checked: &Checked) -> bool {
         | Ty::Sender(_)
         | Ty::Receiver(_)
         | Ty::Ref(_)
+        | Ty::Resource
         | Ty::Interface(_) => true,
         Ty::Option(inner) => holds_counts(inner, checked),
         Ty::Struct(name) | Ty::Enum(name) => named_counts(name, checked, &mut Vec::new()),
@@ -51,6 +52,8 @@ fn type_counts(ty: &Type, checked: &Checked, visiting: &mut Vec<String>) -> bool
         | Type::Actor(..)
         | Type::Chan(..)
         | Type::Ref(_) => true,
+        // A folder or a socket's cell, as compiled code counts it.
+        Type::Handle(key) => key == crate::check::RESOURCE,
         Type::Option(inner) => type_counts(inner, checked, visiting),
         // An interface value's box; `Console` is no object.
         Type::Interface(key, _) => key != super::lower::CONSOLE,

@@ -16,6 +16,9 @@ pub enum Interpreted {
     TooLong,
     /// It uses something the MIR can't lower yet: what.
     Unsupported(String),
+    /// It lowers, but would reach the system, which the interpreter never
+    /// does: what reaches it. Nothing of it ran.
+    NeedsSystem(String),
     /// It doesn't load or type-check.
     Rejected,
     /// Lowering broke one of the MIR's rules, or running found it broken:
@@ -48,6 +51,9 @@ pub fn interpret_with(path: &Path, input: mir::Input) -> Interpreted {
         if let Err(invalid) = mir::verify(body) {
             return Interpreted::Broken(format!("{}: {invalid:?}", body.name));
         }
+    }
+    if let Some(what) = mir::needs_system(&bodies) {
+        return Interpreted::NeedsSystem(what);
     }
     let mut stdout = Vec::new();
     match mir::run(&bodies, &mut stdout, input) {

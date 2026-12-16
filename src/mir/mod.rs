@@ -56,6 +56,7 @@ mod ops;
 mod print;
 mod reads;
 mod rvalue;
+mod system;
 mod ty;
 mod unwind;
 mod verify;
@@ -69,6 +70,7 @@ pub use print::print;
 pub use rvalue::{
     Aggregate, BinOp, Const, Conversion, NumberOp, Operand, Rvalue, Shape, Shapes, UnOp,
 };
+pub use system::needs_system;
 pub use ty::{FloatTy, IntTy, Ty};
 pub use verify::{Invalid, verify};
 

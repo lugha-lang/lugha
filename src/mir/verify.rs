@@ -32,6 +32,9 @@ pub enum Invalid {
         local: Local,
         problem: &'static str,
     },
+    /// A system call the checker doesn't know, or given another number of
+    /// operands than it takes.
+    System { block: BlockId, name: String },
 }
 
 /// Checks `body` against the MIR's rules.
@@ -176,7 +179,15 @@ fn assigned_before_read(body: &Body) -> Result<(), Invalid> {
         }
         match &block.terminator {
             Terminator::Branch { cond, .. } => locals(cond).try_for_each(|l| check(&have, l))?,
-            Terminator::Call { .. } => {
+            Terminator::Call { callee, args, .. } => {
+                if let super::Callee::Runtime(super::Op::Os(name)) = callee
+                    && crate::check::os_signature(name).is_none_or(|(ps, _)| ps.len() != args.len())
+                {
+                    return Err(Invalid::System {
+                        block: id,
+                        name: name.clone(),
+                    });
+                }
                 terminator_reads(&block.terminator).try_for_each(|l| check(&have, l))?
             }
             Terminator::SwitchVariant { place, .. } => {

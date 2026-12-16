@@ -44,6 +44,8 @@ pub enum Ty {
     Ref(Box<Ty>),
     /// `Weak<T>`: a box's handle that holds nothing, so isn't counted.
     Weak(Box<Ty>),
+    /// One of the runtime's counted resources: a folder, a socket's cell.
+    Resource,
 }
 
 /// A float type.

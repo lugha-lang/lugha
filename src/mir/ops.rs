@@ -65,6 +65,10 @@ pub enum Op {
     Sleep,
     /// `task.yield_now()`: `()`.
     Yield,
+    /// `$os.name(…)`: one of the system's calls the prelude's real
+    /// capabilities make, by name, as `os_signature` types it. The
+    /// interpreter runs none of them.
+    Os(String),
     /// A scope starts, giving its handle; `name` is the scope's,
     /// `independent` when a task's failure doesn't fail it, and `typed`
     /// for `scope<E>`, whose failure holds a task's error as it is, where
@@ -185,6 +189,7 @@ impl Op {
                 };
                 return format!("rt.scope_enter<{name}{word}{typed}{limit}{deadline}>");
             }
+            Op::Os(name) => return format!("os.{name}"),
             Op::Remaining => "remaining",
             Op::ShieldEnter => "shield_enter",
             Op::ShieldExit => "shield_exit",

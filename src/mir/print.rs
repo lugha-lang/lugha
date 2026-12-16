@@ -88,6 +88,7 @@ fn ty(ty: &Ty) -> String {
         Ty::Sender(inner) => format!("Sender<{}>", self::ty(inner)),
         Ty::Receiver(inner) => format!("Receiver<{}>", self::ty(inner)),
         Ty::Scope => "Scope".into(),
+        Ty::Resource => "$Resource".into(),
         Ty::Interface(name) => name.clone(),
         Ty::Fun(params, ret) => {
             let params: Vec<String> = params.iter().map(self::ty).collect();

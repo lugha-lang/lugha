@@ -13,19 +13,7 @@ use super::lower_expr::Value;
 use super::{Callee, Operand, Rvalue, Shapes, Table, Ty, Unsupported};
 use crate::ast::{Expr, ExprKind, PassMode};
 use crate::check::{SELF, Type};
-
-/// The prelude's capabilities: interface types whose values the
-/// interpreter can't make yet.
-const CAPABILITIES: [&str; 12] = [
-    "Fs", "Dir", "ReadDir", "File", "Clock", "Env", "Proc", "Entropy", "Net", "Listener", "Conn",
-    "Udp",
-];
-
-/// Whether interface `key` is one of the prelude's capabilities.
-pub(super) fn capability(key: &str) -> bool {
-    key.strip_prefix("$prelude.")
-        .is_some_and(|name| CAPABILITIES.contains(&name))
-}
+use crate::span::Span;
 
 /// The name of the table of `ty` as interface `interface`.
 pub fn table_name(ty: &Type, interface: &Type) -> String {
@@ -51,14 +39,14 @@ impl Lowerer<'_> {
         let interface = self.convert_value(&to, expr.span)?;
         let rvalue = match &from {
             Type::Interface(..) => Rvalue::Upcast(value, to.to_string()),
-            _ => Rvalue::Box(value, self.table(&from, &to, expr)?),
+            _ => Rvalue::Box(value, self.table(&from, &to, expr.span)?),
         };
         Ok(Some(self.temp(interface, rvalue)))
     }
 
     /// The table of `ty` as interface `to`, made the first time it is
     /// needed, the bodies it names lowered with the program.
-    pub(super) fn table(&mut self, ty: &Type, to: &Type, at: &Expr) -> Result<String, Unsupported> {
+    pub(super) fn table(&mut self, ty: &Type, to: &Type, at: Span) -> Result<String, Unsupported> {
         let name = table_name(ty, to);
         if self.tables.iter().any(|t| t.name == name) {
             return Ok(name);
@@ -69,13 +57,10 @@ impl Lowerer<'_> {
         // Calls on a `Console` lower to the built-in printing and reading,
         // so a program's own would be passed over.
         if key == super::lower::CONSOLE {
-            return Err(unsupported("a program's own `Console`", at.span));
+            return Err(unsupported("a program's own `Console`", at));
         }
         if matches!(ty, Type::Fun(..) | Type::Actor(..)) {
-            return Err(unsupported(
-                &format!("a `{ty}` as an interface value"),
-                at.span,
-            ));
+            return Err(unsupported(&format!("a `{ty}` as an interface value"), at));
         }
         let mut methods = Vec::new();
         for m in self.checked.interfaces[key].methods_at(args) {
@@ -83,12 +68,12 @@ impl Lowerer<'_> {
             let Some((target, targs)) = self.item_of(ty, &m.owner, &owner_args, &m.name) else {
                 return Err(unsupported(
                     &format!("the method `{}` of `{ty}` as `{to}`", m.name),
-                    at.span,
+                    at,
                 ));
             };
             let callable = &self.funs[&target];
             if callable.block.len() != targs.len() || !callable.decl.type_params.is_empty() {
-                return Err(unsupported("a generic method in a table", at.span));
+                return Err(unsupported("a generic method in a table", at));
             }
             methods.push((m.name.clone(), body_name(&target, callable, &targs)));
             let instance = (target, targs);
@@ -99,8 +84,8 @@ impl Lowerer<'_> {
         // A type without a debug form the MIR shows has none here either:
         // only a debug of the interface value would need it.
         let mut shapes = Shapes::default();
-        let shapes = self.shape(ty, at.span, &mut shapes).ok().map(|()| shapes);
-        let concrete = self.convert_value(ty, at.span)?;
+        let shapes = self.shape(ty, at, &mut shapes).ok().map(|()| shapes);
+        let concrete = self.convert_value(ty, at)?;
         self.tables.push(Table {
             name: name.clone(),
             concrete,
@@ -219,7 +204,7 @@ impl Lowerer<'_> {
 
     /// Whether `ty` is an interface value's type the MIR calls through.
     pub(super) fn is_interface_value(ty: &Type) -> bool {
-        matches!(ty, Type::Interface(key, _) if !capability(key) && key != super::lower::CONSOLE)
+        matches!(ty, Type::Interface(key, _) if key != super::lower::CONSOLE)
     }
 
     /// `p.describe()` where `p`'s type takes `describe` from its

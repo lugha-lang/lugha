@@ -62,10 +62,11 @@ pub fn lower(
         lowerer.name = name.clone();
         let body = lowerer.function(&name, decl, receiver)?;
         // The interpreter hands `main` a `Console`, the root scope and
-        // the program's arguments.
+        // the program's arguments; the other capabilities `main` may take
+        // are interface values, which the interpreter refuses to make.
         let given = |ty: &Ty| match ty {
             Ty::Array(item) => **item == Ty::Str,
-            ty => matches!(ty, Ty::Console | Ty::Scope),
+            ty => matches!(ty, Ty::Console | Ty::Scope | Ty::Interface(_)),
         };
         if key == "main"
             && let Some(p) = (0..decl.params.len()).find(|&i| !given(&body.locals[i + 1].ty))
@@ -74,6 +75,9 @@ pub fn lower(
                 "`main` taking the program's arguments",
                 decl.params[p].name.span,
             ));
+        }
+        if key == "main" {
+            lowerer.real_capabilities(decl, &body)?;
         }
         for (key, args) in lowerer.called {
             let name = super::lower_calls::body_name(&key, &funs[&key], &args);

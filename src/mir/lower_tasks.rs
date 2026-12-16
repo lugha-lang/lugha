@@ -241,7 +241,7 @@ impl Lowerer<'_> {
                 Some(Type::Interface(..)) | None => None,
                 Some(e) => {
                     let to = Type::Interface(ERROR.to_string(), Vec::new());
-                    Some(self.table(&self.concrete(e), &to, expr)?)
+                    Some(self.table(&self.concrete(e), &to, expr.span)?)
                 }
             },
             _ => None,
@@ -315,13 +315,16 @@ impl Lowerer<'_> {
                 {
                     return Some(self.actor_method(call, base, &name.name, args));
                 }
-                // A shield's calls, which the parser wrote.
+                // A shield's calls, which the parser wrote, and the system's.
                 if let ExprKind::Name(os) = &base.kind
                     && os == "$os"
                 {
                     let op = match name.name.as_str() {
                         "shield_enter" => Op::ShieldEnter,
                         "shield_exit" => Op::ShieldExit,
+                        // The real capabilities' calls, lowered but never
+                        // run by the interpreter.
+                        os if crate::check::os_signature(os).is_some() => Op::Os(os.to_string()),
                         _ => return None,
                     };
                     return Some(self.runtime_args(call, op, None, args));

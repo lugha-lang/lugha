@@ -213,7 +213,7 @@ impl Lowerer<'_> {
             let from = variants[fail_at].1[0].clone();
             let rvalue = match &from {
                 Type::Interface(..) => Rvalue::Upcast(error.clone(), to.to_string()),
-                _ => Rvalue::Box(error.clone(), self.table(&from, &to, inner)?),
+                _ => Rvalue::Box(error.clone(), self.table(&from, &to, inner.span)?),
             };
             let ty = self.convert_value(&to, inner.span)?;
             *error = self.temp(ty, rvalue);
