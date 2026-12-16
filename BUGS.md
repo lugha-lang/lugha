@@ -4,6 +4,41 @@ Known bugs that are understood but not fixed: what happens, why, and the ways to
 
 ---
 
+## A panicking `independent(f)` handler leaks its `Failure`
+
+**Status:** open, found 2026-12-16, while checking the MIR's handlers against compiled code.
+
+### What happens
+
+```
+fun bad(n: i64): Result<i64, string> = Err("bad {n}");
+fun main(console: Console) {
+    let loud = scope s independent(fun(f: Failure) {
+        panic("handler {f.task}");
+    }) {
+        s.spawn(bad(5));
+        5
+    };
+    console.println(loud.is_err());
+}
+```
+
+It prints `true` and exits 0, as it should: a handler's panic fails the scope. But `LUGHA_RC_REPORT=2` finds two objects still alive at exit, the error `"bad 5"` and the task's name, which the `Failure` handed to the handler holds.
+
+### Why
+
+The task's failure path (`codegen/scope_failures.rs`, `task_failure`) builds the `Failure`, calls the handler through `call_handler`, then releases the `Failure` after the policy's arms meet. `call_handler` calls the handler with a plain `call`, not an `invoke` with a cleanup. So a panic in the handler unwinds straight past the release.
+
+### Ways to fix it
+
+- Call the handler with an `invoke` whose cleanup releases the `Failure` and resumes unwinding, as calls with live counted temporaries do elsewhere.
+
+### Tests a fix needs
+
+- The program above under `LUGHA_RC_REPORT=1`: nothing live at exit.
+
+---
+
 ## A shared library with an interface impl doesn't link with GNU ld
 
 **Status:** open, found 2026-12-02 (lughac 0.18.30 and since), while testing scopes C opens.
