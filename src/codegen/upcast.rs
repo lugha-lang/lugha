@@ -112,6 +112,15 @@ impl<'ctx> Lowerer<'ctx> {
     /// tables each conversion can reach (repeated until none is new, for
     /// chains), then each up-function's body.
     pub(super) fn finish_upcasts(&mut self) {
+        self.finish_upcasts_with(&mut |l, concrete, root, to| l.derived_table(concrete, root, to));
+    }
+
+    /// [`Self::finish_upcasts`], with `derive` building each derived table
+    /// (`concrete`'s `root` table serving `to`) and recording it.
+    pub(super) fn finish_upcasts_with(
+        &mut self,
+        derive: &mut dyn FnMut(&mut Self, &Type, &Type, &Type),
+    ) {
         loop {
             let mut wanted = Vec::new();
             for (from, to, _) in &self.upcasts.functions {
@@ -126,7 +135,7 @@ impl<'ctx> Lowerer<'ctx> {
             }
             for (concrete, root, to) in wanted {
                 if self.upcasts.find(&concrete, &root, &to).is_none() {
-                    self.derived_table(&concrete, &root, &to);
+                    derive(self, &concrete, &root, &to);
                 }
             }
         }

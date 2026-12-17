@@ -338,3 +338,29 @@ fn mut_self_through_a_shared_interface_value_copies_its_box() {
         assert_eq!(code, Some(0));
     }
 }
+
+#[test]
+fn the_runtimes_value_operations_and_upcasts_run_from_the_mir() {
+    let dir = TempDir::with(&[("text.la", "interface Named { fun name(self): string; }\ninterface Pet: Named { fun sound(self): string; }\n\nstruct Dog { age: i64 }\nimpl Named for Dog { fun name(self): string = \"dog\"; }\nimpl Pet for Dog { fun sound(self): string = \"woof\"; }\n\nfun main(console: Console) {\n    let mut ages = Map { \"ann\": 31 };\n    ages.insert(\"rex\", 3);\n    let p: Pet = Dog { age: ages.get(\"rex\").unwrap_or(0) };\n    let n: Named = p;\n    console.println(\"{n.name()} {p.sound()} {p.debug()}\");\n    let line = \"42,3.5,héllo\";\n    let parts = line.split(\",\");\n    console.println(\"{parse_i64(parts[0]).debug()} {parse_f64(parts[1]).debug()} {parts[2].slice(0, 3)}\");\n    let bytes = parts[2].to_bytes();\n    console.println(\"{bytes.len} {string_from_utf8(bytes).debug()} {(bytes[0] as char).debug()} {(7 as f64) / 2.0}\");\n    console.println(\"[{3.14159:>8.2}] [{255:x}] [{\"ab\":*^6}]\");\n    console.println(line.slice(5, 2));\n}\n".as_bytes())]);
+    for (out, err, code) in counted_run(&dir.0, "text.la") {
+        let want = "dog woof Dog { age: 3 }\nSome(42) Some(3.5) hé\n6 Ok(\"héllo\") 'h' 3.5\n[    3.14] [ff] [**ab**]\n";
+        assert_eq!(out, want, "{err}");
+        assert!(
+            err.contains("panic: slice out of bounds: from 5 to 2"),
+            "{err}"
+        );
+        assert!(err.contains(" 0 live"), "{err}");
+        assert_eq!(code, Some(101));
+    }
+}
+
+#[test]
+fn a_map_of_strings_to_arrays_fills_and_shares_from_the_mir() {
+    let dir = TempDir::with(&[("index.la", "fun main(console: Console) {\n    let mut index = Map<string, i64[]> {};\n    let words = \"b a b c a b\".split(\" \");\n    for i in 0..words.len {\n        let w = words[i];\n        match index.get(w) {\n            .Some(at) => {\n                let mut at = at;\n                at.push(i);\n                index.insert(w, at);\n            }\n            .None => index.insert(w, [i]),\n        }\n    }\n    let kept = index;\n    index.insert(\"d\", [9]);\n    console.println(\"{kept.len} {index.len}\");\n    for k of [\"a\", \"b\", \"c\", \"d\"] {\n        console.println(\"{k} {index.get(k).debug()} {kept.get(k).debug()}\");\n    }\n}\n".as_bytes())]);
+    for (out, err, code) in counted_run(&dir.0, "index.la") {
+        let want = "3 4\na Some([1, 4]) Some([1, 4])\nb Some([0, 2, 5]) Some([0, 2, 5])\nc Some([3]) Some([3])\nd Some([9]) None\n";
+        assert_eq!(out, want, "{err}");
+        assert!(err.contains(" 0 live"), "{err}");
+        assert_eq!(code, Some(0));
+    }
+}

@@ -138,6 +138,13 @@ impl<'ctx> Lowerer<'ctx> {
             )));
         }
         let text = self.get(&args[0], &Type::String)?;
+        Ok(Value::Val(self.parse_f64(text)))
+    }
+
+    /// `parse_f64(text)`: `Some` with the number the runtime read, else
+    /// `None`.
+    pub(super) fn parse_f64(&mut self, text: BasicValueEnum<'ctx>) -> BasicValueEnum<'ctx> {
+        let name = "parse_f64";
         let ty = Type::F64;
         // The runtime writes the number here and returns whether it parsed.
         let out = self.entry_alloca(&ty, "parsed");
@@ -168,11 +175,9 @@ impl<'ctx> Lowerer<'ctx> {
             .builder
             .build_int_compare(IntPredicate::NE, ok.into_int_value(), zero32, "parsed")
             .expect(POSITIONED);
-        let value = self
-            .builder
+        self.builder
             .build_select(parsed, some, none, "option")
-            .expect(POSITIONED);
-        Ok(Value::Val(value))
+            .expect(POSITIONED)
     }
 
     /// `s.slice(from, to)`: a new string through `lugha_rt_str_slice`,
@@ -186,6 +191,18 @@ impl<'ctx> Lowerer<'ctx> {
         let text = self.get(base, &Type::String)?;
         let from = self.get(&args[0], &Type::I64)?;
         let to = self.get(&args[1], &Type::I64)?;
+        Ok(Value::Val(self.slice_values(text, from, to, at)))
+    }
+
+    /// A new string of `text`'s bytes `from..to`, panicking at `at` unless
+    /// `0 <= from <= to <= text.len`.
+    pub(super) fn slice_values(
+        &mut self,
+        text: BasicValueEnum<'ctx>,
+        from: BasicValueEnum<'ctx>,
+        to: BasicValueEnum<'ctx>,
+        at: usize,
+    ) -> BasicValueEnum<'ctx> {
         let file = self.file_name(at);
         let (line, col) = self.source.line_col(at);
         let i64_type = self.context.i64_type();
@@ -211,7 +228,7 @@ impl<'ctx> Lowerer<'ctx> {
             .build_call(slice, &args, "slice")
             .expect(POSITIONED);
         match call.try_as_basic_value() {
-            ValueKind::Basic(value) => Ok(Value::Val(value)),
+            ValueKind::Basic(value) => value,
             ValueKind::Instruction(_) => unreachable!("lugha_rt_str_slice returns a string"),
         }
     }

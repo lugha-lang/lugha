@@ -20,6 +20,9 @@ pub(super) struct Types {
     /// Each dispatch table, by the MIR's name for it (`Circle as Shape`):
     /// its concrete type and its interface.
     tables: HashMap<String, (Type, Type)>,
+    /// Each concrete type an interface value may hold, once, with the
+    /// shapes its debug form is built from, when the MIR gives them.
+    pub(super) shown: Vec<(Ty, Option<crate::mir::Shapes>)>,
 }
 
 impl Types {
@@ -53,6 +56,7 @@ impl Types {
             by_name,
             values: HashMap::new(),
             tables: HashMap::new(),
+            shown: Vec::new(),
         }
     }
 
@@ -69,6 +73,9 @@ impl Types {
                 (table.name.rsplit_once(" as ")).and_then(|(_, i)| self.by_name.get(i).cloned());
             if let (Ok(concrete), Some(interface)) = (self.check(&table.concrete), interface) {
                 (self.tables).insert(table.name.clone(), (concrete, interface));
+            }
+            if !self.shown.iter().any(|(ty, _)| *ty == table.concrete) {
+                (self.shown).push((table.concrete.clone(), table.shapes.clone()));
             }
         }
         for body in program.iter() {

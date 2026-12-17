@@ -1,0 +1,86 @@
+//! The runtime's value operations, upcasts and an interface value's
+//! debug form.
+
+use super::{function, ir};
+
+/// `Pet`, extending `Named`, and `Dog` implementing both.
+const PETS: &str = "interface Named { fun name(self): string; }\n\
+    interface Pet: Named { fun sound(self): string; }\n\
+    struct Dog { age: i64 }\n\
+    impl Named for Dog { fun name(self): string = \"dog\"; }\n\
+    impl Pet for Dog { fun sound(self): string = \"woof\"; }\n";
+
+#[test]
+fn an_upcast_finds_the_table_derived_from_the_values_own() {
+    let ir = ir(&format!(
+        "{PETS}fun main(console: Console) {{ let p: Pet = Dog {{ age: 1 }}; let n: Named = p; console.println(n.name()); }}"
+    ));
+    assert!(
+        function(&ir, "main").contains("call ptr @lugha_up_Pet.Named("),
+        "{ir}"
+    );
+    let table = (ir.lines())
+        .find(|l| l.starts_with("@lugha_vt_Dog.Pet.Named = "))
+        .expect("a derived table");
+    assert!(table.contains("@\"lugha_fn_Dog/name@Named\""), "{table}");
+}
+
+#[test]
+fn an_interface_values_debug_form_is_its_concrete_types_by_identity() {
+    let ir = ir(&format!(
+        "{PETS}fun main(console: Console) {{ let p: Pet = Dog {{ age: 1 }}; console.println(p.debug()); }}"
+    ));
+    let start = ir.find("define internal ptr @lugha_mir_debug_").expect(&ir);
+    let shown = &ir[start..];
+    assert!(
+        shown.starts_with("define internal ptr @lugha_mir_debug_3Pet("),
+        "{shown}"
+    );
+    assert!(shown.contains("@lugha_type_Dog"), "{shown}");
+    assert!(ir.contains("@lugha_mir_debug_3Dog("), "{ir}");
+}
+
+#[test]
+fn hashing_reads_the_runtimes_key_and_a_strings_chunks() {
+    let ir =
+        ir("fun main(console: Console) { let m = Map { \"a\": 1 }; console.println(m[\"a\"]); }");
+    assert!(ir.contains("@lugha_rt_hash_key"), "{ir}");
+    assert!(ir.contains("chunk.full"), "{ir}");
+}
+
+#[test]
+fn strings_slice_and_become_bytes_and_back_through_the_runtime() {
+    let main = "let s = \"hello\".slice(1, 3); let b = s.to_bytes(); console.println(b.len); console.println(string_from_utf8(b).is_ok());";
+    let ir = ir(&format!("fun main(console: Console) {{ {main} }}"));
+    let main = function(&ir, "main");
+    for needle in ["@lugha_rt_str_slice(", "@lugha_rt_str_to_bytes("] {
+        assert!(main.contains(needle), "{needle}: {main}");
+    }
+    // The prelude's helper, compiled from the MIR like any body.
+    assert!(
+        main.contains("@\"lugha_fn_$prelude/text_from_utf8\"("),
+        "{main}"
+    );
+}
+
+#[test]
+fn parsing_and_format_specifiers_call_what_codegens_call() {
+    let main = "console.println(parse_i64(\"4\").debug()); console.println(parse_f64(\"4.5\").debug()); console.println(\"{255:x}\");";
+    let ir = ir(&format!("fun main(console: Console) {{ {main} }}"));
+    let main = function(&ir, "main");
+    assert!(
+        main.contains("@\"lugha_fn_$prelude/text_parse_i64\"("),
+        "{main}"
+    );
+    assert!(main.contains("@lugha_rt_parse_f64("), "{main}");
+    assert!(main.contains("@lugha_rt_fmt_int("), "{main}");
+}
+
+#[test]
+fn a_byte_becomes_a_char_and_an_integer_a_float() {
+    let main =
+        "let b: u8 = 104; console.println(b as char); let n: i32 = 7; console.println(n as f64);";
+    let ir = ir(&format!("fun main(console: Console) {{ {main} }}"));
+    let main = function(&ir, "main");
+    assert!(main.contains("sitofp i32"), "{main}");
+}

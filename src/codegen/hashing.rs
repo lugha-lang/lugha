@@ -22,13 +22,23 @@ impl<'ctx> Lowerer<'ctx> {
         op: &str,
         args: &[Expr],
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let i64_type = self.context.i64_type();
         if op == "key" {
             // The prelude asks for word 0 or 1, written as a literal.
             let index = match args[0].kind {
                 crate::ast::ExprKind::Int(1) => 1,
                 _ => 0,
             };
+            return Ok(self.hash_key(index));
+        }
+        let s = self.get(&args[0], &Type::String)?.into_pointer_value();
+        let from = self.get(&args[1], &Type::I64)?.into_int_value();
+        Ok(self.hash_chunk(s, from))
+    }
+
+    /// Word `index` (0 or 1) of the runtime's hash key.
+    pub(super) fn hash_key(&mut self, index: u32) -> BasicValueEnum<'ctx> {
+        let i64_type = self.context.i64_type();
+        {
             // Two `u64`s, laid out as C's `uint64_t[2]`.
             let words = self
                 .context
@@ -45,13 +55,20 @@ impl<'ctx> Lowerer<'ctx> {
                 .builder
                 .build_struct_gep(words, key.as_pointer_value(), index, "key")
                 .expect("the key has two words");
-            return Ok(self
-                .builder
+            self.builder
                 .build_load(i64_type, at, "key")
-                .expect(POSITIONED));
+                .expect(POSITIONED)
         }
-        let s = self.get(&args[0], &Type::String)?.into_pointer_value();
-        let from = self.get(&args[1], &Type::I64)?.into_int_value();
+    }
+
+    /// Up to eight of `s`'s bytes from `from`, as a little-endian `u64`,
+    /// zero past its end.
+    pub(super) fn hash_chunk(
+        &mut self,
+        s: inkwell::values::PointerValue<'ctx>,
+        from: inkwell::values::IntValue<'ctx>,
+    ) -> BasicValueEnum<'ctx> {
+        let i64_type = self.context.i64_type();
         let left = self
             .builder
             .build_int_sub(self.length(s), from, "left")
@@ -94,9 +111,8 @@ impl<'ctx> Lowerer<'ctx> {
             .expect(POSITIONED);
         self.branch(done);
         self.builder.position_at_end(done);
-        Ok(self
-            .builder
+        self.builder
             .build_load(i64_type, word, "chunk")
-            .expect(POSITIONED))
+            .expect(POSITIONED)
     }
 }

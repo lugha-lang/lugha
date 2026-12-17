@@ -209,7 +209,8 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 let value = self.operand(a);
                 self.l.text_of(&ty, value)
             }
-            _ => unreachable!("the gap check leaves only the rvalues compiled here"),
+            other => (self.runtime_value(other, dest))
+                .expect("the gap check leaves only the rvalues compiled here"),
         }
     }
 }

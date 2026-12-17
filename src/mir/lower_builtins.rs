@@ -44,8 +44,14 @@ impl Lowerer<'_> {
         }
         match (name.as_str(), args) {
             ("to_string", [x]) => Some(self.text_of(x)),
-            ("parse_i64", [s]) => Some(self.builtin_rvalue(call, s, Rvalue::ParseInt)),
-            ("string_from_utf8", [b]) => Some(self.builtin_rvalue(call, b, Rvalue::FromUtf8)),
+            ("parse_i64", [s]) => {
+                self.helper("parse_i64");
+                Some(self.builtin_rvalue(call, s, Rvalue::ParseInt))
+            }
+            ("string_from_utf8", [b]) => {
+                self.helper("string_from_utf8");
+                Some(self.builtin_rvalue(call, b, Rvalue::FromUtf8))
+            }
             ("parse_f64", [s]) => Some(self.builtin_rvalue(call, s, Rvalue::ParseFloat)),
             // Written in Lugha in the prelude, as codegen calls it.
             (_, [_]) if let Some(helper) = crate::check::prelude_helper(name) => {
@@ -96,6 +102,17 @@ impl Lowerer<'_> {
     }
 
     /// `make(arg)`'s value, of the call's type, in a new local.
+    /// Lists the prelude's Lugha helper for `intrinsic` among the bodies
+    /// the program calls: the interpreter runs the rvalue itself, while a
+    /// compiled program calls the helper, as codegen's does.
+    fn helper(&mut self, intrinsic: &str) {
+        let helper = crate::check::prelude_helper(intrinsic).expect("a prelude intrinsic");
+        let key = format!("{}.{helper}", crate::modules::PRELUDE_PATH);
+        if self.funs.contains_key(&key) {
+            self.called.push((key, Vec::new()));
+        }
+    }
+
     fn builtin_rvalue(&mut self, call: &Expr, arg: &Expr, make: fn(Operand) -> Rvalue) -> Value {
         let ty = self.value_ty(call)?;
         let Some(value) = self.expr(arg)? else {

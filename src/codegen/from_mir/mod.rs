@@ -12,8 +12,10 @@ mod heap;
 mod interfaces;
 mod numbers;
 mod places;
+mod text;
 mod types;
 mod unwind;
+mod upcasts;
 mod values;
 
 #[cfg(test)]
@@ -63,6 +65,7 @@ pub(super) fn lower<'ctx>(
     for body in program.iter() {
         body::define(&mut l, &types, &functions, body);
     }
+    upcasts::finish(&mut l, &types, &functions, program);
     l.const_init = const_init(&mut l, &functions, &checked.consts);
     let main = program
         .iter()

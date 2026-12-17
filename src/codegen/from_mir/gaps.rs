@@ -22,7 +22,7 @@ fn in_body(body: &Body, types: &Types) -> Option<String> {
     }
     for block in &body.blocks {
         for statement in &block.statements {
-            if let Some(gap) = in_statement(statement) {
+            if let Some(gap) = in_statement(statement, types) {
                 return Some(gap);
             }
         }
@@ -33,9 +33,9 @@ fn in_body(body: &Body, types: &Types) -> Option<String> {
     None
 }
 
-fn in_statement(statement: &Statement) -> Option<String> {
+fn in_statement(statement: &Statement, types: &Types) -> Option<String> {
     match statement {
-        Statement::Assign(place, rvalue) => written(place).or_else(|| in_rvalue(rvalue)),
+        Statement::Assign(place, rvalue) => written(place).or_else(|| in_rvalue(rvalue, types)),
         Statement::Retain(place) | Statement::Release(place) => in_place(place),
         Statement::ReleaseExcept(_, place) => in_place(place),
         Statement::Push(place, value) => written(place).or_else(|| in_operand(value)),
@@ -45,7 +45,7 @@ fn in_statement(statement: &Statement) -> Option<String> {
     }
 }
 
-fn in_rvalue(rvalue: &Rvalue) -> Option<String> {
+fn in_rvalue(rvalue: &Rvalue, types: &Types) -> Option<String> {
     match rvalue {
         Rvalue::Use(a) | Rvalue::Unary(_, _, a) | Rvalue::Cast(a, _) => in_operand(a),
         Rvalue::Binary(_, _, a, b) => in_operand(a).or_else(|| in_operand(b)),
@@ -57,7 +57,7 @@ fn in_rvalue(rvalue: &Rvalue) -> Option<String> {
         Rvalue::Box(a, _) | Rvalue::Holds(a, _) => in_operand(a),
         Rvalue::Number(_, _, args) => args.iter().find_map(in_operand),
         Rvalue::Debug(a, ty, shapes) => {
-            shown(ty, shapes, &mut Vec::new()).or_else(|| in_operand(a))
+            shown(ty, shapes, types, &mut Vec::new()).or_else(|| in_operand(a))
         }
         Rvalue::Repeat(a, b) => in_operand(a).or_else(|| in_operand(b)),
         Rvalue::Len(place) => in_place(place),
@@ -66,6 +66,20 @@ fn in_rvalue(rvalue: &Rvalue) -> Option<String> {
         Rvalue::Aggregate(Aggregate::Env(..), parts) => parts.iter().find_map(in_operand),
         Rvalue::Closure(_, env) => in_operand(env),
         Rvalue::Concat(a, b) => in_operand(a).or_else(|| in_operand(b)),
+        Rvalue::Upcast(a, _)
+        | Rvalue::Format(a, ..)
+        | Rvalue::ParseInt(a)
+        | Rvalue::ParseFloat(a)
+        | Rvalue::FromUtf8(a)
+        | Rvalue::Bytes(a)
+        | Rvalue::FromBytes(a)
+        | Rvalue::CharOf(a)
+        | Rvalue::ToFloat(a, _) => in_operand(a),
+        Rvalue::HashKey(_) => None,
+        Rvalue::HashChunk(a, b) => in_operand(a).or_else(|| in_operand(b)),
+        Rvalue::Slice(a, b, c) => in_operand(a)
+            .or_else(|| in_operand(b))
+            .or_else(|| in_operand(c)),
         // A number's, `bool`'s or `char`'s: the MIR calls `show` for others.
         Rvalue::Text(a, Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char) => in_operand(a),
         other => Some(name(other)),
@@ -76,12 +90,10 @@ fn in_rvalue(rvalue: &Rvalue) -> Option<String> {
 fn name(rvalue: &Rvalue) -> String {
     let plain = match rvalue {
         Rvalue::Text(..) => "a value's text (`to_string`, interpolation)",
-        Rvalue::Format(..) => "format specifiers",
 
         Rvalue::Global(_) => "constants",
         Rvalue::Closure(..) => "closures",
         Rvalue::WeakNew(_) | Rvalue::WeakGet(_) => "weak references",
-        Rvalue::Upcast(..) => "an interface value as an interface it extends",
         Rvalue::Number(..) => "a number's built-in methods",
         _ => {
             // The rest by the MIR's own name for them: `Slice`, `Bytes`.
@@ -159,22 +171,36 @@ fn lent(args: &[Operand], i: u32) -> Option<String> {
 }
 
 /// What in `ty`'s debug form, through the types its shapes reach, isn't
-/// compiled yet; `seen` holds the named types already looked at.
-fn shown(ty: &Ty, shapes: &Shapes, seen: &mut Vec<String>) -> Option<String> {
+/// compiled yet; `seen` holds the named types already looked at. An
+/// interface value shows the value inside by its table's shapes, so each
+/// table's concrete type is looked at, once.
+fn shown(ty: &Ty, shapes: &Shapes, types: &Types, seen: &mut Vec<String>) -> Option<String> {
     match ty {
         Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char | Ty::Str | Ty::Unit | Ty::Fun(..) => None,
-        Ty::Option(inner) | Ty::Array(inner) | Ty::Ref(inner) => shown(inner, shapes, seen),
+        Ty::Option(inner) | Ty::Array(inner) | Ty::Ref(inner) => shown(inner, shapes, types, seen),
         Ty::Struct(name) | Ty::Enum(name) if seen.contains(name) => None,
         Ty::Struct(name) | Ty::Enum(name) => {
             seen.push(name.clone());
             match shapes.0.get(name)? {
                 Shape::Struct { fields, .. } => {
-                    fields.iter().find_map(|(_, t)| shown(t, shapes, seen))
+                    (fields.iter()).find_map(|(_, t)| shown(t, shapes, types, seen))
                 }
                 Shape::Enum(variants) => (variants.iter())
                     .flat_map(|(_, ts)| ts)
-                    .find_map(|t| shown(t, shapes, seen)),
+                    .find_map(|t| shown(t, shapes, types, seen)),
             }
+        }
+        // Every table's concrete type, as any may be inside.
+        Ty::Interface(_) if seen.iter().any(|s| s == INTERFACES) => None,
+        Ty::Interface(_) => {
+            seen.push(INTERFACES.to_string());
+            (types.shown.iter()).find_map(|(concrete, shapes)| match shapes {
+                Some(shapes) => shown(concrete, shapes, types, seen),
+                None => Some(format!(
+                    "the debug form of a value of type {}",
+                    super::types::describe(ty)
+                )),
+            })
         }
         other => Some(format!(
             "the debug form of a value of type {}",
@@ -182,3 +208,7 @@ fn shown(ty: &Ty, shapes: &Shapes, seen: &mut Vec<String>) -> Option<String> {
         )),
     }
 }
+
+/// What `seen` holds once the tables' concrete types are being looked at:
+/// no type's name, as names never start with `<`.
+const INTERFACES: &str = "<interfaces>";

@@ -64,6 +64,8 @@ pub(super) fn tables<'ctx>(
         global.set_initializer(&layout.const_named_struct(&slots));
         global.set_constant(true);
         global.set_linkage(Linkage::Internal);
+        // Its own root, for the interfaces it extends.
+        (l.upcasts).add(&concrete, &interface, &interface, global.as_pointer_value());
     }
 }
 
@@ -79,7 +81,7 @@ pub(super) fn table_name(concrete: &Type, interface: &Type) -> String {
 /// `function`, the slot for `method`, if it takes its receiver as a
 /// pointer to the value (a struct, an enum, or `mut self`); else a small
 /// function taking the box, loading the value, and calling it.
-fn receiving<'ctx>(
+pub(super) fn receiving<'ctx>(
     l: &mut Lowerer<'ctx>,
     function: FunctionValue<'ctx>,
     body: &Body,

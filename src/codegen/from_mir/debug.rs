@@ -132,8 +132,57 @@ impl Forms<'_> {
             }
             Ty::Array(element) => self.array(l, whole, slot, element),
             Ty::Ref(inner) => self.boxed(l, slot, inner),
+            Ty::Interface(_) => self.inside(l, whole, slot),
             _ => unreachable!("the gap check leaves no debug form of {ty:?}"),
         }
+    }
+
+    /// The interface value in `slot`: the value in its box, in the debug
+    /// form of the concrete type whose identity its table has, built from
+    /// that type's own shapes.
+    fn inside<'ctx>(
+        &self,
+        l: &mut Lowerer<'ctx>,
+        whole: &Type,
+        slot: PointerValue<'ctx>,
+    ) -> BasicValueEnum<'ctx> {
+        let pair = (l.builder)
+            .build_load(llvm_type(l.context, whole), slot, "pair")
+            .expect(POSITIONED);
+        let (table, boxed) = l.parts(pair.into_struct_value());
+        let identity = l.slot(table, 0);
+        let done = l.append("debug.done");
+        let mut shown = Vec::new();
+        for (concrete, shapes) in &self.types.shown {
+            let shapes = shapes.as_ref().expect("the gap check found every shape");
+            let ty = self.ty(concrete);
+            let same = (l.builder)
+                .build_int_compare(IntPredicate::EQ, identity, l.type_id(&ty), "is.type")
+                .expect(POSITIONED);
+            let (this, next) = (l.append("debug.type"), l.append("debug.next"));
+            (l.builder)
+                .build_conditional_branch(same, this, next)
+                .expect(POSITIONED);
+            l.builder.position_at_end(this);
+            let value = l.load_element(boxed, &ty);
+            let forms = Forms {
+                types: self.types,
+                shapes,
+            };
+            let text = forms.text(l, value, concrete);
+            shown.push((text, l.builder.get_insert_block().expect(POSITIONED)));
+            l.branch(done);
+            l.builder.position_at_end(next);
+        }
+        // A value always has one of the program's tables.
+        l.builder.build_unreachable().expect(POSITIONED);
+        l.builder.position_at_end(done);
+        let ptr = l.context.ptr_type(Default::default());
+        let phi = l.builder.build_phi(ptr, "text").expect(POSITIONED);
+        for (text, block) in &shown {
+            phi.add_incoming(&[(text, *block)]);
+        }
+        phi.as_basic_value()
     }
 
     /// Each field's debug form, in order.
