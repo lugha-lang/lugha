@@ -222,3 +222,38 @@ fun main(console: Console) {
         assert_eq!(code, Some(0));
     }
 }
+
+#[test]
+fn debug_forms_and_mut_run_from_the_mir() {
+    let dir = TempDir::with(&[("tally.la", "struct Tally { name: string, hits: i64[], open: bool }\n\nenum Shape { Dot, Box(i64, i64) }\n\nfun record(mut t: Tally, n: i64) {\n    t.hits.push(n);\n    if n > 9 { t.open = false; }\n}\n\nfun main(console: Console) {\n    let mut t = Tally { name: \"a\", hits: [], open: true };\n    record(mut t, 3);\n    record(mut t, 12);\n    console.println(t.debug());\n    let shapes = [Shape.Box(2, 3), Shape.Dot];\n    console.println(shapes.debug());\n    console.println([Some('x'), None].debug());\n    record(mut t, 4 / (t.hits.len - 2));\n}\n".as_bytes())]);
+    for (out, err, code) in counted_run(&dir.0, "tally.la") {
+        assert_eq!(
+            out,
+            "Tally { name: \"a\", hits: [3, 12], open: false }\n[Box(2, 3), Dot]\n[Some('x'), None]\n",
+            "{err}"
+        );
+        assert!(err.contains("panic: division by zero"), "{err}");
+        assert!(err.contains(" 0 live"), "{err}");
+        assert_eq!(code, Some(101));
+    }
+}
+
+#[test]
+fn a_mut_call_that_panics_leaves_what_it_wrote() {
+    let dir = TempDir::with(&[("midway.la", "fun fill(mut xs: i64[], n: i64) {\n    let mut i = 0;\n    while i < n {\n        xs.push(10 / (2 - i));\n        i += 1;\n    }\n}\n\nfun main(console: Console) {\n    let mut xs = [1];\n    defer console.println(xs.debug());\n    fill(mut xs, 4);\n}\n".as_bytes())]);
+    for (out, err, code) in counted_run(&dir.0, "midway.la") {
+        assert_eq!(out, "[1, 5, 10]\n", "{err}");
+        assert!(err.contains(" 0 live"), "{err}");
+        assert_eq!(code, Some(101));
+    }
+}
+
+#[test]
+fn mut_self_never_changes_an_array_shared_with_another_name() {
+    let dir = TempDir::with(&[("bag.la", "struct Bag { items: i64[] }\n\nimpl Bag {\n    fun add(mut self, x: i64) { self.items.push(x); }\n}\n\nfun main(console: Console) {\n    let shared = [1, 2];\n    let mut bag = Bag { items: shared };\n    bag.add(3);\n    bag.add(4);\n    console.println(\"{bag.items.debug()} {shared.debug()}\");\n}\n".as_bytes())]);
+    for (out, err, code) in counted_run(&dir.0, "bag.la") {
+        assert_eq!(out, "[1, 2, 3, 4] [1, 2]\n", "{err}");
+        assert!(err.contains(" 0 live"), "{err}");
+        assert_eq!(code, Some(0));
+    }
+}

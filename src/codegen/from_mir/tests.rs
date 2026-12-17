@@ -323,3 +323,57 @@ fn a_struct_is_passed_as_a_pointer_and_copied_in() {
     assert!(function(&ir, "sum").contains("@llvm.memcpy"), "{ir}");
     assert!(!function(&ir, "main").contains("load %P"), "{ir}");
 }
+
+#[test]
+fn a_mut_parameter_is_the_callers_place() {
+    let src = "fun bump(mut n: i64) { n += 1; }\n\
+               fun main(console: Console) {\n    let mut x = 1;\n    bump(mut x);\n    console.println(x);\n}";
+    let ir = ir(src);
+    let bump = function(&ir, "bump");
+    assert!(
+        bump.contains("define void @lugha_fn_bump(ptr %0)"),
+        "{bump}"
+    );
+    assert!(
+        bump.contains("store i64 %add, ptr %0") || bump.contains(", ptr %0"),
+        "{bump}"
+    );
+    assert!(
+        function(&ir, "main").contains("call void @lugha_fn_bump(ptr %_"),
+        "{ir}"
+    );
+}
+
+#[test]
+fn a_mut_argument_makes_an_array_on_its_way_the_callers_own() {
+    let src = "fun add(mut items: i64[], x: i64) { items.push(x); }\n\
+               fun main(console: Console) {\n    let mut rows = [[1], [2]];\n    let other = rows;\n    add(mut rows[0], 2);\n    console.println(other.len);\n}";
+    let ir = ir(src);
+    let main = function(&ir, "main");
+    let (before, _) = (main.split_once("@lugha_fn_add(ptr %element"))
+        .unwrap_or_else(|| panic!("passes the element's address: {main}"));
+    assert!(before.contains("cow.clone"), "{main}");
+}
+
+#[test]
+fn a_debug_form_is_built_from_the_mirs_shapes() {
+    let src = "struct P { x: i64, s: string }\n\
+               fun main(console: Console) { console.println(P { x: 1, s: \"a\" }.debug()); }";
+    let ir = ir(src);
+    assert!(ir.contains("define internal ptr @lugha_mir_debug_"), "{ir}");
+    assert!(ir.contains("@lugha_rt_str_quote"), "{ir}");
+}
+
+#[test]
+fn a_mut_bool_field_is_not_compiled_yet() {
+    let src = "struct S { on: bool }\n\
+               fun flip(mut b: bool) { b = !b; }\n\
+               fun main(): i32 { let mut s = S { on: true }; flip(mut s.on); 0 }";
+    assert_eq!(gap(src), "a `mut` argument held as a byte");
+}
+
+#[test]
+fn joining_arrays_is_not_compiled_yet() {
+    let src = "fun main(console: Console) { let xs = [1] + [2]; console.println(xs[0]); }";
+    assert_eq!(gap(src), "joining arrays");
+}

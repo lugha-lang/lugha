@@ -90,6 +90,8 @@ pub enum FromMir {
     Unsupported(String),
     /// It doesn't load or type-check.
     Rejected,
+    /// Every build refuses it at this level: `debug(x)` at `-O2` (E0465).
+    Refused,
     /// Building failed: a bug in lughac, or a failed link.
     Failed(String),
 }
@@ -131,6 +133,9 @@ pub fn build_from_mir(path: &Path, exe: &Path, optimised: bool) -> FromMir {
     match super::linking::build(&front, code, exe) {
         Ok(()) => FromMir::Built,
         Err(pipeline::Failure::Internal(_, report)) => FromMir::Failed(report.message),
+        Err(pipeline::Failure::Program(_, errors)) if errors.iter().any(|d| d.code == "E0465") => {
+            FromMir::Refused
+        }
         Err(pipeline::Failure::Program(_, errors)) => {
             let first = errors.first().map_or(String::new(), |d| d.message.clone());
             FromMir::Failed(first)

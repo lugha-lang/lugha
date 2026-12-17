@@ -58,7 +58,7 @@ fn programs_compiled_from_the_mir_match_the_compiled_ones() {
                     *gaps.entry(what).or_default() += 1;
                     break;
                 }
-                FromMir::Unsupported(_) | FromMir::Rejected => break,
+                FromMir::Unsupported(_) | FromMir::Rejected | FromMir::Refused => break,
                 FromMir::Failed(why) => {
                     failures.push(format!("{}: building failed: {why}", case.name));
                     break;

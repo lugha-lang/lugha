@@ -7,6 +7,7 @@ use inkwell::basic_block::BasicBlock;
 use inkwell::types::BasicType;
 use inkwell::values::{BasicMetadataValueEnum, FunctionValue, PointerValue, ValueKind};
 
+use super::places::Mode;
 use super::types::Types;
 use super::unwind::{Pads, calls_since, mark};
 use crate::check::Type;
@@ -20,6 +21,7 @@ use crate::mir::{
 /// The state of one body being compiled.
 pub(super) struct Emitter<'a, 'ctx> {
     pub(super) l: &'a mut Lowerer<'ctx>,
+    pub(super) types: &'a Types,
     functions: &'a HashMap<String, FunctionValue<'ctx>>,
     /// Each local's slot and the checker's type of what it holds.
     pub(super) slots: Vec<PointerValue<'ctx>>,
@@ -46,17 +48,29 @@ pub(super) fn define<'ctx>(
     let tys: Vec<Type> = (body.locals.iter())
         .map(|d| types.check(&d.ty).expect("the gap check found every type"))
         .collect();
+    // A `mut` parameter's slot is the caller's place: the callee reads and
+    // writes it there, so on return or unwind it holds the last value, as
+    // the MIR's lending gives it back.
+    let lent = |i: usize| body.mutable.contains(&crate::mir::Local(i as u32));
     let slots: Vec<PointerValue> = (tys.iter().enumerate())
-        .map(|(i, ty)| {
-            (l.builder)
+        .map(|(i, ty)| match i {
+            1.. if i <= body.params as usize && lent(i) => function
+                .get_nth_param(i as u32 - 1)
+                .expect("declared with its parameters")
+                .into_pointer_value(),
+            _ => (l.builder)
                 .build_alloca(llvm_type(l.context, ty), &format!("_{i}"))
-                .expect(POSITIONED)
+                .expect(POSITIONED),
         })
         .collect();
     let pads = (body.blocks.iter())
         .any(|b| b.unwind.is_some())
         .then(|| Pads::new(l));
-    for ((param, slot), ty) in function.get_param_iter().zip(&slots[1..]).zip(&tys[1..]) {
+    let params = function.get_param_iter().zip(&slots[1..]).zip(&tys[1..]);
+    for (i, ((param, slot), ty)) in (1..).zip(params) {
+        if lent(i) {
+            continue;
+        }
         if is_aggregate(ty) {
             // A pointer to the caller's storage, as codegen passes them:
             // copied in, never loaded whole.
@@ -76,6 +90,7 @@ pub(super) fn define<'ctx>(
         .expect(POSITIONED);
     let mut emitter = Emitter {
         l,
+        types,
         functions,
         slots,
         tys,
@@ -182,9 +197,9 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 args,
                 dest,
                 next,
-                ..
+                mutable,
             } => {
-                self.call(callee, args, *dest);
+                self.call(callee, args, mutable, *dest);
                 let next = self.blocks[next.0 as usize];
                 (self.l.builder)
                     .build_unconditional_branch(next)
@@ -202,7 +217,13 @@ impl<'ctx> Emitter<'_, 'ctx> {
     }
 
     /// A call of a body, or printing.
-    fn call(&mut self, callee: &Callee, args: &[Operand], dest: crate::mir::Local) {
+    fn call(
+        &mut self,
+        callee: &Callee,
+        args: &[Operand],
+        mutable: &[u32],
+        dest: crate::mir::Local,
+    ) {
         let name = match callee {
             Callee::Fn(name) | Callee::Own { name, .. } => name,
             Callee::Print { newline, stderr } => {
@@ -212,7 +233,15 @@ impl<'ctx> Emitter<'_, 'ctx> {
             _ => unreachable!("the gap check leaves only direct calls and printing"),
         };
         let function = self.functions[name];
-        let values: Vec<BasicMetadataValueEnum> = (args.iter()).map(|a| self.argument(a)).collect();
+        let values: Vec<BasicMetadataValueEnum> = (0u32..)
+            .zip(args)
+            .map(|(i, a)| match (mutable.contains(&i), a) {
+                // Lent: the caller's place, each array on the way made the
+                // caller's own first.
+                (true, Operand::Place(place)) => self.address_for(place, Mode::Write).0.into(),
+                _ => self.argument(a),
+            })
+            .collect();
         let site = (self.l.builder)
             .build_call(function, &values, "call")
             .expect(POSITIONED);

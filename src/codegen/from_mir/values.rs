@@ -129,6 +129,17 @@ impl<'ctx> Emitter<'_, 'ctx> {
             Rvalue::Pop(place, boxed) => self.pop(place, *boxed),
             Rvalue::RefNew(value) => self.ref_new(value, dest),
             Rvalue::RefGet(r) => self.ref_get(r),
+            // Built from the MIR's shapes: codegen's own helpers call the
+            // derived `Debug` methods it compiles from the syntax tree.
+            Rvalue::Debug(a, ty, shapes) => {
+                let value = self.operand(a);
+                let forms = super::debug::Forms {
+                    types: self.types,
+                    shapes,
+                };
+                forms.text(self.l, value, ty)
+            }
+            // Strings only: the gap check stops a join of arrays.
             Rvalue::Concat(a, b) => {
                 let (a, b) = (self.operand(a), self.operand(b));
                 self.l.string_binary(ast::BinOp::Add, a, b)

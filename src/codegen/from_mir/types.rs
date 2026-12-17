@@ -100,7 +100,7 @@ fn collect(ty: &Type, out: &mut HashMap<String, Type>) {
 }
 
 /// A MIR type the way an error names it.
-fn describe(ty: &Ty) -> &'static str {
+pub(super) fn describe(ty: &Ty) -> &'static str {
     match ty {
         Ty::Array(_) => "array",
         Ty::Fun(..) | Ty::Env(_) => "function value",
