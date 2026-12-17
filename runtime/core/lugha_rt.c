@@ -98,6 +98,7 @@ void lugha_rt_eprint(const LughaString *text, int32_t newline);
 void lugha_rt_exit(int32_t code);
 void *lugha_rt_alloc(int64_t size);
 void lugha_rt_panic(const LughaString *msg, const char *file, int64_t line, int64_t col);
+void lugha_rt_panic_text(const LughaString *msg);
 void lugha_rt_panic_bounds(int64_t len, int64_t index, const char *file, int64_t line, int64_t col);
 void lugha_rt_panic_c_int(int64_t value, int32_t is_signed, const char *c_name, int64_t bits,
                           const char *file, int64_t line, int64_t col);
@@ -465,6 +466,16 @@ void lugha_rt_panic(const LughaString *msg, const char *file, int64_t line, int6
     memcpy(text, msg->bytes, (size_t)msg->len);
     memcpy(text + msg->len, where, (size_t)tail);
     panic_with(text, (size_t)msg->len + (size_t)tail);
+}
+
+/* A panic whose message already ends with the place it was written. */
+void lugha_rt_panic_text(const LughaString *msg) {
+    char *text = malloc((size_t)msg->len + 1);
+    if (text == NULL) {
+        die("panic: out of memory\n");
+    }
+    memcpy(text, msg->bytes, (size_t)msg->len);
+    panic_with(text, (size_t)msg->len);
 }
 
 /* Out-of-range indexing; `index` may be negative. */

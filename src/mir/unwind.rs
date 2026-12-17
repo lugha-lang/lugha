@@ -14,7 +14,7 @@ use super::{
 
 /// Whether `statement` can panic: integer arithmetic (overflow, division
 /// by zero), an index (out of bounds), or `[v; n]` (a negative count).
-pub(super) fn may_panic(statement: &Statement) -> bool {
+pub fn may_panic(statement: &Statement) -> bool {
     match statement {
         Statement::Assign(place, rvalue) => indexes(place) || rvalue_may_panic(rvalue),
         Statement::Retain(place)
@@ -30,7 +30,7 @@ pub(super) fn may_panic(statement: &Statement) -> bool {
 
 /// Whether `terminator` can panic: a call, `panic` itself, or a
 /// preemption point, where a cancelled task starts unwinding.
-pub(super) fn terminator_may_panic(terminator: &Terminator) -> bool {
+pub fn terminator_may_panic(terminator: &Terminator) -> bool {
     matches!(
         terminator,
         Terminator::Call { .. } | Terminator::Panic(_) | Terminator::Tick { .. }

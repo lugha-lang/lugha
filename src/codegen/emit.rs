@@ -217,7 +217,7 @@ pub fn emit_object_modules(
     let context = Context::create();
     let release = opt == OptLevel::O2;
     let module = lower::lower(&context, units, checked, (sources, target, costs, release))?;
-    write_object(&context, &module, opt, (cpu, target), path)
+    write_object(&context, &module, (opt, false), (cpu, target), path)
 }
 
 /// [`emit_object_modules`] for a program lowered to the MIR: compiled
@@ -238,24 +238,28 @@ pub fn emit_object_from_mir(
     let context = Context::create();
     let opts = (sources, target, costs, opt == OptLevel::O2);
     let module = super::from_mir::lower(&context, checked, program, opts)?;
-    write_object(&context, &module, opt, (cpu, target), path)
+    // Every MIR local is a slot, temporaries too: kept at -O0, its frames
+    // would be twice codegen's, and a recursion that fits there overflow.
+    write_object(&context, &module, (opt, true), (cpu, target), path)
 }
 
 /// Optimises a lowered `module` at `opt` for `cpu` on `target`, and writes
-/// it as a native object file to `path`.
+/// it as a native object file to `path`; with `promote`, its slots become
+/// registers first even at -O0.
 fn write_object<'ctx>(
     context: &'ctx Context,
     module: &inkwell::module::Module<'ctx>,
-    opt: OptLevel,
+    (opt, promote): (OptLevel, bool),
     (cpu, target): (Cpu, Target),
     path: &Path,
 ) -> Result<(), CodegenError> {
     let machine = target_machine(opt, cpu, target)?;
     module.set_triple(&machine.get_triple());
     module.set_data_layout(&machine.get_target_data().get_data_layout());
-    let pipeline = match opt {
-        OptLevel::O0 => "default<O0>",
-        OptLevel::O2 => "default<O2>",
+    let pipeline = match (opt, promote) {
+        (OptLevel::O0, false) => "default<O0>",
+        (OptLevel::O0, true) => "function(mem2reg),default<O0>",
+        (OptLevel::O2, _) => "default<O2>",
     };
     let emit_error = |e: inkwell::support::LLVMString| CodegenError::Emit(e.to_string());
     // Slots are shared before -O0's passes but after -O2's: the optimiser

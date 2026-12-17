@@ -137,14 +137,91 @@ fn printing_calls_the_runtime_as_codegen_does() {
 }
 
 #[test]
-fn counting_is_not_compiled_yet() {
-    assert_eq!(
-        gap("fun main(console: Console) {\n    let n = 3;\n    console.println(\"n is {n}\");\n}"),
-        "a value's text (`to_string`, interpolation)"
-    );
+fn a_string_is_retained_and_released_through_the_runtime() {
     let src = "fun keep(s: string): string = s;\n\
                fun main(console: Console) { let t = keep(\"a\"); console.println(t); }";
-    assert!(gap(src).contains("counting"), "{}", gap(src));
+    let main = ir(src);
+    let main = function(&main, "main");
+    assert!(main.contains("@lugha_rc_dec"), "{main}");
+}
+
+#[test]
+fn a_struct_is_released_field_by_field_and_except_retains_first() {
+    let src = "struct Pair { a: string, b: string }\n\
+               fun make(n: i64): Pair = Pair { a: \"a{n}\", b: \"b{n}\" };\n\
+               fun first(p: Pair): string = p.a;\n\
+               fun main(console: Console) { console.println(first(make(1))); }";
+    let ir = ir(src);
+    // Quoted: the name has a `$`.
+    let start = ir
+        .find("define ptr @\"lugha_fn_first/$own\"")
+        .expect("defined");
+    let first = &ir[start..start + ir[start..].find("\n}").expect("its end")];
+    let retain = first.find("@lugha_rc_inc").expect("the part retained");
+    let release = first
+        .find("@lugha_rc_release_at_4Pair")
+        .expect("the pair released");
+    assert!(retain < release, "{first}");
+}
+
+const DEEP: &str = "fun inner(n: i64): i64 {
+    let held = \"inner {n}\";
+    if n > 0 { panic(\"deep\"); }
+    if held == \"\" { 0 } else { n }
+}
+fun outer(n: i64): i64 {
+    let held = \"outer {n}\";
+    let r = inner(n);
+    if held == \"\" { r } else { r + 1 }
+}
+fun main(console: Console) { console.println(outer(1)); }";
+
+#[test]
+fn a_call_where_a_panic_may_start_unwinds_to_its_cleanup_block() {
+    let ir = ir(DEEP);
+    let outer = function(&ir, "outer");
+    assert!(outer.contains("invoke i64 @lugha_fn_inner"), "{outer}");
+    assert!(outer.contains("landingpad"), "{outer}");
+    assert!(outer.contains("resume"), "{outer}");
+    // Making the string can't panic: it unwinds to no cleanup, which
+    // would let go of a string not held yet.
+    assert!(
+        outer.contains("call ptr @lugha_rt_to_string_i64"),
+        "{outer}"
+    );
+    let inner = function(&ir, "inner");
+    assert!(inner.contains("@lugha_rt_panic"), "{inner}");
+}
+
+#[test]
+fn a_cleanup_blocks_own_release_is_a_plain_call() {
+    let ir = ir(DEEP);
+    let outer = function(&ir, "outer");
+    assert!(!outer.contains("invoke void @lugha_rc"), "{outer}");
+}
+
+#[test]
+fn strings_are_joined_and_made_as_codegen_does() {
+    let ir =
+        ir("fun main(console: Console) {\n    let n = 3;\n    console.println(\"n is {n}\");\n}");
+    let main = function(&ir, "main");
+    assert!(main.contains("@lugha_rt_to_string_i64"), "{main}");
+    assert!(main.contains("@lugha_rt_str_concat"), "{main}");
+}
+
+#[test]
+fn a_panic_built_at_run_time_keeps_its_place_in_its_text() {
+    let src = "fun main(console: Console) {\n    let n = 3;\n    panic(\"n is {n}\");\n}";
+    let main = ir(src);
+    let main = function(&main, "main");
+    assert!(main.contains("@lugha_rt_panic_text"), "{main}");
+}
+
+#[test]
+fn boxed_payloads_are_not_compiled_yet() {
+    let list = "enum L { Nil, Cons(i64, L) }\n\
+                fun main(): i32 { let l = L.Cons(1, L.Nil); 0 }";
+    assert_eq!(gap(list), "a variant boxing its payload");
 }
 
 #[test]

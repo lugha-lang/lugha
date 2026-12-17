@@ -5,7 +5,7 @@
 use super::types::Types;
 use crate::mir::{
     Aggregate, Body, Callee, Const, Operand, Place, Program, Projection, Rvalue, Statement,
-    Terminator,
+    Terminator, Ty,
 };
 
 /// The first thing in `program` that isn't compiled from the MIR yet, as
@@ -42,11 +42,7 @@ fn in_body(body: &Body, types: &Types) -> Option<String> {
             return Some(gap);
         }
     }
-    // After what the blocks do: a cleanup block's `release` says more.
-    body.blocks
-        .iter()
-        .any(|b| b.unwind.is_some())
-        .then(|| "an unwind block (cleanup on a panic)".to_string())
+    None
 }
 
 fn in_statement(statement: &Statement) -> Option<String> {
@@ -54,9 +50,8 @@ fn in_statement(statement: &Statement) -> Option<String> {
         Statement::Assign(place, rvalue) => {
             return in_place(place).or_else(|| in_rvalue(rvalue));
         }
-        Statement::Retain(_) => "`retain` (counting)",
-        Statement::Release(_) => "`release` (counting)",
-        Statement::ReleaseExcept(..) => "`release … except` (counting)",
+        Statement::Retain(place) | Statement::Release(place) => return in_place(place),
+        Statement::ReleaseExcept(_, place) => return in_place(place),
         Statement::Push(..) => "`push`",
         Statement::Clear(_) => "`clear`",
         Statement::Swap(..) => "`swap`",
@@ -76,6 +71,9 @@ fn in_rvalue(rvalue: &Rvalue) -> Option<String> {
         Rvalue::Aggregate(Aggregate::Variant { .. }, parts) => parts.iter().find_map(in_operand),
         Rvalue::Aggregate(Aggregate::Array, _) | Rvalue::Repeat(..) => Some("arrays".to_string()),
         Rvalue::Aggregate(Aggregate::Env(..), _) => Some("closures".to_string()),
+        Rvalue::Concat(a, b) => in_operand(a).or_else(|| in_operand(b)),
+        // A number's, `bool`'s or `char`'s: the MIR calls `show` for others.
+        Rvalue::Text(a, Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char) => in_operand(a),
         other => Some(name(other)),
     }
 }
@@ -83,7 +81,6 @@ fn in_rvalue(rvalue: &Rvalue) -> Option<String> {
 /// What `rvalue` does, as an error names it.
 fn name(rvalue: &Rvalue) -> String {
     let plain = match rvalue {
-        Rvalue::Concat(..) => "joining strings",
         Rvalue::Text(..) => "a value's text (`to_string`, interpolation)",
         Rvalue::Format(..) => "format specifiers",
         Rvalue::Debug(..) => "debug forms",

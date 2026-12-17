@@ -377,14 +377,14 @@ impl<'ctx> Lowerer<'ctx> {
     }
 
     /// The type a `landingpad` gives: the exception and its selector.
-    fn caught(&self) -> inkwell::types::StructType<'ctx> {
+    pub(super) fn caught(&self) -> inkwell::types::StructType<'ctx> {
         let ptr = self.context.ptr_type(Default::default());
         self.context
             .struct_type(&[ptr.into(), self.context.i32_type().into()], false)
     }
 
     /// Records `pad` as `call`'s landing pad.
-    fn give_pad(&self, call: InstructionValue<'ctx>, pad: usize) {
+    pub(super) fn give_pad(&self, call: InstructionValue<'ctx>, pad: usize) {
         let kind = self.context.get_kind_id(PAD_KIND);
         let index = self.context.i64_type().const_int(pad as u64, false);
         let node = self.context.metadata_node(&[index.into()]);
@@ -405,7 +405,7 @@ impl<'ctx> Lowerer<'ctx> {
 /// True if a panic may unwind out of `call`: not an LLVM intrinsic, a
 /// count operation or allocation (which never panic), or C (a panic never
 /// unwinds into C: a callback's entry ends the program first).
-fn unwinds(call: InstructionValue<'_>) -> bool {
+pub(super) fn unwinds(call: InstructionValue<'_>) -> bool {
     let Ok(site) = CallSiteValue::try_from(call) else {
         return false;
     };

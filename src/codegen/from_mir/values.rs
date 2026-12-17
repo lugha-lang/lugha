@@ -195,6 +195,15 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 let values = parts.iter().map(|p| self.operand(p)).collect();
                 self.l.construct_values(dest, variant, values)
             }
+            Rvalue::Concat(a, b) => {
+                let (a, b) = (self.operand(a), self.operand(b));
+                self.l.string_binary(ast::BinOp::Add, a, b)
+            }
+            Rvalue::Text(a, _) => {
+                let ty = self.operand_type(a);
+                let value = self.operand(a);
+                self.l.text_of(&ty, value)
+            }
             _ => unreachable!("the gap check leaves only the rvalues compiled here"),
         }
     }

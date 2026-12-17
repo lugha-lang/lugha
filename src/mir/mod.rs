@@ -76,6 +76,7 @@ pub use rvalue::{
 };
 pub use system::needs_system;
 pub use ty::{FloatTy, IntTy, Ty};
+pub use unwind::{may_panic, terminator_may_panic};
 pub use verify::{Invalid, verify};
 
 use crate::span::Span;

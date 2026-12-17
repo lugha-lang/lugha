@@ -7,10 +7,14 @@ use inkwell::basic_block::BasicBlock;
 use inkwell::values::{BasicMetadataValueEnum, FunctionValue, PointerValue, ValueKind};
 
 use super::types::Types;
+use super::unwind::{Pads, calls_since, mark};
 use crate::check::Type;
 use crate::codegen::lower::{Lowerer, POSITIONED};
+use crate::codegen::rc::RcOp;
 use crate::codegen::value::llvm_type;
-use crate::mir::{Body, Callee, Const, Operand, Place, Statement, Terminator};
+use crate::mir::{
+    Body, Callee, Const, Operand, Place, Statement, Terminator, may_panic, terminator_may_panic,
+};
 
 /// The state of one body being compiled.
 pub(super) struct Emitter<'a, 'ctx> {
@@ -20,6 +24,8 @@ pub(super) struct Emitter<'a, 'ctx> {
     pub(super) slots: Vec<PointerValue<'ctx>>,
     pub(super) tys: Vec<Type>,
     blocks: Vec<BasicBlock<'ctx>>,
+    /// The landing pads, when any block names a cleanup block.
+    pads: Option<Pads<'ctx>>,
 }
 
 /// Fills `function` with `body`'s code.
@@ -46,6 +52,9 @@ pub(super) fn define<'ctx>(
                 .expect(POSITIONED)
         })
         .collect();
+    let pads = (body.blocks.iter())
+        .any(|b| b.unwind.is_some())
+        .then(|| Pads::new(l));
     for (param, slot) in function.get_param_iter().zip(&slots[1..]) {
         l.builder.build_store(*slot, param).expect(POSITIONED);
     }
@@ -61,13 +70,33 @@ pub(super) fn define<'ctx>(
         slots,
         tys,
         blocks,
+        pads,
     };
     for (i, block) in body.blocks.iter().enumerate() {
         emitter.l.builder.position_at_end(emitter.blocks[i]);
+        // Only where the MIR says a panic may start does it unwind to the
+        // cleanup block, which lets go of what is held there and nowhere
+        // else: a call to make a string, before the string is held, gets
+        // no pad.
+        let mut calls = Vec::new();
+        let covered = block.unwind.is_some();
         for statement in &block.statements {
+            let at = (covered && may_panic(statement)).then(|| mark(emitter.l));
             emitter.statement(statement);
+            if let Some(at) = at {
+                calls.extend(calls_since(emitter.l, &at));
+            }
         }
+        let at = (covered && terminator_may_panic(&block.terminator)).then(|| mark(emitter.l));
         emitter.terminator(&block.terminator);
+        if let Some(at) = at {
+            calls.extend(calls_since(emitter.l, &at));
+        }
+        if let Some(cleanup) = block.unwind {
+            let to = (cleanup, emitter.blocks[cleanup.0 as usize]);
+            let pads = emitter.pads.as_mut().expect("made for a body with cleanup");
+            pads.cover(emitter.l, calls, to);
+        }
     }
 }
 
@@ -79,8 +108,22 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 let value = self.rvalue(rvalue, &dest);
                 self.store(place, value);
             }
-            _ => unreachable!("the gap check leaves only assignments"),
+            Statement::Retain(place) => self.count(place, RcOp::Retain),
+            Statement::Release(place) => self.count(place, RcOp::Release),
+            // Without boxes, which the gap check leaves out, doing it as
+            // one step frees nothing sooner: the two steps are the same.
+            Statement::ReleaseExcept(local, place) => {
+                self.count(place, RcOp::Retain);
+                self.count(&Place::local(*local), RcOp::Release);
+            }
+            _ => unreachable!("the gap check leaves only assignments and counting"),
         }
+    }
+
+    /// `op` on every counted object the value at `place` holds.
+    fn count(&mut self, place: &Place, op: RcOp) {
+        let (at, ty, _) = self.address(place);
+        self.l.rc_value_at(at, &ty, op);
     }
 
     fn terminator(&mut self, terminator: &Terminator) {
@@ -139,12 +182,12 @@ impl<'ctx> Emitter<'_, 'ctx> {
                     .build_unconditional_branch(next)
                     .expect(POSITIONED);
             }
-            // Reached only through unwind edges and tasks, which the gap
-            // check leaves out: such a block is never entered.
-            Terminator::Unreachable
-            | Terminator::Resume
-            | Terminator::Tick { .. }
-            | Terminator::Catch { .. } => {
+            Terminator::Resume => {
+                let pads = self.pads.as_ref().expect("a cleanup block is named");
+                pads.resume(self.l);
+            }
+            // Tasks, which the gap check leaves out, reach the others.
+            Terminator::Unreachable | Terminator::Tick { .. } | Terminator::Catch { .. } => {
                 builder.build_unreachable().expect(POSITIONED);
             }
         }
@@ -208,14 +251,21 @@ impl<'ctx> Emitter<'_, 'ctx> {
     }
 
     /// `panic(msg)`: the MIR's message ends with the place it was written,
-    /// ` at file:line:col`, which the runtime takes apart from it.
+    /// ` at file:line:col`. A constant one is taken apart here, as the
+    /// runtime's panic wants; one built at run time goes as it is.
     fn panic(&mut self, message: &Operand) {
         let (text, file, line, col) = match message {
             Operand::Const(Const::Str(text)) => match placed(text) {
                 Some((text, file, line, col)) => (text.to_string(), file.to_string(), line, col),
                 None => (text.clone(), self.file(), 1, 1),
             },
-            _ => unreachable!("the gap check leaves only constant messages"),
+            _ => {
+                let message = self.operand(message);
+                self.l
+                    .rt("lugha_rt_panic_text", &[Type::String], None, &[message]);
+                self.l.builder.build_unreachable().expect(POSITIONED);
+                return;
+            }
         };
         let message = self.l.string_literal(&text);
         let file = (self.l.builder)
