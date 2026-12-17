@@ -34,7 +34,9 @@ use crate::mir::{Body, Program};
 /// The first thing in `program` that compiling from the MIR doesn't
 /// cover yet, as its error names it; `None` when it all compiles.
 pub fn gap(checked: &Checked, program: &Program) -> Option<String> {
-    gaps::first(program, &types::Types::new(checked))
+    let mut types = types::Types::new(checked);
+    types.note_values(program);
+    gaps::first(program, &types)
 }
 
 /// `program`, lowered from `checked`, as one verified LLVM module.
@@ -44,7 +46,8 @@ pub(super) fn lower<'ctx>(
     program: &Program,
     opts: (&[ModuleSource], super::Target, super::Instruments, bool),
 ) -> Result<Module<'ctx>, CodegenError> {
-    let types = types::Types::new(checked);
+    let mut types = types::Types::new(checked);
+    types.note_values(program);
     if let Some(gap) = gaps::first(program, &types) {
         return Err(CodegenError::NotFromMir(gap));
     }

@@ -40,6 +40,8 @@ impl Forms<'_> {
             Ty::Char => l.call_runtime_value("lugha_rt_char_quote", &[Type::Char], &[value]),
             Ty::Str => l.call_runtime_value("lugha_rt_str_quote", &[Type::String], &[value]),
             Ty::Unit => l.string_literal("()").into(),
+            // Which function it is stays hidden, as codegen's shows it.
+            Ty::Fun(..) => l.string_literal("<fun>").into(),
             _ => {
                 let function = self.function(l, ty);
                 let site = (l.builder)

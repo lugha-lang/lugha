@@ -18,9 +18,6 @@ pub(super) fn first(program: &Program, types: &Types) -> Option<String> {
 }
 
 fn in_body(body: &Body, types: &Types) -> Option<String> {
-    if !body.env.is_empty() {
-        return Some("closures".to_string());
-    }
     for decl in &body.locals {
         if let Err(what) = types.check(&decl.ty) {
             return Some(what);
@@ -68,7 +65,8 @@ fn in_rvalue(rvalue: &Rvalue) -> Option<String> {
         Rvalue::Len(place) => in_place(place),
         Rvalue::Pop(place, _) => written(place),
         Rvalue::RefNew(a) | Rvalue::RefGet(a) => in_operand(a),
-        Rvalue::Aggregate(Aggregate::Env(..), _) => Some("closures".to_string()),
+        Rvalue::Aggregate(Aggregate::Env(..), parts) => parts.iter().find_map(in_operand),
+        Rvalue::Closure(_, env) => in_operand(env),
         Rvalue::Concat(a, b) => in_operand(a).or_else(|| in_operand(b)),
         // A number's, `bool`'s or `char`'s: the MIR calls `show` for others.
         Rvalue::Text(a, Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char) => in_operand(a),
@@ -100,7 +98,7 @@ fn name(rvalue: &Rvalue) -> String {
 fn in_operand(operand: &Operand) -> Option<String> {
     match operand {
         Operand::Place(place) => in_place(place),
-        Operand::Const(Const::Fn(_)) => Some("a function value".to_string()),
+        Operand::Const(Const::Fn(_)) => None,
         Operand::Move(_) | Operand::Const(_) => None,
     }
 }
@@ -109,7 +107,7 @@ fn in_place(place: &Place) -> Option<String> {
     place.projection.iter().find_map(|step| match step {
         Projection::Field { .. } => None,
         Projection::Payload { .. } | Projection::Index(_) => None,
-        Projection::Capture { .. } => Some("closures".to_string()),
+        Projection::Capture { .. } => None,
         Projection::Inside(_) => Some("interface values".to_string()),
     })
 }
@@ -142,7 +140,7 @@ fn in_terminator(terminator: &Terminator) -> Option<String> {
         } => {
             let gap = match callee {
                 Callee::Fn(_) | Callee::Own { .. } | Callee::Print { .. } => None,
-                Callee::Value(_) => Some("calls of function values".to_string()),
+                Callee::Value(place) => in_place(place),
                 Callee::Runtime(_) => Some("the runtime's operations".to_string()),
                 Callee::Dynamic(_) => Some("interface values".to_string()),
             };
@@ -166,7 +164,7 @@ fn lent(args: &[Operand], i: u32) -> Option<String> {
 /// compiled yet; `seen` holds the named types already looked at.
 fn shown(ty: &Ty, shapes: &Shapes, seen: &mut Vec<String>) -> Option<String> {
     match ty {
-        Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char | Ty::Str | Ty::Unit => None,
+        Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char | Ty::Str | Ty::Unit | Ty::Fun(..) => None,
         Ty::Option(inner) | Ty::Array(inner) | Ty::Ref(inner) => shown(inner, shapes, seen),
         Ty::Struct(name) | Ty::Enum(name) if seen.contains(name) => None,
         Ty::Struct(name) | Ty::Enum(name) => {

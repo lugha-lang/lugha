@@ -3,6 +3,7 @@
 //! `get` and `set`, and `release … except` done as one step at a box.
 
 use inkwell::IntPredicate;
+use inkwell::types::{BasicTypeEnum, StructType};
 use inkwell::values::{BasicValueEnum, PointerValue};
 
 use super::body::Emitter;
@@ -11,7 +12,8 @@ use crate::check::Type;
 use crate::codegen::heap::element_of;
 use crate::codegen::lower::POSITIONED;
 use crate::codegen::rc::RcOp;
-use crate::mir::{Local, Operand, Place, Projection};
+use crate::codegen::value::llvm_type;
+use crate::mir::{Local, Operand, Place, Projection, Ty};
 
 impl<'ctx> Emitter<'_, 'ctx> {
     /// `[a, b, c]`: each part moves into its element, holder and all.
@@ -279,5 +281,47 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 .expect("copying elements can't fail");
         }
         joined.into()
+    }
+
+    /// A closure's environment: one counted object holding `parts`, the
+    /// captures, in order, with codegen's drop function, which lets go of
+    /// them; null when there are none, as codegen's is.
+    pub(super) fn env(
+        &mut self,
+        fields: &[(String, Ty)],
+        parts: &[Operand],
+    ) -> BasicValueEnum<'ctx> {
+        let ptr = self.l.context.ptr_type(Default::default());
+        if parts.is_empty() {
+            return ptr.const_null().into();
+        }
+        let types: Vec<Type> = (fields.iter())
+            .map(|(_, ty)| {
+                self.types
+                    .check(ty)
+                    .expect("the gap check found every type")
+            })
+            .collect();
+        let layout = self.env_layout(&types);
+        let size = layout.size_of().expect("an environment is sized");
+        let drop = self.l.rc_env_drop(layout, &types, false);
+        let env = self.l.new_object(size, drop, "env");
+        for (index, part) in (0u32..).zip(parts) {
+            let value = self.operand(part);
+            let at = (self.l.builder)
+                .build_struct_gep(layout, env, index, "capture")
+                .expect("a field per capture");
+            self.l.builder.build_store(at, value).expect(POSITIONED);
+        }
+        env.into()
+    }
+
+    /// The struct an environment of captures of `types` is: one field
+    /// each, as codegen lays it out.
+    pub(super) fn env_layout(&self, types: &[Type]) -> StructType<'ctx> {
+        let fields: Vec<BasicTypeEnum> = (types.iter())
+            .map(|ty| llvm_type(self.l.context, ty))
+            .collect();
+        self.l.context.struct_type(&fields, false)
     }
 }

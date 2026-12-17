@@ -26,7 +26,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 Const::Char(_) => Type::Char,
                 Const::Unit => Type::Unit,
                 Const::Str(_) => Type::String,
-                Const::Fn(_) => unreachable!("the gap check leaves no function values"),
+                Const::Fn(name) => self.types.values[name].clone(),
             },
         }
     }
@@ -49,7 +49,13 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 Const::Char(c) => context.i32_type().const_int(u64::from(*c), false).into(),
                 Const::Unit => llvm_type(context, &Type::Unit).const_zero(),
                 Const::Str(text) => self.l.string_literal(text).into(),
-                Const::Fn(_) => unreachable!("the gap check leaves no function values"),
+                // `{ code, null }`: no captures.
+                Const::Fn(name) => {
+                    let ptr = context.ptr_type(Default::default());
+                    let pair = context.struct_type(&[ptr.into(), ptr.into()], false);
+                    let code = self.functions[name].as_global_value().as_pointer_value();
+                    (pair.const_named_struct(&[code.into(), ptr.const_null().into()])).into()
+                }
             },
         }
     }
@@ -124,6 +130,20 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 self.l.construct_values(dest, variant, values)
             }
             Rvalue::Aggregate(Aggregate::Array, parts) => self.array(parts, dest),
+            Rvalue::Aggregate(Aggregate::Env(_, fields), parts) => self.env(fields, parts),
+            Rvalue::Closure(name, env) => {
+                let env = self.operand(env);
+                let code = self.functions[name].as_global_value().as_pointer_value();
+                let ptr = self.l.context.ptr_type(Default::default());
+                let pair = self.l.context.struct_type(&[ptr.into(), ptr.into()], false);
+                let build = &self.l.builder;
+                let pair = build.build_insert_value(pair.get_undef(), code, 0, "code");
+                let pair = pair.expect(POSITIONED);
+                let pair = build
+                    .build_insert_value(pair, env, 1, "env")
+                    .expect(POSITIONED);
+                pair.into_struct_value().into()
+            }
             Rvalue::Repeat(value, count) => self.repeat(value, count, dest),
             Rvalue::Len(place) => self.len(place),
             Rvalue::Pop(place, boxed) => self.pop(place, *boxed),

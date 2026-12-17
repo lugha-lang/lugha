@@ -286,3 +286,34 @@ fn a_constant_array_is_read_everywhere_and_joined_without_changing() {
         assert_eq!(code, Some(0));
     }
 }
+
+#[test]
+fn function_values_and_closures_run_from_the_mir() {
+    let dir = TempDir::with(&[("funs.la", "fun twice(f: fun(i64): i64, x: i64): i64 = f(f(x));\n\nfun inc(x: i64): i64 = x + 1;\n\nfun adder(n: i64): fun(i64): i64 = fun(x) = x + n;\n\nfun apply_all(fs: (fun(string): string)[], s: string): string {\n    let mut out = s;\n    for f of fs { out = f(out); }\n    out\n}\n\nfun main(console: Console) {\n    let tag = \"!\";\n    let shout = fun(s: string): string = s + tag;\n    let wrap = fun(s: string): string = \"[\" + s + \"]\";\n    console.println(\"{twice(inc, 1)} {twice(adder(10), 1)}\");\n    console.println(apply_all([shout, wrap, shout], \"hi\"));\n    let some: fun(i64): Option<i64> = Some;\n    let lookup = [some, fun(x: i64): Option<i64> = None];\n    console.println(\"{lookup[0](3).debug()} {lookup[1](3).debug()}\");\n    let divide = fun(x: i64): i64 = 100 / x;\n    console.println(twice(divide, 0));\n}\n".as_bytes())]);
+    for (out, err, code) in counted_run(&dir.0, "funs.la") {
+        assert_eq!(out, "3 21\n[hi!]!\nSome(3) None\n", "{err}");
+        assert!(err.contains("panic: division by zero"), "{err}");
+        assert!(err.contains(" 0 live"), "{err}");
+        assert_eq!(code, Some(101));
+    }
+}
+
+#[test]
+fn a_closure_in_a_box_it_captures_is_collected_and_a_returned_one_runs() {
+    let dir = TempDir::with(&[("loop.la", "struct Node { name: string, on_tick: Option<fun(i64): string> }\n\nfun counter(start: i64): fun(): i64 {\n    let cell = Ref.new(start);\n    fun(): i64 {\n        cell.set(cell.get() + 1);\n        cell.get()\n    }\n}\n\nfun main(console: Console) {\n    let node = Ref.new(Node { name: \"n\", on_tick: None });\n    let held = node;\n    node.set(Node {\n        name: \"n\",\n        on_tick: Some(fun(t: i64): string = \"{held.get().name}{t}\"),\n    });\n    match node.get().on_tick {\n        .Some(f) => console.println(f(1)),\n        .None => {}\n    }\n    let next = counter(10);\n    console.println(\"{next()} {next()} {next.debug()}\");\n}\n".as_bytes())]);
+    for (out, err, code) in counted_run(&dir.0, "loop.la") {
+        assert_eq!(out, "n1\n11 12 <fun>\n", "{err}");
+        assert!(err.contains(" 0 live; 1 cycle freed"), "{err}");
+        assert_eq!(code, Some(0));
+    }
+}
+
+#[test]
+fn overwriting_an_element_of_a_shared_array_of_arrays_keeps_the_other_holders() {
+    let dir = TempDir::with(&[("fill.la", "fun fill<T>(xs: T[], v: T): T[] {\n    let mut ys = xs;\n    for i in 0..ys.len { ys[i] = v; }\n    ys\n}\n\nfun main(console: Console) {\n    let rows = [[1], [2]];\n    let row = [9];\n    let filled = fill(rows, row);\n    console.println(\"{filled.debug()} {rows.debug()} {row.debug()}\");\n}\n".as_bytes())]);
+    for (out, err, code) in counted_run(&dir.0, "fill.la") {
+        assert_eq!(out, "[[9], [9]] [[1], [2]] [9]\n", "{err}");
+        assert!(err.contains(" 0 live"), "{err}");
+        assert_eq!(code, Some(0));
+    }
+}

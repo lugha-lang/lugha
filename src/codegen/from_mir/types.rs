@@ -13,6 +13,10 @@ const CONSOLE: &str = "$prelude.Console";
 /// Every struct and enum type the program has, by its printed name.
 pub(super) struct Types {
     by_name: HashMap<String, Type>,
+    /// Each body's function type as a value: its parameters after the
+    /// environment, and its result. Only bodies taking an environment
+    /// first are ever used as values.
+    pub(super) values: HashMap<String, Type>,
 }
 
 impl Types {
@@ -42,7 +46,25 @@ impl Types {
                 .entry(key.clone())
                 .or_insert_with(|| Type::Enum(key.clone(), Vec::new()));
         }
-        Types { by_name }
+        Types {
+            by_name,
+            values: HashMap::new(),
+        }
+    }
+
+    /// Notes each of `program`'s bodies' types as a function value.
+    pub(super) fn note_values(&mut self, program: &crate::mir::Program) {
+        for body in program.iter() {
+            let ty = |d: &crate::mir::LocalDecl| self.check(&d.ty);
+            let params: Result<Vec<Type>, String> = (body.locals.iter())
+                .skip(2)
+                .take((body.params as usize).saturating_sub(1))
+                .map(ty)
+                .collect();
+            if let (Ok(params), Ok(ret)) = (params, ty(&body.locals[0])) {
+                (self.values).insert(body.name.clone(), Type::Fun(params, Box::new(ret)));
+            }
+        }
     }
 
     /// The checker's type for `ty`, or what about it isn't compiled yet.
@@ -65,6 +87,17 @@ impl Types {
             Ty::Option(inner) => Type::Option(Box::new(self.check(inner)?)),
             Ty::Array(inner) => Type::Array(Box::new(self.check(inner)?)),
             Ty::Ref(inner) => Type::Ref(Box::new(self.check(inner)?)),
+            Ty::Fun(params, ret) => {
+                let params = params
+                    .iter()
+                    .map(|p| self.check(p))
+                    .collect::<Result<_, _>>()?;
+                Type::Fun(params, Box::new(self.check(ret)?))
+            }
+            // An environment is a pointer to a counted object, or null:
+            // counted as a string's pointer is, null skipped. Nothing else
+            // reads it as a string.
+            Ty::Env(_) => Type::String,
             other => return Err(format!("a value of type {}", describe(other))),
         })
     }
@@ -95,6 +128,11 @@ fn collect(ty: &Type, out: &mut HashMap<String, Type>) {
             }
         }
         Type::Option(inner) | Type::Array(inner) | Type::Ref(inner) => collect(inner, out),
+        Type::Fun(params, ret) => {
+            for ty in params.iter().chain(std::iter::once(&**ret)) {
+                collect(ty, out);
+            }
+        }
         _ => {}
     }
 }

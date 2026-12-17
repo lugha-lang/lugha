@@ -301,11 +301,9 @@ fn release_except_through_a_box_checks_whether_the_box_is_shared() {
 }
 
 #[test]
-fn weak_references_closures_and_interfaces_are_not_compiled_yet() {
+fn weak_references_and_interfaces_are_not_compiled_yet() {
     let weak = "fun main(): i32 { let r = Ref.new(1); let w = Weak.new(r); 0 }";
     assert_eq!(gap(weak), "a value of type weak reference");
-    let src = "fun main(): i32 { let k = 2; let f = fun(x: i64): i64 = x * k; let y = f(1); 0 }";
-    assert!(gap(src).contains("function value"), "{}", gap(src));
     let shape = "interface Shape { fun area(self): i64; }\n\
                  struct Sq { s: i64 }\n\
                  impl Shape for Sq { fun area(self): i64 = self.s * self.s; }\n\
@@ -419,4 +417,32 @@ fn a_rounding_that_doesnt_fit_panics() {
     let src = "fun main(console: Console) { let x = 300.5; console.println(x.round<u8>()); }";
     let ir = ir(src);
     assert!(ir.contains("conversion out of range"), "{ir}");
+}
+
+#[test]
+fn a_named_function_as_a_value_is_its_wrapper_and_no_environment() {
+    let src = "fun inc(x: i64): i64 = x + 1;\n\
+               fun main(console: Console) { let f = inc; console.println(f(1)); }";
+    let ir = ir(src);
+    let main = function(&ir, "main");
+    assert!(main.contains("store ptr @\"lugha_fn_$ref/inc\""), "{main}");
+    assert!(main.contains("invoke i64 %"), "{main}");
+}
+
+#[test]
+fn a_closure_holds_its_captures_in_one_object_and_capturing_nothing_holds_none() {
+    let src = "fun main(console: Console) {\n    let tag = \"!\";\n    \
+               let f = fun(s: string): string = s + tag;\n    let g = fun(x: i64): i64 = x;\n    \
+               console.println(f(\"a\"));\n    console.println(g(1));\n}";
+    let ir = ir(src);
+    let main = function(&ir, "main");
+    assert_eq!(main.matches("@lugha_rt_rc_alloc(").count(), 1, "{main}");
+    assert!(main.contains("@lugha_rc_drop_env."), "{main}");
+}
+
+#[test]
+fn a_function_values_debug_form_is_fun() {
+    let src = "fun inc(x: i64): i64 = x + 1;\n\
+               fun main(console: Console) { let f = inc; console.println(f.debug()); }";
+    assert!(ir(src).contains("<fun>"));
 }

@@ -15,20 +15,23 @@ use crate::codegen::lower::{Lowerer, POSITIONED};
 use crate::codegen::rc::RcOp;
 use crate::codegen::value::{is_aggregate, llvm_type};
 use crate::mir::{
-    Body, Callee, Const, Operand, Place, Statement, Terminator, may_panic, terminator_may_panic,
+    Body, Callee, Const, Operand, Place, Projection, Statement, Terminator, may_panic,
+    terminator_may_panic,
 };
 
 /// The state of one body being compiled.
 pub(super) struct Emitter<'a, 'ctx> {
     pub(super) l: &'a mut Lowerer<'ctx>,
     pub(super) types: &'a Types,
-    functions: &'a HashMap<String, FunctionValue<'ctx>>,
+    pub(super) functions: &'a HashMap<String, FunctionValue<'ctx>>,
     /// Each local's slot and the checker's type of what it holds.
     pub(super) slots: Vec<PointerValue<'ctx>>,
     pub(super) tys: Vec<Type>,
     blocks: Vec<BasicBlock<'ctx>>,
     /// The landing pads, when any block names a cleanup block.
     pads: Option<Pads<'ctx>>,
+    /// A closure body's captures' types, which its environment holds.
+    pub(super) captures: Vec<Type>,
 }
 
 /// Fills `function` with `body`'s code.
@@ -96,6 +99,9 @@ pub(super) fn define<'ctx>(
         tys,
         blocks,
         pads,
+        captures: (body.env.iter())
+            .map(|(_, ty)| types.check(ty).expect("the gap check found every type"))
+            .collect(),
     };
     for (i, block) in body.blocks.iter().enumerate() {
         emitter.l.builder.position_at_end(emitter.blocks[i]);
@@ -145,7 +151,15 @@ impl<'ctx> Emitter<'_, 'ctx> {
 
     /// `op` on every counted object the value at `place` holds.
     pub(super) fn count(&mut self, place: &Place, op: RcOp) {
-        let (at, ty, _) = self.address(place);
+        // A release takes the value out of its slot, as the MIR's does:
+        // an element's array is made the releaser's own first, so a shared
+        // array's element is never let go of under its other holders.
+        let through_index = (place.projection.iter()).any(|p| matches!(p, Projection::Index(_)));
+        let mode = match op {
+            RcOp::Release if through_index => Mode::Write,
+            _ => Mode::Read,
+        };
+        let (at, ty, _) = self.address_for(place, mode);
         self.l.rc_value_at(at, &ty, op);
     }
 
@@ -230,10 +244,69 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 let value = args.last().expect("a print call has its value");
                 return self.print(value, *newline, *stderr);
             }
-            _ => unreachable!("the gap check leaves only direct calls and printing"),
+            Callee::Value(place) => return self.call_value(place, args, mutable, dest),
+            _ => unreachable!("the gap check leaves only direct calls, values and printing"),
         };
         let function = self.functions[name];
-        let values: Vec<BasicMetadataValueEnum> = (0u32..)
+        let values = self.arguments(args, mutable);
+        let site = (self.l.builder)
+            .build_call(function, &values, "call")
+            .expect(POSITIONED);
+        if let ValueKind::Basic(value) = site.try_as_basic_value() {
+            self.store(&Place::local(dest), value);
+        }
+    }
+
+    /// A call of the function value at `place`: its code, called
+    /// indirectly with its environment first, as every value's code takes.
+    fn call_value(
+        &mut self,
+        place: &Place,
+        args: &[Operand],
+        mutable: &[u32],
+        dest: crate::mir::Local,
+    ) {
+        let Type::Fun(params, ret) = self.place_type(place) else {
+            unreachable!("the MIR calls only function values")
+        };
+        let pair = self.load(place).into_struct_value();
+        let get = |l: &Lowerer<'ctx>, i, name| {
+            (l.builder)
+                .build_extract_value(pair, i, name)
+                .expect("a function value has two fields")
+                .into_pointer_value()
+        };
+        let (code, env) = (get(self.l, 0, "code"), get(self.l, 1, "env"));
+        let ptr = self.l.context.ptr_type(Default::default());
+        let mut types: Vec<inkwell::types::BasicMetadataTypeEnum> = vec![ptr.into()];
+        for (i, param) in (0u32..).zip(&params) {
+            types.push(match mutable.contains(&i) {
+                true => ptr.into(),
+                false => self.l.param_type(param),
+            });
+        }
+        let fn_type = match &*ret {
+            Type::Unit => self.l.context.void_type().fn_type(&types, false),
+            ret => llvm_type(self.l.context, ret).fn_type(&types, false),
+        };
+        let mut values = vec![env.into()];
+        values.extend(self.arguments(args, mutable));
+        let site = (self.l.builder)
+            .build_indirect_call(fn_type, code, &values, "call")
+            .expect(POSITIONED);
+        if let ValueKind::Basic(value) = site.try_as_basic_value() {
+            self.store(&Place::local(dest), value);
+        }
+    }
+
+    /// A call's arguments: each `mut` one its place's address, the rest as
+    /// `argument` passes them.
+    fn arguments(
+        &mut self,
+        args: &[Operand],
+        mutable: &[u32],
+    ) -> Vec<BasicMetadataValueEnum<'ctx>> {
+        (0u32..)
             .zip(args)
             .map(|(i, a)| match (mutable.contains(&i), a) {
                 // Lent: the caller's place, each array on the way made the
@@ -241,13 +314,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 (true, Operand::Place(place)) => self.address_for(place, Mode::Write).0.into(),
                 _ => self.argument(a),
             })
-            .collect();
-        let site = (self.l.builder)
-            .build_call(function, &values, "call")
-            .expect(POSITIONED);
-        if let ValueKind::Basic(value) = site.try_as_basic_value() {
-            self.store(&Place::local(dest), value);
-        }
+            .collect()
     }
 
     /// `a` as a call passes it: a struct or enum as a pointer to where it

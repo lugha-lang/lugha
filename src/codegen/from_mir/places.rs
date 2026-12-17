@@ -46,6 +46,20 @@ impl<'ctx> Emitter<'_, 'ctx> {
                         .expect("the MIR's field index is the struct's");
                     (at, field)
                 }
+                // A closure body's capture: a field of the environment its
+                // first parameter points to.
+                Projection::Capture { index, .. } => {
+                    let ptr = self.l.context.ptr_type(Default::default());
+                    let env = (self.l.builder)
+                        .build_load(ptr, at, "env")
+                        .expect(POSITIONED)
+                        .into_pointer_value();
+                    let layout = self.env_layout(&self.captures);
+                    let at = (self.l.builder)
+                        .build_struct_gep(layout, env, *index, "capture")
+                        .expect("the MIR's capture index is the environment's");
+                    (at, self.captures[*index as usize].clone())
+                }
                 Projection::Payload { variant, index, .. } => {
                     let (_, payloads) = self.l.variant(&ty, variant);
                     let payload = payloads[*index as usize].clone();
@@ -148,6 +162,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 Projection::Field { index, .. } => {
                     self.l.structs[&ty.to_string()][*index as usize].1.clone()
                 }
+                Projection::Capture { index, .. } => self.captures[*index as usize].clone(),
                 Projection::Payload { variant, index, .. } => {
                     self.l.variant(&ty, variant).1[*index as usize].clone()
                 }
