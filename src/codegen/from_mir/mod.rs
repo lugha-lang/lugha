@@ -7,6 +7,8 @@
 
 mod body;
 mod gaps;
+mod heap;
+mod places;
 mod types;
 mod unwind;
 mod values;
@@ -71,8 +73,9 @@ fn declare<'ctx>(l: &Lowerer<'ctx>, types: &types::Types, body: &Body) -> Functi
         let ty = types.check(&body.locals[i].ty);
         ty.expect("the gap check found every type")
     };
+    // Structs and enums by pointer to the caller's storage, as codegen's.
     let params: Vec<BasicMetadataTypeEnum> = (1..=body.params as usize)
-        .map(|i| llvm_type(l.context, &ty(i)).into())
+        .map(|i| l.param_type(&ty(i)))
         .collect();
     let fn_type = match ty(0) {
         Type::Unit => l.context.void_type().fn_type(&params, false),
@@ -84,8 +87,7 @@ fn declare<'ctx>(l: &Lowerer<'ctx>, types: &types::Types, body: &Body) -> Functi
 }
 
 /// The C entry point, as codegen's: the runtime starts, `main` runs with
-/// what it takes, and its result is the exit code. A console is only read
-/// by printing, which calls the runtime itself, so it is passed as nothing.
+/// what it takes, and its result is the exit code.
 fn c_main<'ctx>(l: &mut Lowerer<'ctx>, user_main: FunctionValue<'ctx>, params: &[Type]) {
     let i32_type = l.context.i32_type();
     let ptr = l.context.ptr_type(Default::default());
@@ -103,30 +105,24 @@ fn c_main<'ctx>(l: &mut Lowerer<'ctx>, user_main: FunctionValue<'ctx>, params: &
     );
     l.call_const_init();
     l.lock_down(params);
+    // The program's arguments for `string[]`; a console is only read by
+    // printing, which calls the runtime itself, so it is passed as nothing.
     let args: Vec<BasicMetadataValueEnum> = (params.iter())
-        .map(|p| llvm_type(l.context, p).const_zero().into())
+        .map(|p| match p {
+            Type::Array(_) => l.call_runtime_value("lugha_rt_args", &[], &[]).into(),
+            _ => llvm_type(l.context, p).const_zero().into(),
+        })
         .collect();
     let call = l
         .builder
         .build_call(user_main, &args, "result")
         .expect(POSITIONED);
-    // A panic in `main` stops the root scope's tasks first, as codegen's.
-    l.unwind_entry((main, call), |l| {
-        l.rt("lugha_rt_scope_root_unwound", &[], None, &[]);
-    });
-    let failed = l
-        .rt("lugha_rt_scope_root_finish", &[], Some(Type::I32), &[])
-        .expect("returns whether a task failed")
-        .into_int_value();
-    let failed = l
-        .builder
-        .build_int_compare(
-            inkwell::IntPredicate::NE,
-            failed,
-            failed.get_type().const_zero(),
-            "failed",
-        )
-        .expect(POSITIONED);
+    // As codegen's: a panic in `main` stops the root scope's tasks first;
+    // either way the main task's cycles are collected and the arguments,
+    // which `main` borrowed, let go of, so the report counts only what the
+    // program lost.
+    l.unwind_entry((main, call), |l| l.main_unwound(params, &args));
+    let failed = l.finish_entry(params, &args);
     let code = match call.try_as_basic_value() {
         ValueKind::Basic(value) => value.into_int_value(),
         ValueKind::Instruction(_) => i32_type.const_zero(),

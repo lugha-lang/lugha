@@ -58,7 +58,12 @@ impl<'ctx> Lowerer<'ctx> {
     }
 
     /// Appends `value`, growing the array in `place` first if it is full.
-    fn push(&mut self, place: PointerValue<'ctx>, element: &Type, value: BasicValueEnum<'ctx>) {
+    pub(super) fn push(
+        &mut self,
+        place: PointerValue<'ctx>,
+        element: &Type,
+        value: BasicValueEnum<'ctx>,
+    ) {
         let array = self.array_in(place);
         let len = self.length(array);
         let cap = self.load_i64(self.capacity_address(array), "cap");
@@ -102,7 +107,11 @@ impl<'ctx> Lowerer<'ctx> {
     }
 
     /// Removes the last element as `Some(x)`, or gives `None` when empty.
-    fn pop(&mut self, place: PointerValue<'ctx>, element: &Type) -> BasicValueEnum<'ctx> {
+    pub(super) fn pop(
+        &mut self,
+        place: PointerValue<'ctx>,
+        element: &Type,
+    ) -> BasicValueEnum<'ctx> {
         let option = Type::Option(Box::new(element.clone()));
         let result = self.entry_alloca(&option, "popped");
         let array = self.array_in(place);

@@ -1,8 +1,8 @@
-//! A MIR body's values in LLVM: places as addresses in the locals' slots,
-//! operands, and the rvalues compiled so far, each through codegen's own
-//! helpers (overflow checks, comparisons, layouts).
+//! A MIR body's values in LLVM: operands, and the rvalues compiled so far,
+//! each through codegen's own helpers (overflow checks, comparisons,
+//! layouts). Places are `places.rs`'s; arrays and boxes `heap.rs`'s.
 
-use inkwell::values::{BasicValueEnum, PointerValue};
+use inkwell::values::BasicValueEnum;
 
 use super::body::Emitter;
 use super::types::int_type;
@@ -10,81 +10,9 @@ use crate::ast;
 use crate::check::Type;
 use crate::codegen::lower::POSITIONED;
 use crate::codegen::value::{is_signed, llvm_type};
-use crate::mir::{Aggregate, BinOp, Const, FloatTy, Operand, Place, Projection, Rvalue, UnOp};
+use crate::mir::{Aggregate, BinOp, Const, FloatTy, Operand, Place, Rvalue, UnOp};
 
 impl<'ctx> Emitter<'_, 'ctx> {
-    /// The address `place` names, its type, and whether it is inside a
-    /// local (held in memory's form, `bool` as a byte) or a whole one.
-    pub(super) fn address(&mut self, place: &Place) -> (PointerValue<'ctx>, Type, bool) {
-        let local = place.local.0 as usize;
-        let (mut at, mut ty) = (self.slots[local], self.tys[local].clone());
-        for step in &place.projection {
-            (at, ty) = match step {
-                Projection::Field { index, .. } => {
-                    let named = self.struct_type(&ty);
-                    let field = self.l.structs[&ty.to_string()][*index as usize].1.clone();
-                    let at = (self.l.builder)
-                        .build_struct_gep(named, at, *index, "field")
-                        .expect("the MIR's field index is the struct's");
-                    (at, field)
-                }
-                Projection::Payload { variant, index, .. } => {
-                    let (_, payloads) = self.l.variant(&ty, variant);
-                    let at = self.l.payload_address(&ty, at, &payloads, *index);
-                    (at, payloads[*index as usize].clone())
-                }
-                _ => unreachable!("the gap check leaves only fields and payloads"),
-            };
-        }
-        (at, ty, !place.projection.is_empty())
-    }
-
-    /// The LLVM struct type of struct or enum `ty`, declared up front.
-    fn struct_type(&self, ty: &Type) -> inkwell::types::StructType<'ctx> {
-        self.l
-            .context
-            .get_struct_type(&ty.to_string())
-            .expect("structs and enums are declared before bodies")
-    }
-
-    /// What `place` holds.
-    pub(super) fn load(&mut self, place: &Place) -> BasicValueEnum<'ctx> {
-        let (at, ty, inside) = self.address(place);
-        if inside {
-            return self.l.load_element(at, &ty);
-        }
-        (self.l.builder)
-            .build_load(llvm_type(self.l.context, &ty), at, "load")
-            .expect(POSITIONED)
-    }
-
-    /// Writes `value` into `place`.
-    pub(super) fn store(&mut self, place: &Place, value: BasicValueEnum<'ctx>) {
-        let (at, ty, inside) = self.address(place);
-        if inside {
-            self.l.store_element(at, &ty, value);
-        } else {
-            self.l.builder.build_store(at, value).expect(POSITIONED);
-        }
-    }
-
-    /// The type of what `place` holds.
-    pub(super) fn place_type(&mut self, place: &Place) -> Type {
-        let mut ty = self.tys[place.local.0 as usize].clone();
-        for step in &place.projection {
-            ty = match step {
-                Projection::Field { index, .. } => {
-                    self.l.structs[&ty.to_string()][*index as usize].1.clone()
-                }
-                Projection::Payload { variant, index, .. } => {
-                    self.l.variant(&ty, variant).1[*index as usize].clone()
-                }
-                _ => unreachable!("the gap check leaves only fields and payloads"),
-            };
-        }
-        ty
-    }
-
     /// The type of `operand`'s value.
     pub(super) fn operand_type(&mut self, operand: &Operand) -> Type {
         match operand {
@@ -195,6 +123,12 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 let values = parts.iter().map(|p| self.operand(p)).collect();
                 self.l.construct_values(dest, variant, values)
             }
+            Rvalue::Aggregate(Aggregate::Array, parts) => self.array(parts, dest),
+            Rvalue::Repeat(value, count) => self.repeat(value, count, dest),
+            Rvalue::Len(place) => self.len(place),
+            Rvalue::Pop(place, boxed) => self.pop(place, *boxed),
+            Rvalue::RefNew(value) => self.ref_new(value, dest),
+            Rvalue::RefGet(r) => self.ref_get(r),
             Rvalue::Concat(a, b) => {
                 let (a, b) = (self.operand(a), self.operand(b));
                 self.l.string_binary(ast::BinOp::Add, a, b)

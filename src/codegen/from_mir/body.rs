@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use inkwell::basic_block::BasicBlock;
+use inkwell::types::BasicType;
 use inkwell::values::{BasicMetadataValueEnum, FunctionValue, PointerValue, ValueKind};
 
 use super::types::Types;
@@ -11,7 +12,7 @@ use super::unwind::{Pads, calls_since, mark};
 use crate::check::Type;
 use crate::codegen::lower::{Lowerer, POSITIONED};
 use crate::codegen::rc::RcOp;
-use crate::codegen::value::llvm_type;
+use crate::codegen::value::{is_aggregate, llvm_type};
 use crate::mir::{
     Body, Callee, Const, Operand, Place, Statement, Terminator, may_panic, terminator_may_panic,
 };
@@ -55,8 +56,17 @@ pub(super) fn define<'ctx>(
     let pads = (body.blocks.iter())
         .any(|b| b.unwind.is_some())
         .then(|| Pads::new(l));
-    for (param, slot) in function.get_param_iter().zip(&slots[1..]) {
-        l.builder.build_store(*slot, param).expect(POSITIONED);
+    for ((param, slot), ty) in function.get_param_iter().zip(&slots[1..]).zip(&tys[1..]) {
+        if is_aggregate(ty) {
+            // A pointer to the caller's storage, as codegen passes them:
+            // copied in, never loaded whole.
+            let size = (llvm_type(l.context, ty).size_of()).expect("a struct or enum has a size");
+            (l.builder)
+                .build_memcpy(*slot, 8, param.into_pointer_value(), 8, size)
+                .expect(POSITIONED);
+        } else {
+            l.builder.build_store(*slot, param).expect(POSITIONED);
+        }
     }
     let blocks: Vec<BasicBlock> = (0..body.blocks.len())
         .map(|i| l.context.append_basic_block(function, &format!("bb{i}")))
@@ -110,18 +120,16 @@ impl<'ctx> Emitter<'_, 'ctx> {
             }
             Statement::Retain(place) => self.count(place, RcOp::Retain),
             Statement::Release(place) => self.count(place, RcOp::Release),
-            // Without boxes, which the gap check leaves out, doing it as
-            // one step frees nothing sooner: the two steps are the same.
-            Statement::ReleaseExcept(local, place) => {
-                self.count(place, RcOp::Retain);
-                self.count(&Place::local(*local), RcOp::Release);
-            }
-            _ => unreachable!("the gap check leaves only assignments and counting"),
+            Statement::ReleaseExcept(local, place) => self.release_except(*local, place),
+            Statement::Push(place, value) => self.push(place, value),
+            Statement::Clear(place) => self.clear(place),
+            Statement::Swap(a, b) => self.swap(a, b),
+            Statement::Set(place, value) => self.ref_set(place, value),
         }
     }
 
     /// `op` on every counted object the value at `place` holds.
-    fn count(&mut self, place: &Place, op: RcOp) {
+    pub(super) fn count(&mut self, place: &Place, op: RcOp) {
         let (at, ty, _) = self.address(place);
         self.l.rc_value_at(at, &ty, op);
     }
@@ -204,14 +212,27 @@ impl<'ctx> Emitter<'_, 'ctx> {
             _ => unreachable!("the gap check leaves only direct calls and printing"),
         };
         let function = self.functions[name];
-        let values: Vec<BasicMetadataValueEnum> =
-            args.iter().map(|a| self.operand(a).into()).collect();
+        let values: Vec<BasicMetadataValueEnum> = (args.iter()).map(|a| self.argument(a)).collect();
         let site = (self.l.builder)
             .build_call(function, &values, "call")
             .expect(POSITIONED);
         if let ValueKind::Basic(value) = site.try_as_basic_value() {
             self.store(&Place::local(dest), value);
         }
+    }
+
+    /// `a` as a call passes it: a struct or enum as a pointer to where it
+    /// is, which the callee copies in, so it is never loaded whole.
+    fn argument(&mut self, a: &Operand) -> BasicMetadataValueEnum<'ctx> {
+        let place = match a {
+            Operand::Place(place) => place.clone(),
+            Operand::Move(local) => Place::local(*local),
+            Operand::Const(_) => return self.operand(a).into(),
+        };
+        if is_aggregate(&self.place_type(&place)) {
+            return self.address(&place).0.into();
+        }
+        self.load(&place).into()
     }
 
     /// `print` or `println` to stdout, or to stderr, as codegen's do.

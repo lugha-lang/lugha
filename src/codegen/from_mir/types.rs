@@ -63,6 +63,8 @@ impl Types {
                 .cloned()
                 .ok_or_else(|| format!("a value of type `{name}`"))?,
             Ty::Option(inner) => Type::Option(Box::new(self.check(inner)?)),
+            Ty::Array(inner) => Type::Array(Box::new(self.check(inner)?)),
+            Ty::Ref(inner) => Type::Ref(Box::new(self.check(inner)?)),
             other => return Err(format!("a value of type {}", describe(other))),
         })
     }
@@ -107,7 +109,8 @@ fn describe(ty: &Ty) -> &'static str {
         Ty::Sender(_) | Ty::Receiver(_) => "channel",
         Ty::Scope => "scope",
         Ty::Interface(_) => "interface",
-        Ty::Ref(_) | Ty::Weak(_) => "box",
+        // The MIR counts no `Weak`; codegen's is a counted cell.
+        Ty::Weak(_) => "weak reference",
         _ => "resource",
     }
 }

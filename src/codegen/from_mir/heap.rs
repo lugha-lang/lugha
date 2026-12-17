@@ -1,0 +1,256 @@
+//! Arrays and boxes from the MIR, through codegen's own layouts: array
+//! literals, `[v; n]`, `len`, `push`, `pop`, `clear`, `swap`, `Ref.new`,
+//! `get` and `set`, and `release … except` done as one step at a box.
+
+use inkwell::IntPredicate;
+use inkwell::values::{BasicValueEnum, PointerValue};
+
+use super::body::Emitter;
+use super::places::Mode;
+use crate::check::Type;
+use crate::codegen::heap::element_of;
+use crate::codegen::lower::POSITIONED;
+use crate::codegen::rc::RcOp;
+use crate::mir::{Local, Operand, Place, Projection};
+
+impl<'ctx> Emitter<'_, 'ctx> {
+    /// `[a, b, c]`: each part moves into its element, holder and all.
+    pub(super) fn array(&mut self, parts: &[Operand], ty: &Type) -> BasicValueEnum<'ctx> {
+        let element = element_of(ty);
+        let i64_type = self.l.context.i64_type();
+        let len = i64_type.const_int(parts.len() as u64, false);
+        let array = self.l.new_array(len, &element);
+        let size = self.l.element_size(&element);
+        for (i, part) in parts.iter().enumerate() {
+            let value = self.operand(part);
+            let at = (self.l).element_address(array, i64_type.const_int(i as u64, false), size);
+            self.l.store_element(at, &element, value);
+        }
+        array.into()
+    }
+
+    /// `[value; count]`: each element a holder of `value`, which keeps its
+    /// own; a negative count panics.
+    pub(super) fn repeat(
+        &mut self,
+        value: &Operand,
+        count: &Operand,
+        ty: &Type,
+    ) -> BasicValueEnum<'ctx> {
+        let element = element_of(ty);
+        let value = self.operand(value);
+        let count = self.operand(count).into_int_value();
+        let zero = self.l.context.i64_type().const_zero();
+        let negative = (self.l.builder)
+            .build_int_compare(IntPredicate::SLT, count, zero, "negative")
+            .expect(POSITIONED);
+        // No place yet: the panic points at the start of the file.
+        self.l.panic_if(negative, "negative array length", 0);
+        let array = self.l.new_array(count, &element);
+        let size = self.l.element_size(&element);
+        self.l
+            .count_loop(count, |l, i| {
+                l.rc_retain(value, &element);
+                let at = l.element_address(array, i, size);
+                l.store_element(at, &element, value);
+                Ok(())
+            })
+            .expect("filling an array can't fail");
+        array.into()
+    }
+
+    /// The length of the array or string at `place`.
+    pub(super) fn len(&mut self, place: &Place) -> BasicValueEnum<'ctx> {
+        let object = self.load(place).into_pointer_value();
+        self.l.length(object).into()
+    }
+
+    /// `xs.pop()`: the array made the writer's own, its last element moved
+    /// out as `Some`, or `None`.
+    pub(super) fn pop(&mut self, place: &Place, boxed: bool) -> BasicValueEnum<'ctx> {
+        let (at, ty) = self.own_array(place);
+        let element = element_of(&ty);
+        let option = Type::Option(Box::new(element.clone()));
+        assert_eq!(
+            boxed,
+            self.l.indirect(&option, &element),
+            "the MIR boxes `Some`'s slot exactly where codegen does"
+        );
+        self.l.pop(at, &element)
+    }
+
+    /// `xs.push(v)`: `v` first, then the array made the writer's own.
+    pub(super) fn push(&mut self, place: &Place, value: &Operand) {
+        let value = self.operand(value);
+        let (at, ty) = self.own_array(place);
+        self.l.push(at, &element_of(&ty), value);
+    }
+
+    /// Where the array `place` holds is, made the writer's own: every
+    /// array on the way to it, then it.
+    fn own_array(&mut self, place: &Place) -> (PointerValue<'ctx>, Type) {
+        let (at, ty, _) = self.address_for(place, Mode::Write);
+        self.l.own(at, &ty, 0);
+        (at, ty)
+    }
+
+    /// `xs.clear()`: the array made the writer's own lets go of every
+    /// element.
+    pub(super) fn clear(&mut self, place: &Place) {
+        let (at, ty, _) = self.address_for(place, Mode::Write);
+        let element = element_of(&ty);
+        let array = self.l.own(at, &ty, 0);
+        if self.l.counted(&element) {
+            let len = self.l.length(array);
+            let size = self.l.element_size(&element);
+            self.l
+                .count_loop(len, |l, i| {
+                    let at = l.element_address(array, i, size);
+                    l.rc_value_at(at, &element, RcOp::Release);
+                    Ok(())
+                })
+                .expect("releasing elements can't fail");
+        }
+        let zero = self.l.context.i64_type().const_zero();
+        self.l.builder.build_store(array, zero).expect(POSITIONED);
+    }
+
+    /// `swap(a, b)`: both places made the writer's own, then their values
+    /// exchanged; nothing is counted.
+    pub(super) fn swap(&mut self, a: &Place, b: &Place) {
+        let (at_a, ty, inside_a) = self.address_for(a, Mode::Write);
+        let (at_b, _, inside_b) = self.address_for(b, Mode::Write);
+        let first = self.read_at(at_a, &ty, inside_a);
+        let second = self.read_at(at_b, &ty, inside_b);
+        self.write_at(at_a, &ty, inside_a, second);
+        self.write_at(at_b, &ty, inside_b, first);
+    }
+
+    fn read_at(&self, at: PointerValue<'ctx>, ty: &Type, inside: bool) -> BasicValueEnum<'ctx> {
+        if inside {
+            return self.l.load_element(at, ty);
+        }
+        let llvm = crate::codegen::value::llvm_type(self.l.context, ty);
+        (self.l.builder)
+            .build_load(llvm, at, "swap")
+            .expect(POSITIONED)
+    }
+
+    fn write_at(&self, at: PointerValue<'ctx>, ty: &Type, inside: bool, v: BasicValueEnum<'ctx>) {
+        if inside {
+            self.l.store_element(at, ty, v);
+        } else {
+            self.l.builder.build_store(at, v).expect(POSITIONED);
+        }
+    }
+
+    /// `Ref.new(v)`: a new box holding `v`, holder and all, laid out and
+    /// visited as codegen's, so the cycle collector sees it.
+    pub(super) fn ref_new(&mut self, value: &Operand, ty: &Type) -> BasicValueEnum<'ctx> {
+        let Type::Ref(inner) = ty else {
+            unreachable!("`Ref.new` makes a `Ref`")
+        };
+        let value = self.operand(value);
+        let size = (self.l.context.i64_type()).const_int(self.l.box_size(inner), false);
+        let drop = self.l.rc_ref_box_drop(inner);
+        let box_ptr = if self.l.cycle_prone(inner) {
+            self.l.new_cell(size, drop, 0)
+        } else {
+            self.l.new_object(size, drop, "box")
+        };
+        self.l.store_element(box_ptr, inner, value);
+        box_ptr.into()
+    }
+
+    /// `r.get()`: a copy of what the box holds, with a holder of its own.
+    pub(super) fn ref_get(&mut self, r: &Operand) -> BasicValueEnum<'ctx> {
+        let Type::Ref(inner) = self.operand_type(r) else {
+            unreachable!("`get` reads a `Ref`")
+        };
+        let box_ptr = self.operand(r).into_pointer_value();
+        self.l.ref_contents(box_ptr, &inner)
+    }
+
+    /// `r.set(v)`: the box at `place` lets go of what it held and gets `v`,
+    /// holder and all. The box is shared, never copied.
+    pub(super) fn ref_set(&mut self, place: &Place, value: &Operand) {
+        let value = self.operand(value);
+        let Type::Ref(inner) = self.place_type(place) else {
+            unreachable!("`set` writes a `Ref`")
+        };
+        let box_ptr = self.load(place).into_pointer_value();
+        self.l.rc_value_at(box_ptr, &inner, RcOp::Release);
+        self.l.store_element(box_ptr, &inner, value);
+    }
+
+    /// `release l except p`: `retain p`, then `release l`, as one step. A
+    /// part in the box a payload of `l` lives in, held by nothing else,
+    /// moves out uncounted and the box's shell is freed; otherwise, or for
+    /// any other place, the two steps.
+    pub(super) fn release_except(&mut self, local: Local, place: &Place) {
+        let whole = Place::local(local);
+        let [
+            Projection::Payload {
+                variant,
+                index,
+                boxed: true,
+            },
+        ] = &place.projection[..]
+        else {
+            self.count(place, RcOp::Retain);
+            self.count(&whole, RcOp::Release);
+            return;
+        };
+        let ty = self.tys[local.0 as usize].clone();
+        let (_, payloads) = self.l.variant(&ty, variant);
+        let slot = self.slots[local.0 as usize];
+        let at = self.l.payload_address(&ty, slot, &payloads, *index);
+        let ptr = self.l.context.ptr_type(Default::default());
+        let box_ptr = (self.l.builder)
+            .build_load(ptr, at, "boxed")
+            .expect(POSITIONED)
+            .into_pointer_value();
+        let shared = self.l.rc_shared(box_ptr);
+        let (alone, held, done) = (
+            self.l.append("except.alone"),
+            self.l.append("except.held"),
+            self.l.append("except.done"),
+        );
+        (self.l.builder)
+            .build_conditional_branch(shared, held, alone)
+            .expect(POSITIONED);
+        self.l.builder.position_at_end(held);
+        self.count(place, RcOp::Retain);
+        self.count(&whole, RcOp::Release);
+        self.l.branch(done);
+        self.l.builder.position_at_end(alone);
+        // The variant's other payloads go as `release l` lets them go.
+        for (j, payload) in payloads.iter().enumerate() {
+            let j = u32::try_from(j).expect("payload count fits in u32");
+            if j == *index || !self.l.counted(payload) {
+                continue;
+            }
+            let at = self.l.payload_address(&ty, slot, &payloads, j);
+            if self.l.indirect(&ty, payload) {
+                let other = (self.l.builder)
+                    .build_load(ptr, at, "boxed")
+                    .expect(POSITIONED)
+                    .into_pointer_value();
+                self.l.rc_pointer(other, false);
+            } else {
+                self.l.rc_value_at(at, payload, RcOp::Release);
+            }
+        }
+        // Freed without its drop: the part it held moved out uncounted.
+        let none = ptr.const_null();
+        self.l.rt(
+            "lugha_rt_rc_set_drop",
+            &[Type::String, Type::String],
+            None,
+            &[box_ptr.into(), none.into()],
+        );
+        self.l.rc_pointer(box_ptr, false);
+        self.l.branch(done);
+        self.l.builder.position_at_end(done);
+    }
+}

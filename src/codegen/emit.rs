@@ -240,12 +240,13 @@ pub fn emit_object_from_mir(
     let module = super::from_mir::lower(&context, checked, program, opts)?;
     // Every MIR local is a slot, temporaries too: kept at -O0, its frames
     // would be twice codegen's, and a recursion that fits there overflow.
+    // Splitting struct slots (`sroa`) turns what it can into registers.
     write_object(&context, &module, (opt, true), (cpu, target), path)
 }
 
 /// Optimises a lowered `module` at `opt` for `cpu` on `target`, and writes
-/// it as a native object file to `path`; with `promote`, its slots become
-/// registers first even at -O0.
+/// it as a native object file to `path`; with `promote`, its slots are
+/// split and become registers first even at -O0.
 fn write_object<'ctx>(
     context: &'ctx Context,
     module: &inkwell::module::Module<'ctx>,
@@ -258,7 +259,7 @@ fn write_object<'ctx>(
     module.set_data_layout(&machine.get_target_data().get_data_layout());
     let pipeline = match (opt, promote) {
         (OptLevel::O0, false) => "default<O0>",
-        (OptLevel::O0, true) => "function(mem2reg),default<O0>",
+        (OptLevel::O0, true) => "function(sroa),default<O0>",
         (OptLevel::O2, _) => "default<O2>",
     };
     let emit_error = |e: inkwell::support::LLVMString| CodegenError::Emit(e.to_string());

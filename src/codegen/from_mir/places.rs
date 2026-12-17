@@ -1,0 +1,161 @@
+//! A MIR body's places in LLVM: addresses in the locals' slots, through
+//! fields, payloads (a boxed one through its box) and array elements
+//! (bounds checked). A place written through makes each array on its way
+//! the writer's own first, as the MIR means: copy-on-write.
+
+use inkwell::values::{BasicValueEnum, PointerValue};
+
+use super::body::Emitter;
+use crate::check::Type;
+use crate::codegen::heap::element_of;
+use crate::codegen::lower::POSITIONED;
+use crate::codegen::value::llvm_type;
+use crate::mir::{Place, Projection};
+
+/// Where a place's code reaches it from.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Mode {
+    /// Read: nothing is copied.
+    Read,
+    /// Written through: each array on the way is made the writer's own.
+    Write,
+}
+
+impl<'ctx> Emitter<'_, 'ctx> {
+    /// The address `place` names, its type, and whether it is inside a
+    /// local (held in memory's form, `bool` as a byte) or a whole one.
+    pub(super) fn address(&mut self, place: &Place) -> (PointerValue<'ctx>, Type, bool) {
+        self.address_for(place, Mode::Read)
+    }
+
+    /// [`Self::address`], reached for `mode`.
+    pub(super) fn address_for(
+        &mut self,
+        place: &Place,
+        mode: Mode,
+    ) -> (PointerValue<'ctx>, Type, bool) {
+        let local = place.local.0 as usize;
+        let (mut at, mut ty) = (self.slots[local], self.tys[local].clone());
+        for step in &place.projection {
+            (at, ty) = match step {
+                Projection::Field { index, .. } => {
+                    let named = self.struct_type(&ty);
+                    let field = self.l.structs[&ty.to_string()][*index as usize].1.clone();
+                    let at = (self.l.builder)
+                        .build_struct_gep(named, at, *index, "field")
+                        .expect("the MIR's field index is the struct's");
+                    (at, field)
+                }
+                Projection::Payload { variant, index, .. } => {
+                    let (_, payloads) = self.l.variant(&ty, variant);
+                    let payload = payloads[*index as usize].clone();
+                    let slot = self.l.payload_address(&ty, at, &payloads, *index);
+                    if !self.l.indirect(&ty, &payload) {
+                        (slot, payload)
+                    } else {
+                        // The slot holds the box the payload lives in; the
+                        // gap check leaves no write through one.
+                        let ptr = self.l.context.ptr_type(Default::default());
+                        let boxed = (self.l.builder)
+                            .build_load(ptr, slot, "boxed")
+                            .expect(POSITIONED)
+                            .into_pointer_value();
+                        (boxed, payload)
+                    }
+                }
+                Projection::Index(i) if ty == Type::String => {
+                    // A string's byte, the last step: strings are never
+                    // written, so nothing is copied.
+                    let ptr = self.l.context.ptr_type(Default::default());
+                    let text = (self.l.builder)
+                        .build_load(ptr, at, "text")
+                        .expect(POSITIONED)
+                        .into_pointer_value();
+                    let index = self.index(*i);
+                    let len = self.l.length(text);
+                    self.l.bounds_check(len, index, 0);
+                    (self.l.byte_address(text, index), Type::U8)
+                }
+                Projection::Index(i) => {
+                    let element = element_of(&ty);
+                    let array = match mode {
+                        Mode::Write => self.l.own(at, &ty, 0),
+                        Mode::Read => {
+                            let ptr = self.l.context.ptr_type(Default::default());
+                            (self.l.builder)
+                                .build_load(ptr, at, "array")
+                                .expect(POSITIONED)
+                                .into_pointer_value()
+                        }
+                    };
+                    let index = self.index(*i);
+                    let len = self.l.length(array);
+                    // No place yet: a panic points at the start of the file.
+                    self.l.bounds_check(len, index, 0);
+                    let size = self.l.element_size(&element);
+                    (self.l.element_address(array, index, size), element)
+                }
+                _ => unreachable!("the gap check leaves only fields, payloads and indexes"),
+            };
+        }
+        (at, ty, !place.projection.is_empty())
+    }
+
+    /// The index local `i` holds.
+    fn index(&self, i: crate::mir::Local) -> inkwell::values::IntValue<'ctx> {
+        let i64_type = self.l.context.i64_type();
+        (self.l.builder)
+            .build_load(i64_type, self.slots[i.0 as usize], "index")
+            .expect(POSITIONED)
+            .into_int_value()
+    }
+
+    /// The LLVM struct type of struct or enum `ty`, declared up front.
+    pub(super) fn struct_type(&self, ty: &Type) -> inkwell::types::StructType<'ctx> {
+        self.l
+            .context
+            .get_struct_type(&ty.to_string())
+            .expect("structs and enums are declared before bodies")
+    }
+
+    /// What `place` holds.
+    pub(super) fn load(&mut self, place: &Place) -> BasicValueEnum<'ctx> {
+        let (at, ty, inside) = self.address(place);
+        if inside {
+            return self.l.load_element(at, &ty);
+        }
+        (self.l.builder)
+            .build_load(llvm_type(self.l.context, &ty), at, "load")
+            .expect(POSITIONED)
+    }
+
+    /// Writes `value` into `place`, each array on the way made the
+    /// writer's own first.
+    pub(super) fn store(&mut self, place: &Place, value: BasicValueEnum<'ctx>) {
+        let (at, ty, inside) = self.address_for(place, Mode::Write);
+        if inside {
+            self.l.store_element(at, &ty, value);
+        } else {
+            self.l.builder.build_store(at, value).expect(POSITIONED);
+        }
+    }
+
+    /// The type of what `place` holds.
+    pub(super) fn place_type(&mut self, place: &Place) -> Type {
+        let mut ty = self.tys[place.local.0 as usize].clone();
+        for step in &place.projection {
+            ty = match step {
+                Projection::Field { index, .. } => {
+                    self.l.structs[&ty.to_string()][*index as usize].1.clone()
+                }
+                Projection::Payload { variant, index, .. } => {
+                    self.l.variant(&ty, variant).1[*index as usize].clone()
+                }
+                Projection::Index(_) if ty == Type::String => Type::U8,
+                Projection::Index(_) => element_of(&ty),
+                _ => unreachable!("the gap check leaves only fields, payloads and indexes"),
+            };
+        }
+        ty
+    }
+}

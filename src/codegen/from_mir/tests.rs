@@ -218,18 +218,108 @@ fn a_panic_built_at_run_time_keeps_its_place_in_its_text() {
 }
 
 #[test]
-fn boxed_payloads_are_not_compiled_yet() {
-    let list = "enum L { Nil, Cons(i64, L) }\n\
-                fun main(): i32 { let l = L.Cons(1, L.Nil); 0 }";
-    assert_eq!(gap(list), "a variant boxing its payload");
+fn an_array_literal_allocates_and_stores_each_element() {
+    let ir = ir("fun main(console: Console) { let xs = [7, 8, 9]; console.println(xs[1]); }");
+    let main = function(&ir, "main");
+    assert!(main.contains("@lugha_rt_rc_alloc("), "{main}");
+    assert!(main.contains("store i64 7"), "{main}");
+    assert!(main.contains("store i64 9"), "{main}");
 }
 
 #[test]
-fn arrays_and_closures_are_not_compiled_yet() {
-    assert_eq!(
-        gap("fun main(): i32 { let xs = [1, 2]; 0 }"),
-        "a value of type array"
+fn an_index_is_bounds_checked() {
+    let ir = ir("fun main(console: Console) { let xs = [7, 8]; console.println(xs[1]); }");
+    let main = function(&ir, "main");
+    assert!(main.contains("@lugha_rt_panic_bounds("), "{main}");
+    assert!(main.contains("icmp ult i64"), "{main}");
+}
+
+#[test]
+fn a_write_through_an_index_makes_the_array_its_own_and_a_read_does_not() {
+    let read = ir("fun main(console: Console) { let xs = [7, 8]; console.println(xs[0]); }");
+    assert!(!function(&read, "main").contains("cow.clone"), "{read}");
+    let write = ir("fun main(console: Console) {\n\
+                    let mut xs = [7, 8];\n    xs[0] = 1;\n    console.println(xs[0]);\n}");
+    let main = function(&write, "main");
+    let own = main.find("cow.clone").expect("the write owns the array");
+    let store = main.find("store i64 1").expect("the element is stored");
+    assert!(own < store, "{main}");
+}
+
+#[test]
+fn push_owns_the_array_then_grows_it_when_full() {
+    let ir = ir(
+        "fun main(console: Console) {\n    let mut xs = [1];\n    xs.push(2);\n    console.println(xs[1]);\n}",
     );
+    let main = function(&ir, "main");
+    let own = main.find("cow.clone").expect("push owns the array");
+    let grow = main.find("@lugha_rt_array_grow(").expect("push grows");
+    assert!(own < grow, "{main}");
+}
+
+#[test]
+fn a_box_is_made_and_read_with_codegens_layout() {
+    let src = "fun main(console: Console) {\n    let r = Ref.new(1);\n    r.set(2);\n    console.println(r.get());\n}";
+    let ir = ir(src);
+    let main = function(&ir, "main");
+    assert!(main.contains("@lugha_rt_rc_alloc("), "{main}");
+    assert!(main.contains("store i64 2"), "{main}");
+}
+
+#[test]
+fn a_boxed_tail_is_allocated_and_read_through() {
+    let src = "enum L { Nil, Cons(i64, L) }\n\
+               fun head(l: L): i64 { match l { .Nil => 0, .Cons(_, .Cons(x, _)) => x, .Cons(x, _) => x } }\n\
+               fun main(console: Console) { console.println(head(L.Cons(1, L.Cons(2, L.Nil)))); }";
+    let ir = ir(src);
+    assert!(
+        function(&ir, "main").contains("@lugha_rt_rc_alloc(i64 24,"),
+        "{ir}"
+    );
+    assert!(function(&ir, "head").contains("load ptr"), "{ir}");
+}
+
+#[test]
+fn release_except_through_a_box_checks_whether_the_box_is_shared() {
+    let src = "enum L { Nil, Cons(i64, L) }\n\
+               fun main(console: Console) {\n\
+                   let mut l = L.Cons(1, L.Cons(2, L.Nil));\n\
+                   let mut total = 0;\n\
+                   let mut more = true;\n\
+                   while more {\n\
+                       match l {\n\
+                           .Cons(x, rest) => { total += x; l = rest; }\n\
+                           .Nil => { more = false; }\n\
+                       }\n\
+                   }\n\
+                   console.println(total);\n\
+               }";
+    let main = ir(src);
+    let main = function(&main, "main");
+    assert!(main.contains("except.alone"), "{main}");
+    assert!(main.contains("@lugha_rt_rc_set_drop("), "{main}");
+}
+
+#[test]
+fn weak_references_closures_and_interfaces_are_not_compiled_yet() {
+    let weak = "fun main(): i32 { let r = Ref.new(1); let w = Weak.new(r); 0 }";
+    assert_eq!(gap(weak), "a value of type weak reference");
     let src = "fun main(): i32 { let k = 2; let f = fun(x: i64): i64 = x * k; let y = f(1); 0 }";
     assert!(gap(src).contains("function value"), "{}", gap(src));
+    let shape = "interface Shape { fun area(self): i64; }\n\
+                 struct Sq { s: i64 }\n\
+                 impl Shape for Sq { fun area(self): i64 = self.s * self.s; }\n\
+                 fun main(): i32 { let s: Shape = Sq { s: 2 }; 0 }";
+    assert_eq!(gap(shape), "interface values");
+}
+
+#[test]
+fn a_struct_is_passed_as_a_pointer_and_copied_in() {
+    let src = "struct P { x: i64, y: i64 }\n\
+               fun sum(p: P): i64 = p.x + p.y;\n\
+               fun main(console: Console) { console.println(sum(P { x: 1, y: 2 })); }";
+    let ir = ir(src);
+    assert!(ir.contains("define i64 @lugha_fn_sum(ptr %0)"), "{ir}");
+    assert!(function(&ir, "sum").contains("@llvm.memcpy"), "{ir}");
+    assert!(!function(&ir, "main").contains("load %P"), "{ir}");
 }

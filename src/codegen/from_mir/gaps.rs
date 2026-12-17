@@ -46,18 +46,15 @@ fn in_body(body: &Body, types: &Types) -> Option<String> {
 }
 
 fn in_statement(statement: &Statement) -> Option<String> {
-    let what = match statement {
-        Statement::Assign(place, rvalue) => {
-            return in_place(place).or_else(|| in_rvalue(rvalue));
-        }
-        Statement::Retain(place) | Statement::Release(place) => return in_place(place),
-        Statement::ReleaseExcept(_, place) => return in_place(place),
-        Statement::Push(..) => "`push`",
-        Statement::Clear(_) => "`clear`",
-        Statement::Swap(..) => "`swap`",
-        Statement::Set(..) => "a box's `set`",
-    };
-    Some(what.to_string())
+    match statement {
+        Statement::Assign(place, rvalue) => written(place).or_else(|| in_rvalue(rvalue)),
+        Statement::Retain(place) | Statement::Release(place) => in_place(place),
+        Statement::ReleaseExcept(_, place) => in_place(place),
+        Statement::Push(place, value) => written(place).or_else(|| in_operand(value)),
+        Statement::Clear(place) => written(place),
+        Statement::Swap(a, b) => written(a).or_else(|| written(b)),
+        Statement::Set(place, value) => in_place(place).or_else(|| in_operand(value)),
+    }
 }
 
 fn in_rvalue(rvalue: &Rvalue) -> Option<String> {
@@ -65,11 +62,13 @@ fn in_rvalue(rvalue: &Rvalue) -> Option<String> {
         Rvalue::Use(a) | Rvalue::Unary(_, _, a) | Rvalue::Cast(a, _) => in_operand(a),
         Rvalue::Binary(_, _, a, b) => in_operand(a).or_else(|| in_operand(b)),
         Rvalue::Aggregate(Aggregate::Struct { .. }, parts) => parts.iter().find_map(in_operand),
-        Rvalue::Aggregate(Aggregate::Variant { boxed, .. }, _) if boxed.contains(&true) => {
-            Some("a variant boxing its payload".to_string())
+        Rvalue::Aggregate(Aggregate::Variant { .. } | Aggregate::Array, parts) => {
+            parts.iter().find_map(in_operand)
         }
-        Rvalue::Aggregate(Aggregate::Variant { .. }, parts) => parts.iter().find_map(in_operand),
-        Rvalue::Aggregate(Aggregate::Array, _) | Rvalue::Repeat(..) => Some("arrays".to_string()),
+        Rvalue::Repeat(a, b) => in_operand(a).or_else(|| in_operand(b)),
+        Rvalue::Len(place) => in_place(place),
+        Rvalue::Pop(place, _) => written(place),
+        Rvalue::RefNew(a) | Rvalue::RefGet(a) => in_operand(a),
         Rvalue::Aggregate(Aggregate::Env(..), _) => Some("closures".to_string()),
         Rvalue::Concat(a, b) => in_operand(a).or_else(|| in_operand(b)),
         // A number's, `bool`'s or `char`'s: the MIR calls `show` for others.
@@ -84,11 +83,10 @@ fn name(rvalue: &Rvalue) -> String {
         Rvalue::Text(..) => "a value's text (`to_string`, interpolation)",
         Rvalue::Format(..) => "format specifiers",
         Rvalue::Debug(..) => "debug forms",
-        Rvalue::Len(_) => "`len`",
-        Rvalue::Pop(..) => "`pop`",
+
         Rvalue::Global(_) => "constants",
         Rvalue::Closure(..) => "closures",
-        Rvalue::RefNew(_) | Rvalue::RefGet(_) | Rvalue::WeakNew(_) | Rvalue::WeakGet(_) => "boxes",
+        Rvalue::WeakNew(_) | Rvalue::WeakGet(_) => "weak references",
         Rvalue::Box(..) | Rvalue::Upcast(..) | Rvalue::Holds(..) => "interface values",
         Rvalue::Number(..) => "a number's built-in methods",
         _ => {
@@ -112,11 +110,19 @@ fn in_operand(operand: &Operand) -> Option<String> {
 fn in_place(place: &Place) -> Option<String> {
     place.projection.iter().find_map(|step| match step {
         Projection::Field { .. } => None,
-        Projection::Payload { boxed: false, .. } => None,
-        Projection::Payload { boxed: true, .. } => Some("a boxed payload".to_string()),
-        Projection::Index(_) => Some("arrays".to_string()),
+        Projection::Payload { .. } | Projection::Index(_) => None,
         Projection::Capture { .. } => Some("closures".to_string()),
         Projection::Inside(_) => Some("interface values".to_string()),
+    })
+}
+
+/// [`in_place`] for a place written through: a boxed payload is shared
+/// and never written, in codegen's layout.
+fn written(place: &Place) -> Option<String> {
+    in_place(place).or_else(|| {
+        (place.projection.iter())
+            .any(|step| matches!(step, Projection::Payload { boxed: true, .. }))
+            .then(|| "a write into a boxed payload".to_string())
     })
 }
 

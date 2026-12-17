@@ -1,0 +1,224 @@
+//! Programs compiled from the experimental MIR (`--via=mir`), run with
+//! objects counted and freed ones poisoned, at `-O0` and `-O2`: strings
+//! built and freed, panics unwinding through frames that hold them,
+//! arrays written while shared, long lists and cycles of boxes.
+
+#[path = "common/cli.rs"]
+mod cli;
+
+use std::path::Path;
+use std::process::Command;
+
+use cli::{TempDir, text};
+
+/// Runs `file` (in `dir`) from the MIR at `-O0` and `-O2` with objects
+/// counted and freed ones poisoned: what it printed, its stderr and code.
+fn counted_run(dir: &Path, file: &str) -> Vec<(String, String, Option<i32>)> {
+    ["-O0", "-O2"]
+        .iter()
+        .map(|level| {
+            let out = Command::new(env!("CARGO_BIN_EXE_lughac"))
+                .args(["run", "--via=mir", level, file])
+                .current_dir(dir)
+                .env("LUGHA_RC_REPORT", "1")
+                .env("LUGHA_RC_POISON", "1")
+                .output()
+                .expect("lughac starts");
+            (text(&out.stdout), text(&out.stderr), out.status.code())
+        })
+        .collect()
+}
+
+const GREET: &str = "fun greet(name: string, times: i64): string {
+    let mut out = \"\";
+    let mut i = 0;
+    while i < times {
+        out = out + \"hi \" + name + \"! \";
+        i += 1;
+    }
+    out
+}
+
+fun check(n: i64): i64 {
+    let label = \"n = {n}\";
+    if n > 2 {
+        panic(\"too big: {label}\");
+    }
+    n * 10
+}
+
+fun main(console: Console) {
+    console.println(greet(\"Ada\", 2));
+    console.println(check(1));
+    console.println(check(3));
+}
+";
+
+#[test]
+fn strings_built_and_a_panic_holding_one_free_everything() {
+    let dir = TempDir::with(&[("greet.la", GREET.as_bytes())]);
+    for (out, err, code) in counted_run(&dir.0, "greet.la") {
+        assert_eq!(out, "hi Ada! hi Ada! \n10\n", "{err}");
+        assert!(
+            err.contains("panic: too big: n = 3 at greet.la:14:9\n"),
+            "{err}"
+        );
+        assert!(err.contains(" 0 live"), "{err}");
+        assert_eq!(code, Some(101));
+    }
+}
+
+#[test]
+fn a_panic_through_two_frames_frees_what_each_holds() {
+    let source = "fun inner(n: i64): i64 {
+    let held = \"inner {n}\";
+    if n > 0 { panic(\"deep\"); }
+    if held == \"\" { 0 } else { n }
+}
+
+fun outer(n: i64): i64 {
+    let held = \"outer {n}\";
+    let r = inner(n);
+    if held == \"\" { r } else { r + 1 }
+}
+
+fun main(console: Console) {
+    console.println(outer(1));
+}
+";
+    let dir = TempDir::with(&[("deep.la", source.as_bytes())]);
+    for (out, err, code) in counted_run(&dir.0, "deep.la") {
+        assert_eq!(out, "", "{err}");
+        assert!(err.contains("panic: deep at deep.la:3:16"), "{err}");
+        assert!(err.contains(" 0 live"), "{err}");
+        assert_eq!(code, Some(101));
+    }
+}
+
+#[test]
+fn a_string_returned_through_three_calls_is_freed_once() {
+    let source = "fun one(n: i64): string = \"n = {n}\";
+fun two(n: i64): string = one(n) + \"!\";
+fun three(n: i64): string = two(n);
+
+fun main(console: Console) {
+    let s = three(7);
+    console.println(s);
+    console.println(s);
+}
+";
+    let dir = TempDir::with(&[("three.la", source.as_bytes())]);
+    for (out, err, code) in counted_run(&dir.0, "three.la") {
+        assert_eq!(out, "n = 7!\nn = 7!\n", "{err}");
+        assert!(err.contains(" 0 live"), "{err}");
+        assert_eq!(code, Some(0));
+    }
+}
+
+const STACK: &str = "enum List { Nil, Cons(i64, List) }
+
+fun sum(l: List): i64 {
+    match l {
+        .Nil => 0,
+        .Cons(x, rest) => x + sum(rest),
+    }
+}
+
+fun main(console: Console) {
+    let mut xs = [3, 1, 4];
+    xs.push(1);
+    xs[0] = 5;
+    let ys = xs;
+    xs.push(9);
+    console.println(\"{xs.len} {ys.len} {xs[0]}\");
+
+    let mut l = List.Nil;
+    for x of xs { l = List.Cons(x, l); }
+    console.println(sum(l));
+
+    let hits = Ref.new(0);
+    let seen = hits;
+    hits.set(hits.get() + 2);
+    console.println(seen.get());
+    console.println(xs[10]);
+}
+";
+
+#[test]
+fn arrays_lists_and_boxes_run_from_the_mir() {
+    let dir = TempDir::with(&[("stack.la", STACK.as_bytes())]);
+    for (out, err, code) in counted_run(&dir.0, "stack.la") {
+        assert_eq!(out, "5 4 5\n20\n2\n", "{err}");
+        assert!(
+            err.contains("index out of bounds: the length is 5 but the index is 10"),
+            "{err}"
+        );
+        assert!(err.contains(" 0 live"), "{err}");
+        assert_eq!(code, Some(101));
+    }
+}
+
+#[test]
+fn a_shared_array_written_through_one_name_leaves_the_other() {
+    let source = "fun main(console: Console) {
+    let mut grid = [[0; 3]; 2];
+    let before = grid;
+    grid[1][2] = 7;
+    let mut row = grid[0];
+    row.clear();
+    swap(grid[0], grid[1]);
+    console.println(\"{grid[0][2]} {grid[1][2]} {before[1][2]} {row.len}\");
+}
+";
+    let dir = TempDir::with(&[("grid.la", source.as_bytes())]);
+    for (out, err, code) in counted_run(&dir.0, "grid.la") {
+        assert_eq!(out, "7 0 0 0\n", "{err}");
+        assert!(err.contains(" 0 live"), "{err}");
+        assert_eq!(code, Some(0));
+    }
+}
+
+#[test]
+fn a_long_list_walked_cell_by_cell_is_freed() {
+    let source = "enum List { Nil, Cons(i64, List) }
+
+fun main(console: Console) {
+    let mut l = List.Nil;
+    for i in 0..100_000 { l = List.Cons(i, l); }
+    let mut total = 0;
+    let mut more = true;
+    while more {
+        match l {
+            .Cons(x, rest) => { total += x; l = rest; }
+            .Nil => { more = false; }
+        }
+    }
+    console.println(total);
+}
+";
+    let dir = TempDir::with(&[("walk.la", source.as_bytes())]);
+    for (out, err, code) in counted_run(&dir.0, "walk.la") {
+        assert_eq!(out, "4999950000\n", "{err}");
+        assert!(err.contains(" 0 live"), "{err}");
+        assert_eq!(code, Some(0));
+    }
+}
+
+#[test]
+fn a_cycle_of_boxes_is_collected() {
+    let source = "struct Node { next: Option<Ref<Node>>, n: i64 }
+
+fun main(console: Console) {
+    let a = Ref.new(Node { next: None, n: 1 });
+    let b = Ref.new(Node { next: Some(a), n: 2 });
+    a.set(Node { next: Some(b), n: 3 });
+    console.println(a.get().n + b.get().n);
+}
+";
+    let dir = TempDir::with(&[("cycle.la", source.as_bytes())]);
+    for (out, err, code) in counted_run(&dir.0, "cycle.la") {
+        assert_eq!(out, "5\n", "{err}");
+        assert!(err.contains(" 0 live"), "{err}");
+        assert_eq!(code, Some(0));
+    }
+}
