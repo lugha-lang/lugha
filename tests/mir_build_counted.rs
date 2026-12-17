@@ -317,3 +317,24 @@ fn overwriting_an_element_of_a_shared_array_of_arrays_keeps_the_other_holders() 
         assert_eq!(code, Some(0));
     }
 }
+
+#[test]
+fn interface_values_run_from_the_mir() {
+    let dir = TempDir::with(&[("shapes.la", "interface Shape {\n    fun area(self): i64;\n    fun grow(mut self, k: i64);\n    fun name(self): string = \"shape\";\n}\n\nstruct Square { side: i64, tags: string[] }\nstruct Circle { r: i64 }\n\nimpl Shape for Square {\n    fun area(self): i64 = self.side * self.side;\n    fun grow(mut self, k: i64) { self.side *= k; self.tags.push(\"grown\"); }\n    fun name(self): string = \"square\";\n}\n\nimpl Shape for Circle {\n    fun area(self): i64 = 3 * self.r * self.r;\n    fun grow(mut self, k: i64) { self.r *= k; }\n}\n\nimpl Shape for i64 {\n    fun area(self): i64 = self;\n    fun grow(mut self, k: i64) { self *= k; }\n}\n\nfun total(shapes: Shape[]): i64 {\n    let mut sum = 0;\n    for s of shapes { sum += s.area(); }\n    sum\n}\n\nfun main(console: Console) {\n    let sq = Square { side: 2, tags: [] };\n    let mut shapes: Shape[] = [sq, Circle { r: 1 }, 5];\n    let before = shapes;\n    for i in 0..shapes.len { shapes[i].grow(2); }\n    console.println(\"{total(before)} {total(shapes)}\");\n    for s of shapes {\n        match s {\n            q: Square => console.println(\"{s.name()} {q.tags.len} {sq.tags.len}\"),\n            _ => console.println(s.name()),\n        }\n    }\n    let big = shapes[0].area() / (shapes[1].area() - 12);\n    console.println(big);\n}\n".as_bytes())]);
+    for (out, err, code) in counted_run(&dir.0, "shapes.la") {
+        assert_eq!(out, "12 38\nsquare 1 0\nshape\nshape\n", "{err}");
+        assert!(err.contains("panic: division by zero"), "{err}");
+        assert!(err.contains(" 0 live"), "{err}");
+        assert_eq!(code, Some(101));
+    }
+}
+
+#[test]
+fn mut_self_through_a_shared_interface_value_copies_its_box() {
+    let dir = TempDir::with(&[("grow.la", "interface Grower { fun grow(mut self); fun size(self): i64; }\n\nstruct Bag { items: i64[] }\n\nimpl Grower for Bag {\n    fun grow(mut self) { self.items.push(self.items.len); }\n    fun size(self): i64 = self.items.len;\n}\n\nfun main(console: Console) {\n    let mut g: Grower = Bag { items: [] };\n    g.grow();\n    let kept = g;\n    g.grow();\n    g.grow();\n    match kept {\n        b: Bag => console.println(\"{g.size()} {kept.size()} {b.items.debug()}\"),\n        _ => {}\n    }\n}\n".as_bytes())]);
+    for (out, err, code) in counted_run(&dir.0, "grow.la") {
+        assert_eq!(out, "3 1 [0]\n", "{err}");
+        assert!(err.contains(" 0 live"), "{err}");
+        assert_eq!(code, Some(0));
+    }
+}

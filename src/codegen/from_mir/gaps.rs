@@ -11,9 +11,6 @@ use crate::mir::{
 /// The first thing in `program` that isn't compiled from the MIR yet, as
 /// the error names it.
 pub(super) fn first(program: &Program, types: &Types) -> Option<String> {
-    if !program.tables.is_empty() {
-        return Some("interface values".to_string());
-    }
     program.iter().find_map(|body| in_body(body, types))
 }
 
@@ -57,6 +54,7 @@ fn in_rvalue(rvalue: &Rvalue) -> Option<String> {
             parts.iter().find_map(in_operand)
         }
         Rvalue::Global(_) => None,
+        Rvalue::Box(a, _) | Rvalue::Holds(a, _) => in_operand(a),
         Rvalue::Number(_, _, args) => args.iter().find_map(in_operand),
         Rvalue::Debug(a, ty, shapes) => {
             shown(ty, shapes, &mut Vec::new()).or_else(|| in_operand(a))
@@ -83,7 +81,7 @@ fn name(rvalue: &Rvalue) -> String {
         Rvalue::Global(_) => "constants",
         Rvalue::Closure(..) => "closures",
         Rvalue::WeakNew(_) | Rvalue::WeakGet(_) => "weak references",
-        Rvalue::Box(..) | Rvalue::Upcast(..) | Rvalue::Holds(..) => "interface values",
+        Rvalue::Upcast(..) => "an interface value as an interface it extends",
         Rvalue::Number(..) => "a number's built-in methods",
         _ => {
             // The rest by the MIR's own name for them: `Slice`, `Bytes`.
@@ -108,7 +106,7 @@ fn in_place(place: &Place) -> Option<String> {
         Projection::Field { .. } => None,
         Projection::Payload { .. } | Projection::Index(_) => None,
         Projection::Capture { .. } => None,
-        Projection::Inside(_) => Some("interface values".to_string()),
+        Projection::Inside(_) => None,
     })
 }
 
@@ -142,7 +140,7 @@ fn in_terminator(terminator: &Terminator) -> Option<String> {
                 Callee::Fn(_) | Callee::Own { .. } | Callee::Print { .. } => None,
                 Callee::Value(place) => in_place(place),
                 Callee::Runtime(_) => Some("the runtime's operations".to_string()),
-                Callee::Dynamic(_) => Some("interface values".to_string()),
+                Callee::Dynamic(_) => None,
             };
             gap.or_else(|| (mutable.iter()).find_map(|i| lent(args, *i)))
                 .or_else(|| args.iter().find_map(in_operand))

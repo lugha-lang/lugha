@@ -245,6 +245,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 return self.print(value, *newline, *stderr);
             }
             Callee::Value(place) => return self.call_value(place, args, mutable, dest),
+            Callee::Dynamic(method) => return self.call_dynamic(method, args, mutable, dest),
             _ => unreachable!("the gap check leaves only direct calls, values and printing"),
         };
         let function = self.functions[name];
@@ -293,6 +294,45 @@ impl<'ctx> Emitter<'_, 'ctx> {
         values.extend(self.arguments(args, mutable));
         let site = (self.l.builder)
             .build_indirect_call(fn_type, code, &values, "call")
+            .expect(POSITIONED);
+        if let ValueKind::Basic(value) = site.try_as_basic_value() {
+            self.store(&Place::local(dest), value);
+        }
+    }
+
+    /// A call of `method` through the interface value that is the first
+    /// argument: its table's slot, called with the box, then the rest. A
+    /// `mut self` receiver's box is made the caller's own first, copied
+    /// through its table when shared, as the MIR lends it.
+    fn call_dynamic(
+        &mut self,
+        method: &str,
+        args: &[Operand],
+        mutable: &[u32],
+        dest: crate::mir::Local,
+    ) {
+        let receiver = &args[0];
+        let interface = self.operand_type(receiver);
+        let pair = match (mutable.contains(&0), receiver) {
+            (true, Operand::Place(place)) => {
+                let (at, ty, _) = self.address_for(place, Mode::Write);
+                let pair = (self.l.builder)
+                    .build_load(llvm_type(self.l.context, &ty), at, "receiver")
+                    .expect(POSITIONED)
+                    .into_struct_value();
+                self.l.rc_own_box(pair, (at, &ty, false), 0)
+            }
+            _ => self.operand(receiver).into_struct_value(),
+        };
+        let (table, boxed) = self.l.parts(pair);
+        let (slot, signature) = super::interfaces::slot_index(self.l, &interface, method);
+        let code = self.l.slot(table, slot);
+        let fn_type = super::interfaces::slot_type(self.l, &signature, mutable);
+        let rest: Vec<u32> = (mutable.iter()).filter_map(|i| i.checked_sub(1)).collect();
+        let mut values = vec![boxed.into()];
+        values.extend(self.arguments(&args[1..], &rest));
+        let site = (self.l.builder)
+            .build_indirect_call(fn_type, code, &values, "dyn")
             .expect(POSITIONED);
         if let ValueKind::Basic(value) = site.try_as_basic_value() {
             self.store(&Place::local(dest), value);

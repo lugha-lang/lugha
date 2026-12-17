@@ -17,6 +17,9 @@ pub(super) struct Types {
     /// environment, and its result. Only bodies taking an environment
     /// first are ever used as values.
     pub(super) values: HashMap<String, Type>,
+    /// Each dispatch table, by the MIR's name for it (`Circle as Shape`):
+    /// its concrete type and its interface.
+    tables: HashMap<String, (Type, Type)>,
 }
 
 impl Types {
@@ -49,11 +52,25 @@ impl Types {
         Types {
             by_name,
             values: HashMap::new(),
+            tables: HashMap::new(),
         }
     }
 
-    /// Notes each of `program`'s bodies' types as a function value.
+    /// The concrete type and interface of the table the MIR names `name`.
+    pub(super) fn table(&self, name: &str) -> (Type, Type) {
+        self.tables[name].clone()
+    }
+
+    /// Notes each of `program`'s bodies' types as a function value, and
+    /// each of its tables' types.
     pub(super) fn note_values(&mut self, program: &crate::mir::Program) {
+        for table in &program.tables {
+            let interface =
+                (table.name.rsplit_once(" as ")).and_then(|(_, i)| self.by_name.get(i).cloned());
+            if let (Ok(concrete), Some(interface)) = (self.check(&table.concrete), interface) {
+                (self.tables).insert(table.name.clone(), (concrete, interface));
+            }
+        }
         for body in program.iter() {
             let ty = |d: &crate::mir::LocalDecl| self.check(&d.ty);
             let params: Result<Vec<Type>, String> = (body.locals.iter())
@@ -98,6 +115,8 @@ impl Types {
             // counted as a string's pointer is, null skipped. Nothing else
             // reads it as a string.
             Ty::Env(_) => Type::String,
+            Ty::Interface(name) => (self.by_name.get(name).cloned())
+                .ok_or_else(|| format!("a value of type `{name}`"))?,
             other => return Err(format!("a value of type {}", describe(other))),
         })
     }
@@ -131,6 +150,12 @@ fn collect(ty: &Type, out: &mut HashMap<String, Type>) {
         Type::Fun(params, ret) => {
             for ty in params.iter().chain(std::iter::once(&**ret)) {
                 collect(ty, out);
+            }
+        }
+        Type::Interface(_, args) => {
+            out.entry(ty.to_string()).or_insert_with(|| ty.clone());
+            for arg in args {
+                collect(arg, out);
             }
         }
         _ => {}

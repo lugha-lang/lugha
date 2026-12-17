@@ -77,6 +77,23 @@ impl<'ctx> Emitter<'_, 'ctx> {
                         (boxed, payload)
                     }
                 }
+                // The value an interface value's box holds, as the type a
+                // `holds` test chose. A write makes the box the writer's
+                // own first, copied through its table when shared.
+                Projection::Inside(inside) => {
+                    let pair_ty = llvm_type(self.l.context, &ty);
+                    let pair = (self.l.builder)
+                        .build_load(pair_ty, at, "pair")
+                        .expect(POSITIONED)
+                        .into_struct_value();
+                    let pair = match mode {
+                        Mode::Write => self.l.rc_own_box(pair, (at, &ty, false), 0),
+                        Mode::Read => pair,
+                    };
+                    let (_, boxed) = self.l.parts(pair);
+                    let inside = self.types.check(inside);
+                    (boxed, inside.expect("the gap check found every type"))
+                }
                 Projection::Index(i) if ty == Type::String => {
                     // A string's byte, the last step: strings are never
                     // written, so nothing is copied.
@@ -109,7 +126,6 @@ impl<'ctx> Emitter<'_, 'ctx> {
                     let size = self.l.element_size(&element);
                     (self.l.element_address(array, index, size), element)
                 }
-                _ => unreachable!("the gap check leaves only fields, payloads and indexes"),
             };
         }
         (at, ty, !place.projection.is_empty())
@@ -163,12 +179,14 @@ impl<'ctx> Emitter<'_, 'ctx> {
                     self.l.structs[&ty.to_string()][*index as usize].1.clone()
                 }
                 Projection::Capture { index, .. } => self.captures[*index as usize].clone(),
+                Projection::Inside(inside) => {
+                    (self.types.check(inside)).expect("the gap check found every type")
+                }
                 Projection::Payload { variant, index, .. } => {
                     self.l.variant(&ty, variant).1[*index as usize].clone()
                 }
                 Projection::Index(_) if ty == Type::String => Type::U8,
                 Projection::Index(_) => element_of(&ty),
-                _ => unreachable!("the gap check leaves only fields, payloads and indexes"),
             };
         }
         ty

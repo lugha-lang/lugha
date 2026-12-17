@@ -301,14 +301,16 @@ fn release_except_through_a_box_checks_whether_the_box_is_shared() {
 }
 
 #[test]
-fn weak_references_and_interfaces_are_not_compiled_yet() {
+fn weak_references_and_upcasts_are_not_compiled_yet() {
     let weak = "fun main(): i32 { let r = Ref.new(1); let w = Weak.new(r); 0 }";
     assert_eq!(gap(weak), "a value of type weak reference");
-    let shape = "interface Shape { fun area(self): i64; }\n\
-                 struct Sq { s: i64 }\n\
-                 impl Shape for Sq { fun area(self): i64 = self.s * self.s; }\n\
-                 fun main(): i32 { let s: Shape = Sq { s: 2 }; 0 }";
-    assert_eq!(gap(shape), "interface values");
+    let up = "interface Named { fun name(self): string; }\n\
+              interface Shape: Named { fun area(self): i64; }\n\
+              struct Sq { s: i64 }\n\
+              impl Named for Sq { fun name(self): string = \"sq\"; }\n\
+              impl Shape for Sq { fun area(self): i64 = self.s * self.s; }\n\
+              fun main(console: Console) { let s: Shape = Sq { s: 2 }; let n: Named = s; console.println(n.name()); }";
+    assert_eq!(gap(up), "an interface value as an interface it extends");
 }
 
 #[test]
@@ -445,4 +447,51 @@ fn a_function_values_debug_form_is_fun() {
     let src = "fun inc(x: i64): i64 = x + 1;\n\
                fun main(console: Console) { let f = inc; console.println(f.debug()); }";
     assert!(ir(src).contains("<fun>"));
+}
+
+/// The IR of `main`'s body after interface `Shape`, for `Sq` and `i64`.
+fn shapes(main: &str) -> String {
+    ir(&format!(
+        "interface Shape {{ fun area(self): i64; fun grow(mut self, k: i64); }}\n\
+         struct Sq {{ s: i64 }}\n\
+         impl Shape for Sq {{ fun area(self): i64 = self.s * self.s; fun grow(mut self, k: i64) {{ self.s *= k; }} }}\n\
+         impl Shape for i64 {{ fun area(self): i64 = self; fun grow(mut self, k: i64) {{ self *= k; }} }}\n\
+         fun main(console: Console) {{ {main} }}"
+    ))
+}
+
+#[test]
+fn a_conversion_boxes_the_value_with_its_table_and_a_call_goes_through_a_slot() {
+    let ir = shapes(
+        "let s: Shape = Sq { s: 2 }; let n: Shape = 5; console.println(s.area() + n.area());",
+    );
+    let table = "@lugha_vt_Sq.Shape = internal constant { ptr, ptr, ptr, ptr } { ptr @lugha_type_Sq, ptr @lugha_copy_2Sq_box";
+    assert!(ir.contains(table), "{ir}");
+    let main = function(&ir, "main");
+    assert_eq!(main.matches("@lugha_rt_rc_alloc(").count(), 2, "{main}");
+    // The slot after identity and copy, called with the box.
+    let slot = "getelementptr inbounds nuw { ptr, ptr, ptr }";
+    assert!(
+        main.contains(slot) && main.contains("%slot(ptr %"),
+        "{main}"
+    );
+    // `i64`'s `self` by value: a function loading it from the box.
+    let start = ir
+        .find("define internal i64 @\"lugha_mir_receive_")
+        .expect(&ir);
+    let receive = &ir[start..start + ir[start..].find("\n}").expect("its end")];
+    assert!(receive.contains("load i64, ptr %0"), "{receive}");
+}
+
+#[test]
+fn mut_self_copies_a_shared_box_first_and_a_type_pattern_compares_identities() {
+    let ir = shapes(
+        "let mut s: Shape = Sq { s: 2 }; s.grow(3); match s { q: Sq => console.println(q.s), _ => {} }",
+    );
+    let main = function(&ir, "main");
+    assert!(main.contains("box.copy"), "{main}");
+    assert!(
+        main.contains("icmp eq ptr") && main.contains("@lugha_type_Sq"),
+        "{main}"
+    );
 }

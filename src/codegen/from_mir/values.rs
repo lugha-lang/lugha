@@ -165,6 +165,30 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 self.l.string_binary(ast::BinOp::Add, a, b)
             }
             Rvalue::Number(op, _, args) => self.number(op, args, dest),
+            // A new box holding the value, whose holder it takes over,
+            // paired with the table.
+            Rvalue::Box(value, table) => {
+                let (concrete, _) = self.types.table(table);
+                let value = self.operand(value);
+                let boxed = self.l.new_box(&concrete, value);
+                let table = super::interfaces::table_of(self.l, self.types, table);
+                self.l.pair(table, boxed).into()
+            }
+            // Whether the table's identity is the type's.
+            Rvalue::Holds(value, ty) => {
+                let ty = self
+                    .types
+                    .check(ty)
+                    .expect("the gap check found every type");
+                let pair = self.operand(value).into_struct_value();
+                let (table, _) = self.l.parts(pair);
+                let identity = self.l.slot(table, 0);
+                let id = self.l.type_id(&ty);
+                (self.l.builder)
+                    .build_int_compare(inkwell::IntPredicate::EQ, identity, id, "holds")
+                    .expect(POSITIONED)
+                    .into()
+            }
             // The reader's own holder: a frozen constant's count never
             // changes, but its retain is what codegen's copy does too.
             Rvalue::Global(key) => {

@@ -9,6 +9,7 @@ mod body;
 mod debug;
 mod gaps;
 mod heap;
+mod interfaces;
 mod numbers;
 mod places;
 mod types;
@@ -58,6 +59,7 @@ pub(super) fn lower<'ctx>(
     let functions: HashMap<String, FunctionValue> = (program.iter())
         .map(|b| (b.name.clone(), declare(&l, &types, b)))
         .collect();
+    interfaces::tables(&mut l, &types, &functions, program);
     for body in program.iter() {
         body::define(&mut l, &types, &functions, body);
     }
