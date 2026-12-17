@@ -2523,9 +2523,9 @@ Printing sites and `==` reach a type's own plain `show`/`eq` too (`show_instance
 
 **Why:** the MIR decides counting and unwinding with far fewer retains than codegen, and the interpreter can't show what its code costs. Compiling from it behind a flag, compared program by program, tests that without putting the default build at risk. Mixing MIR and codegen bodies in one program would need their calling conventions to agree exactly, where bugs hide.
 
-**Built since:** counting and unwinding (milestone 370, PRP-386): `retain`, `release` and `release … except` through codegen's counting, cleanup blocks as landing pads for the calls where the MIR says a panic may start, and strings built at run time.
+**Built since:** counting and unwinding (milestone 370, PRP-386): `retain`, `release` and `release … except` through codegen's counting, cleanup blocks as landing pads for the calls where the MIR says a panic may start, and strings built at run time. Arrays, `Ref` boxes and boxed payloads (milestone 371, PRP-387), copy-on-write as the MIR writes it.
 
-**Not now:** arrays, boxes, closures, interfaces, tasks and extern C after that; making the MIR the default route, a decision of its own once it covers what codegen does and is measured against it.
+**Not now:** `Weak`, closures, interfaces, tasks and extern C; making the MIR the default route, a decision of its own once it covers what codegen does and is measured against it.
 
 ## OPEN — Requires human input before implementation
 
