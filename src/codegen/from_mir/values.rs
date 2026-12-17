@@ -139,10 +139,26 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 };
                 forms.text(self.l, value, ty)
             }
-            // Strings only: the gap check stops a join of arrays.
+            Rvalue::Concat(a, b) if matches!(dest, Type::Array(_)) => self.join(a, b, dest),
             Rvalue::Concat(a, b) => {
                 let (a, b) = (self.operand(a), self.operand(b));
                 self.l.string_binary(ast::BinOp::Add, a, b)
+            }
+            Rvalue::Number(op, _, args) => self.number(op, args, dest),
+            // The reader's own holder: a frozen constant's count never
+            // changes, but its retain is what codegen's copy does too.
+            Rvalue::Global(key) => {
+                let (global, ty) = self.l.const_globals[key].clone();
+                let value = (self.l.builder)
+                    .build_load(
+                        llvm_type(self.l.context, &ty),
+                        global.as_pointer_value(),
+                        "const",
+                    )
+                    .expect(POSITIONED);
+                self.l
+                    .rc_value(value, &ty, crate::codegen::rc::RcOp::Retain);
+                value
             }
             Rvalue::Text(a, _) => {
                 let ty = self.operand_type(a);

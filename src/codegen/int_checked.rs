@@ -8,10 +8,8 @@ use inkwell::IntPredicate;
 use inkwell::intrinsics::Intrinsic;
 use inkwell::values::{BasicValueEnum, IntValue, ValueKind};
 
-use super::CodegenError;
 use super::lower::{Lowerer, POSITIONED};
-use super::value::{Value, int_type, is_signed};
-use crate::ast::Expr;
+use super::value::{int_type, is_signed};
 use crate::check::Type;
 
 impl<'ctx> Lowerer<'ctx> {
@@ -29,37 +27,31 @@ impl<'ctx> Lowerer<'ctx> {
         int.const_int(pattern, false)
     }
 
-    /// `base.name(args)` for a `checked_*`, `saturating_*` or `rotate_*`
-    /// method on an integer `base` of type `ty`; `None` for the other
-    /// methods, which `integer_method` handles.
-    pub(super) fn int_checked_method(
+    /// `a.name(b)` for a `checked_*`, `saturating_*` or `rotate_*` method
+    /// on integers of type `ty` (a rotation's `b` an `i64` count); `None`
+    /// for the other methods, which `integer_values` handles.
+    pub(super) fn int_checked_values(
         &mut self,
-        base: &Expr,
         ty: &Type,
         name: &str,
-        args: &[Expr],
-    ) -> Result<Option<Value<'ctx>>, CodegenError> {
+        a: IntValue<'ctx>,
+        b: Option<IntValue<'ctx>>,
+    ) -> Option<BasicValueEnum<'ctx>> {
         let family = name.split('_').next().unwrap_or(name);
         if !matches!(family, "checked" | "saturating" | "rotate") {
-            return Ok(None);
+            return None;
         }
-        let a = self.get(base, ty)?.into_int_value();
-        let value = if family == "rotate" {
-            let n = self.get(&args[0], &Type::I64)?.into_int_value();
-            self.rotate(name, a, n).into()
-        } else {
-            let b = self.get(&args[0], ty)?.into_int_value();
-            match name {
-                "checked_div" => self.checked_div(ty, a, b),
-                "saturating_add" | "saturating_sub" => self.saturate(name, ty, a, b).into(),
-                "saturating_mul" => self.saturating_mul(ty, a, b).into(),
-                _ => {
-                    let (result, overflow) = self.with_overflow(&name[8..], ty, a, b);
-                    self.optional(ty, overflow, result)
-                }
+        let b = b.expect("checked: these methods take an operand");
+        Some(match name {
+            "rotate_left" | "rotate_right" => self.rotate(name, a, b).into(),
+            "checked_div" => self.checked_div(ty, a, b),
+            "saturating_add" | "saturating_sub" => self.saturate(name, ty, a, b).into(),
+            "saturating_mul" => self.saturating_mul(ty, a, b).into(),
+            _ => {
+                let (result, overflow) = self.with_overflow(&name[8..], ty, a, b);
+                self.optional(ty, overflow, result)
             }
-        };
-        Ok(Some(Value::Val(value)))
+        })
     }
 
     /// `op` (`add`, `sub` or `mul`) of `a` and `b` through

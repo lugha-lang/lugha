@@ -29,18 +29,36 @@ impl<'ctx> Lowerer<'ctx> {
         let from = self.ty(base);
         let result = self.ty(call);
         let value = self.get(base, &from)?;
+        Ok(Value::Val(self.conversion_of(
+            value,
+            (&from, &result),
+            method,
+            at,
+        )))
+    }
+
+    /// `value.method<U>()` for a conversion method, `value` of type `from`
+    /// and the call of type `result` (`U`, or `Option<U>` for `try_into`);
+    /// a rounding that doesn't fit panics, placed at byte `at`.
+    pub(super) fn conversion_of(
+        &mut self,
+        value: BasicValueEnum<'ctx>,
+        (from, result): (&Type, &Type),
+        method: &str,
+        at: usize,
+    ) -> BasicValueEnum<'ctx> {
+        let (from, result) = (from.clone(), result.clone());
         let to = match (&result, method) {
             (Type::Option(inner), "try_into") => (**inner).clone(),
             _ => result.clone(),
         };
-        let out = match method {
+        match method {
             "try_into" => self.try_into(value, &from, &to, &result),
             "saturate" => self.saturate_to(value, &from, &to),
             "round" | "floor" | "ceil" => self.rounded(value, (&from, &to), method, at),
             // `truncate`: the low bits, as `as` kept them.
             _ => self.convert(value, &from, &to),
-        };
-        Ok(Value::Val(out))
+        }
     }
 
     /// `Some(value as to)` if it converts exactly, else `None`.

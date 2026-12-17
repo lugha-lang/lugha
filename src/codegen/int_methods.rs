@@ -3,7 +3,7 @@
 //! `llvm.ctpop`, `llvm.ctlz` and `llvm.cttz`, widened to `i64`.
 
 use inkwell::intrinsics::Intrinsic;
-use inkwell::values::{IntValue, ValueKind};
+use inkwell::values::{BasicValueEnum, IntValue, ValueKind};
 
 use super::CodegenError;
 use super::lower::{Lowerer, POSITIONED};
@@ -20,24 +20,42 @@ impl<'ctx> Lowerer<'ctx> {
         name: &str,
         args: &[Expr],
     ) -> Result<Value<'ctx>, CodegenError> {
-        // `checked_*`, `saturating_*` and the rotations.
-        if let Some(value) = self.int_checked_method(base, ty, name, args)? {
-            return Ok(value);
-        }
         let a = self.get(base, ty)?.into_int_value();
+        // A rotation's count is an `i64`; the others' operand is `ty`.
+        let arg_ty = if name.starts_with("rotate") {
+            &Type::I64
+        } else {
+            ty
+        };
         let b = match args.first() {
-            Some(arg) => Some(self.get(arg, ty)?.into_int_value()),
+            Some(arg) => Some(self.get(arg, arg_ty)?.into_int_value()),
             None => None,
         };
+        Ok(Value::Val(self.integer_values(ty, name, a, b)))
+    }
+
+    /// `a.name(b)` on integers of type `ty`, `b` there for the methods
+    /// taking an operand.
+    pub(super) fn integer_values(
+        &mut self,
+        ty: &Type,
+        name: &str,
+        a: IntValue<'ctx>,
+        b: Option<IntValue<'ctx>>,
+    ) -> BasicValueEnum<'ctx> {
+        // `checked_*`, `saturating_*` and the rotations.
+        if let Some(value) = self.int_checked_values(ty, name, a, b) {
+            return value;
+        }
         let builder = &self.builder;
         let result = match (name, b) {
             // Modulo 2^width: no overflow check.
             ("wrapping_add", Some(b)) => builder.build_int_add(a, b, "wrap"),
             ("wrapping_sub", Some(b)) => builder.build_int_sub(a, b, "wrap"),
             ("wrapping_mul", Some(b)) => builder.build_int_mul(a, b, "wrap"),
-            _ => return Ok(Value::Val(self.count(name, a).into())),
+            _ => return self.count(name, a).into(),
         };
-        Ok(Value::Val(result.expect(POSITIONED).into()))
+        result.expect(POSITIONED).into()
     }
 
     /// `count_ones`, `leading_zeros` or `trailing_zeros` of `a`, as `i64`.

@@ -27,24 +27,38 @@ impl<'ctx> Lowerer<'ctx> {
         args: &[Expr],
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         let ty = self.ty(call);
+        // `from_f64` takes an `f64`; the others the call's float type.
+        let arg_ty = if op == "from_f64" { &Type::F64 } else { &ty };
+        let mut values = Vec::with_capacity(args.len());
+        for arg in args {
+            values.push(self.get(arg, arg_ty)?);
+        }
+        Ok(self.float_values(op, &ty, &values))
+    }
+
+    /// `$float.op(values)` at float type `ty`: LLVM's intrinsic of that
+    /// name, or `from_f64`, an `f64` rounded to `ty`.
+    pub(super) fn float_values(
+        &mut self,
+        op: &str,
+        ty: &Type,
+        args: &[BasicValueEnum<'ctx>],
+    ) -> BasicValueEnum<'ctx> {
         // `$float.from_f64(x)`: an `f64` at the call's float width.
         if op == "from_f64" {
-            let value = self.get(&args[0], &Type::F64)?.into_float_value();
-            if ty == Type::F64 {
-                return Ok(value.into());
+            let value = args[0].into_float_value();
+            if *ty == Type::F64 {
+                return value.into();
             }
             let f32_type = self.context.f32_type();
             let narrowed = self
                 .builder
                 .build_float_trunc(value, f32_type, "to_f32")
                 .expect(POSITIONED);
-            return Ok(narrowed.into());
+            return narrowed.into();
         }
-        let mut values: Vec<BasicMetadataValueEnum> = Vec::with_capacity(args.len());
-        for arg in args {
-            values.push(self.get(arg, &ty)?.into());
-        }
-        let llvm = llvm_type(self.context, &ty);
+        let values: Vec<BasicMetadataValueEnum> = args.iter().map(|&v| v.into()).collect();
+        let llvm = llvm_type(self.context, ty);
         let name = intrinsic_name(op);
         let declaration = Intrinsic::find(&name)
             .and_then(|i| i.get_declaration(&self.module, &[llvm]))
@@ -54,7 +68,7 @@ impl<'ctx> Lowerer<'ctx> {
             .build_call(declaration, &values, op)
             .expect(POSITIONED);
         match site.try_as_basic_value() {
-            ValueKind::Basic(value) => Ok(value),
+            ValueKind::Basic(value) => value,
             ValueKind::Instruction(_) => unreachable!("float intrinsics return a float"),
         }
     }

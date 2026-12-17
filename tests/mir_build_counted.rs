@@ -257,3 +257,32 @@ fn mut_self_never_changes_an_array_shared_with_another_name() {
         assert_eq!(code, Some(0));
     }
 }
+
+#[test]
+fn constants_and_a_numbers_methods_run_from_the_mir() {
+    let dir = TempDir::with(&[("nums.la", "const LIMITS: i64[] = [10, 200];\nconst NAME: string = \"meter\";\n\nstruct Gauge { on: bool, level: u8 }\n\nfun toggle(mut on: bool) { on = !on; }\n\nfun main(console: Console) {\n    let mut g = Gauge { on: false, level: 250 };\n    toggle(mut g.on);\n    console.println(\"{NAME} {g.on} {LIMITS.debug()}\");\n    console.println(\"{g.level.wrapping_add(10)} {g.level.checked_add(10).debug()} {g.level.saturating_add(10)}\");\n    console.println(\"{300.truncate<u8>()} {(-5).saturate<u8>()} {2.5.round<i64>()} {(1 as u8).rotate_left(9)}\");\n    console.println(\"{0b1011.count_ones()} {(1.5).to_bits()} {(LIMITS + [3]).debug()}\");\n    console.println(1000.try_into<u8>().debug());\n    let big = 300.7;\n    console.println(big.round<u8>());\n}\n".as_bytes())]);
+    for (out, err, code) in counted_run(&dir.0, "nums.la") {
+        assert_eq!(
+            out,
+            "meter true [10, 200]\n4 None 255\n44 0 3 2\n3 4609434218613702656 [10, 200, 3]\nNone\n",
+            "{err}"
+        );
+        assert!(err.contains("panic: conversion out of range"), "{err}");
+        assert!(err.contains(" 0 live"), "{err}");
+        assert_eq!(code, Some(101));
+    }
+}
+
+#[test]
+fn a_constant_array_is_read_everywhere_and_joined_without_changing() {
+    let dir = TempDir::with(&[("consts.la", "const WORDS: string[] = [\"alpha\", \"beta\", \"gamma\"];\n\nfun longest(): string {\n    let mut best = \"\";\n    for w of WORDS {\n        if w.len > best.len { best = w; }\n    }\n    best\n}\n\nfun count(): i64 = WORDS.len;\n\nfun main(console: Console) {\n    let more = WORDS + [\"delta\"];\n    console.println(\"{longest()} {count()} {more.debug()} {WORDS.debug()}\");\n}\n".as_bytes())]);
+    for (out, err, code) in counted_run(&dir.0, "consts.la") {
+        assert_eq!(
+            out,
+            "alpha 3 [\"alpha\", \"beta\", \"gamma\", \"delta\"] [\"alpha\", \"beta\", \"gamma\"]\n",
+            "{err}"
+        );
+        assert!(err.contains(" 0 live"), "{err}");
+        assert_eq!(code, Some(0));
+    }
+}

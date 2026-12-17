@@ -14,15 +14,10 @@ pub(super) fn first(program: &Program, types: &Types) -> Option<String> {
     if !program.tables.is_empty() {
         return Some("interface values".to_string());
     }
-    program
-        .iter()
-        .find_map(|body| in_body(program, body, types))
+    program.iter().find_map(|body| in_body(body, types))
 }
 
-fn in_body(program: &Program, body: &Body, types: &Types) -> Option<String> {
-    if body.name.starts_with("$const.") {
-        return Some("constants".to_string());
-    }
+fn in_body(body: &Body, types: &Types) -> Option<String> {
     if !body.env.is_empty() {
         return Some("closures".to_string());
     }
@@ -33,18 +28,11 @@ fn in_body(program: &Program, body: &Body, types: &Types) -> Option<String> {
     }
     for block in &body.blocks {
         for statement in &block.statements {
-            // `Concat` joins strings, or arrays when its result is one.
-            if let Statement::Assign(place, Rvalue::Concat(..)) = statement
-                && place.projection.is_empty()
-                && let Ty::Array(_) = body.locals[place.local.0 as usize].ty
-            {
-                return Some("joining arrays".to_string());
-            }
             if let Some(gap) = in_statement(statement) {
                 return Some(gap);
             }
         }
-        if let Some(gap) = in_terminator(program, &block.terminator) {
+        if let Some(gap) = in_terminator(&block.terminator) {
             return Some(gap);
         }
     }
@@ -71,6 +59,8 @@ fn in_rvalue(rvalue: &Rvalue) -> Option<String> {
         Rvalue::Aggregate(Aggregate::Variant { .. } | Aggregate::Array, parts) => {
             parts.iter().find_map(in_operand)
         }
+        Rvalue::Global(_) => None,
+        Rvalue::Number(_, _, args) => args.iter().find_map(in_operand),
         Rvalue::Debug(a, ty, shapes) => {
             shown(ty, shapes, &mut Vec::new()).or_else(|| in_operand(a))
         }
@@ -134,7 +124,7 @@ fn written(place: &Place) -> Option<String> {
     })
 }
 
-fn in_terminator(program: &Program, terminator: &Terminator) -> Option<String> {
+fn in_terminator(terminator: &Terminator) -> Option<String> {
     match terminator {
         Terminator::Goto(_) | Terminator::Return | Terminator::Unreachable | Terminator::Resume => {
             None
@@ -156,30 +146,20 @@ fn in_terminator(program: &Program, terminator: &Terminator) -> Option<String> {
                 Callee::Runtime(_) => Some("the runtime's operations".to_string()),
                 Callee::Dynamic(_) => Some("interface values".to_string()),
             };
-            gap.or_else(|| (mutable.iter()).find_map(|i| lent(program, callee, args, *i)))
+            gap.or_else(|| (mutable.iter()).find_map(|i| lent(args, *i)))
                 .or_else(|| args.iter().find_map(in_operand))
         }
     }
 }
 
-/// Why argument `i` of a call of `callee`, passed `mut`, can't be: the
-/// callee works on the caller's place through a pointer, so a place
-/// written through a box, or holding its value in another form than a
-/// local does (a `bool` inside a struct or array is a byte), can't be lent.
-fn lent(program: &Program, callee: &Callee, args: &[Operand], i: u32) -> Option<String> {
-    let Some(Operand::Place(place)) = args.get(i as usize) else {
-        return None;
-    };
-    if let Some(gap) = written(place) {
-        return Some(gap);
+/// Why argument `i` of a call, passed `mut`, can't be: the callee works
+/// on the caller's place through a pointer, so a place written through a
+/// box can't be lent.
+fn lent(args: &[Operand], i: u32) -> Option<String> {
+    match args.get(i as usize) {
+        Some(Operand::Place(place)) => written(place),
+        _ => None,
     }
-    let (Callee::Fn(name) | Callee::Own { name, .. }) = callee else {
-        return None;
-    };
-    let body = program.iter().find(|b| &b.name == name)?;
-    let param = &body.locals[i as usize + 1].ty;
-    (!place.projection.is_empty() && *param == Ty::Bool)
-        .then(|| "a `mut` argument held as a byte".to_string())
 }
 
 /// What in `ty`'s debug form, through the types its shapes reach, isn't

@@ -9,6 +9,7 @@ mod body;
 mod debug;
 mod gaps;
 mod heap;
+mod numbers;
 mod places;
 mod types;
 mod unwind;
@@ -50,12 +51,14 @@ pub(super) fn lower<'ctx>(
     let mut l = Lowerer::new(context, checked, opts);
     l.declare_enums();
     l.declare_structs();
+    l.declare_consts(&checked.consts);
     let functions: HashMap<String, FunctionValue> = (program.iter())
         .map(|b| (b.name.clone(), declare(&l, &types, b)))
         .collect();
     for body in program.iter() {
         body::define(&mut l, &types, &functions, body);
     }
+    l.const_init = const_init(&mut l, &functions, &checked.consts);
     let main = program
         .iter()
         .find(|b| b.name == "main")
@@ -92,6 +95,40 @@ fn declare<'ctx>(l: &Lowerer<'ctx>, types: &types::Types, body: &Body) -> Functi
     let symbol = format!("lugha_fn_{}", crate::check::symbol(&body.name));
     l.module
         .add_function(&symbol, fn_type, Some(Linkage::External))
+}
+
+/// `lugha_const_init()`, as codegen's: each constant's body run in the
+/// checker's order, its value stored in its global and frozen, so every
+/// task reads it without counting. `None` when there are no constants.
+fn const_init<'ctx>(
+    l: &mut Lowerer<'ctx>,
+    functions: &HashMap<String, FunctionValue<'ctx>>,
+    consts: &[(String, Type)],
+) -> Option<FunctionValue<'ctx>> {
+    if consts.is_empty() {
+        return None;
+    }
+    let void = l.context.void_type().fn_type(&[], false);
+    let function = l.module.add_function("lugha_const_init", void, None);
+    l.function = Some(function);
+    let entry = l.context.append_basic_block(function, "entry");
+    l.builder.position_at_end(entry);
+    for (key, ty) in consts {
+        let body = functions[&format!("$const.{key}")];
+        let site = l.builder.build_call(body, &[], "const").expect(POSITIONED);
+        let ValueKind::Basic(value) = site.try_as_basic_value() else {
+            unreachable!("a constant has a value")
+        };
+        let (global, _) = l.const_globals[key];
+        (l.builder)
+            .build_store(global.as_pointer_value(), value)
+            .expect(POSITIONED);
+        l.rt("lugha_rt_rc_freeze_start", &[], None, &[]);
+        l.rc_mark(value, ty);
+        l.rt("lugha_rt_rc_freeze_end", &[], None, &[]);
+    }
+    l.builder.build_return(None).expect(POSITIONED);
+    Some(function)
 }
 
 /// The C entry point, as codegen's: the runtime starts, `main` runs with

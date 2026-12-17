@@ -253,4 +253,31 @@ impl<'ctx> Emitter<'_, 'ctx> {
         self.l.branch(done);
         self.l.builder.position_at_end(done);
     }
+
+    /// `xs + ys` on arrays of type `ty`: a new array of `a`'s elements then
+    /// `b`'s, each held once more; neither array is let go of.
+    pub(super) fn join(&mut self, a: &Operand, b: &Operand, ty: &Type) -> BasicValueEnum<'ctx> {
+        let item = element_of(ty);
+        let (x, y) = (self.operand(a), self.operand(b));
+        let (x, y) = (x.into_pointer_value(), y.into_pointer_value());
+        let (lx, ly) = (self.l.length(x), self.l.length(y));
+        let len = (self.l.builder)
+            .build_int_add(lx, ly, "joined.len")
+            .expect(POSITIONED);
+        let joined = self.l.new_array(len, &item);
+        let size = self.l.element_size(&item);
+        let zero = lx.get_type().const_zero();
+        for (from, count, start) in [(x, lx, zero), (y, ly, lx)] {
+            self.l
+                .count_loop(count, |l, i| {
+                    let value = l.load_element(l.element_address(from, i, size), &item);
+                    l.rc_value(value, &item, RcOp::Retain);
+                    let at = l.builder.build_int_add(i, start, "at").expect(POSITIONED);
+                    l.store_element(l.element_address(joined, at, size), &item, value);
+                    Ok(())
+                })
+                .expect("copying elements can't fail");
+        }
+        joined.into()
+    }
 }

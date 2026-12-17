@@ -334,10 +334,7 @@ fn a_mut_parameter_is_the_callers_place() {
         bump.contains("define void @lugha_fn_bump(ptr %0)"),
         "{bump}"
     );
-    assert!(
-        bump.contains("store i64 %add, ptr %0") || bump.contains(", ptr %0"),
-        "{bump}"
-    );
+    assert!(bump.contains("store i64 %value, ptr %0"), "{bump}");
     assert!(
         function(&ir, "main").contains("call void @lugha_fn_bump(ptr %_"),
         "{ir}"
@@ -365,15 +362,61 @@ fn a_debug_form_is_built_from_the_mirs_shapes() {
 }
 
 #[test]
-fn a_mut_bool_field_is_not_compiled_yet() {
+fn a_mut_bool_field_passes_its_address() {
     let src = "struct S { on: bool }\n\
                fun flip(mut b: bool) { b = !b; }\n\
-               fun main(): i32 { let mut s = S { on: true }; flip(mut s.on); 0 }";
-    assert_eq!(gap(src), "a `mut` argument held as a byte");
+               fun main(console: Console) { let mut s = S { on: true }; flip(mut s.on); console.println(s.on); }";
+    let ir = ir(src);
+    let main = function(&ir, "main");
+    assert!(main.contains("@lugha_fn_flip(ptr %field"), "{main}");
 }
 
 #[test]
-fn joining_arrays_is_not_compiled_yet() {
-    let src = "fun main(console: Console) { let xs = [1] + [2]; console.println(xs[0]); }";
-    assert_eq!(gap(src), "joining arrays");
+fn joining_arrays_makes_a_new_array_holding_each_element() {
+    let src = "fun main(console: Console) { let xs = [\"a\"] + [\"b\"]; console.println(xs[1]); }";
+    let ir = ir(src);
+    let main = function(&ir, "main");
+    assert_eq!(
+        main.matches("call ptr @lugha_rt_rc_alloc").count(),
+        3,
+        "{main}"
+    );
+    assert!(main.contains("joined.len"), "{main}");
+}
+
+#[test]
+fn a_constant_is_a_global_filled_before_main() {
+    let src = "const NAME: string = \"x\";\n\
+               fun main(console: Console) { console.println(NAME); }";
+    let ir = ir(src);
+    let start = ir.find("define void @lugha_const_init()").expect(&ir);
+    let init = &ir[start..start + ir[start..].find("\n}").expect("its end")];
+    assert!(init.contains("@\"lugha_fn_$const/NAME\"()"), "{init}");
+    assert!(init.contains("@lugha_rt_rc_freeze_start"), "{init}");
+    assert!(
+        function(&ir, "main").contains("load ptr, ptr @lugha_const_NAME"),
+        "{ir}"
+    );
+}
+
+#[test]
+fn a_numbers_methods_use_codegens_intrinsics() {
+    let src = "fun main(console: Console) {\n    let a: u8 = 250;\n    \
+               console.println(\"{a.wrapping_add(9)} {a.checked_add(9).debug()} {a.saturating_mul(2)} {a.rotate_left(3)} {a.count_ones()}\");\n}";
+    let ir = ir(src);
+    let main = function(&ir, "main");
+    for intrinsic in [
+        "@llvm.uadd.with.overflow.i8",
+        "@llvm.fshl.i8",
+        "@llvm.ctpop.i8",
+    ] {
+        assert!(main.contains(intrinsic), "{intrinsic}: {main}");
+    }
+}
+
+#[test]
+fn a_rounding_that_doesnt_fit_panics() {
+    let src = "fun main(console: Console) { let x = 300.5; console.println(x.round<u8>()); }";
+    let ir = ir(src);
+    assert!(ir.contains("conversion out of range"), "{ir}");
 }
