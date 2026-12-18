@@ -21,9 +21,14 @@ use crate::mir::{Deadline, Local, Op, Operand, Place};
 const ERROR: &str = "$prelude.Error";
 
 impl<'ctx> Emitter<'_, 'ctx> {
-    /// The runtime's `op` on `args`, its value (if any) stored in `dest`.
-    pub(super) fn runtime_op(&mut self, op: &Op, args: &[Operand], dest: Local) {
+    /// The runtime's `op` on `args`, written at source offset `at`, its
+    /// value (if any) stored in `dest`.
+    pub(super) fn runtime_op(&mut self, op: &Op, args: &[Operand], dest: Local, at: usize) {
         let value = match op {
+            op if super::channels::is_chan_op(op) => {
+                let ty = self.tys[dest.0 as usize].clone();
+                self.chan_op(op, args, &ty, at)
+            }
             Op::ScopeEnter {
                 name,
                 independent,
@@ -34,9 +39,8 @@ impl<'ctx> Emitter<'_, 'ctx> {
             Op::ScopeEnd => {
                 let rec = self.record(&args[0]);
                 let mut values = vec![rec.into()];
-                // The MIR keeps no places for its operations: where a
-                // deadlock report says the scope waits.
-                values.extend(self.l.location(0));
+                // Where a deadlock report says the scope waits.
+                values.extend(self.l.location(at));
                 self.l.call_runtime("lugha_rt_scope_end", &values, false);
                 None
             }
@@ -49,12 +53,12 @@ impl<'ctx> Emitter<'_, 'ctx> {
             Op::ScopeExit => Some(self.scope_exit(&args[0], args.get(1), dest)),
             Op::Spawn {
                 name, fails, typed, ..
-            } => Some(self.spawn(&args[0], &args[1], name, (*fails, *typed), dest)),
+            } => Some(self.spawn(&args[0], &args[1], (name, at), (*fails, *typed), dest)),
             Op::Join => {
                 let task_ty = self.operand_type(&args[0]);
                 let task = self.operand(&args[0]);
                 let joined = self.tys[dest.0 as usize].clone();
-                Some(self.l.join(&joined, &task_ty, task, 0))
+                Some(self.l.join(&joined, &task_ty, task, at))
             }
             Op::Cancel | Op::Name => {
                 let (task, text) = (self.operand(&args[0]), self.operand(&args[1]));
@@ -75,7 +79,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 None
             }
             Op::Remaining => Some(self.remaining(&args[0], dest)),
-            _ => unreachable!("the gap check leaves only scopes' and tasks' operations"),
+            _ => unreachable!("the gap check leaves scopes', tasks' and channels' operations"),
         };
         if let Some(value) = value {
             self.store(&Place::local(dest), value);
@@ -195,7 +199,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
         &mut self,
         scope: &Operand,
         closure: &Operand,
-        name: &str,
+        (name, at): (&str, usize),
         (fails, typed): (bool, bool),
         dest: Local,
     ) -> BasicValueEnum<'ctx> {
@@ -219,7 +223,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 &scope_error,
                 pair.into_struct_value(),
                 &result,
-                (name, 0),
+                (name, at),
             )
             .expect("starting a task builds nothing that can fail")
     }

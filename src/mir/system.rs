@@ -58,7 +58,7 @@ pub fn needs_system(program: &Program) -> Option<String> {
             .iter()
             .find_map(|block| match &block.terminator {
                 Terminator::Call {
-                    callee: Callee::Runtime(Op::Os(name)),
+                    callee: Callee::Runtime(Op::Os(name), _),
                     ..
                 } => Some(format!("`$os.{name}` in `{}`", body.name)),
                 _ => None,

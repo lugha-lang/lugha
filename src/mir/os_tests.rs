@@ -64,7 +64,7 @@ fn starting_a_program_gives_its_code_and_both_outputs() {
         .find_map(|b| {
             b.blocks.iter().find_map(|block| match &block.terminator {
                 Terminator::Call {
-                    callee: Callee::Runtime(Op::Os(name)),
+                    callee: Callee::Runtime(Op::Os(name), _),
                     dest,
                     ..
                 } if name == "start" => Some((b, *dest)),
@@ -108,14 +108,14 @@ fn the_verifier_rejects_a_system_call_it_does_not_know_or_miscounts() {
         let call = (body.blocks.iter_mut())
             .find_map(|b| match &mut b.terminator {
                 Terminator::Call {
-                    callee: callee @ Callee::Runtime(Op::Os(_)),
+                    callee: callee @ Callee::Runtime(Op::Os(_), _),
                     args,
                     ..
                 } => Some((callee, args)),
                 _ => None,
             })
             .expect("a system call");
-        *call.0 = Callee::Runtime(Op::Os(name.into()));
+        *call.0 = Callee::Runtime(Op::Os(name.into()), 0);
         if extra {
             call.1
                 .push(crate::mir::Operand::local(crate::mir::Local(1)));

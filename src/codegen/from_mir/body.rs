@@ -32,6 +32,8 @@ pub(super) struct Emitter<'a, 'ctx> {
     pads: Option<Pads<'ctx>>,
     /// A closure body's captures' types, which its environment holds.
     pub(super) captures: Vec<Type>,
+    /// The slot holding the case table of the `select` that ran last.
+    pub(super) selection: Option<PointerValue<'ctx>>,
 }
 
 /// Fills `function` with `body`'s code.
@@ -102,6 +104,7 @@ pub(super) fn define<'ctx>(
         captures: (body.env.iter())
             .map(|(_, ty)| types.check(ty).expect("the gap check found every type"))
             .collect(),
+        selection: None,
     };
     for (i, block) in body.blocks.iter().enumerate() {
         emitter.l.builder.position_at_end(emitter.blocks[i]);
@@ -259,7 +262,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
             }
             Callee::Value(place) => return self.call_value(place, args, mutable, dest),
             Callee::Dynamic(method) => return self.call_dynamic(method, args, mutable, dest),
-            Callee::Runtime(op) => return self.runtime_op(op, args, dest),
+            Callee::Runtime(op, at) => return self.runtime_op(op, args, dest, *at),
         };
         let function = self.functions[name];
         let values = self.arguments(args, mutable);

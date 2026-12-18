@@ -76,6 +76,8 @@ fn in_rvalue(rvalue: &Rvalue, types: &Types) -> Option<String> {
         | Rvalue::CharOf(a)
         | Rvalue::ToFloat(a, _) => in_operand(a),
         Rvalue::HashKey(_) => None,
+        // Two channel ends or `Ref`s: an actor's handle is a gap itself.
+        Rvalue::Same(a, b) => in_operand(a).or_else(|| in_operand(b)),
         Rvalue::HashChunk(a, b) => in_operand(a).or_else(|| in_operand(b)),
         Rvalue::Slice(a, b, c) => in_operand(a)
             .or_else(|| in_operand(b))
@@ -150,7 +152,7 @@ fn in_terminator(terminator: &Terminator) -> Option<String> {
             let gap = match callee {
                 Callee::Fn(_) | Callee::Own { .. } | Callee::Print { .. } => None,
                 Callee::Value(place) => in_place(place),
-                Callee::Runtime(op) => in_op(op),
+                Callee::Runtime(op, _) => in_op(op),
                 Callee::Dynamic(_) => None,
             };
             gap.or_else(|| (mutable.iter()).find_map(|i| lent(args, *i)))
@@ -159,8 +161,8 @@ fn in_terminator(terminator: &Terminator) -> Option<String> {
     }
 }
 
-/// What about the runtime's operation `op` isn't compiled yet: scopes'
-/// and tasks' are, but shields, a scope's handler and pinning.
+/// What about the runtime's operation `op` isn't compiled yet: scopes',
+/// tasks' and channels' are, but shields, a scope's handler and pinning.
 fn in_op(op: &Op) -> Option<String> {
     let gap = match op {
         Op::ScopeEnter { handler: true, .. } => "an `independent(f)` scope's handler",
@@ -176,6 +178,7 @@ fn in_op(op: &Op) -> Option<String> {
         | Op::Sleep
         | Op::Yield
         | Op::Remaining => return None,
+        op if super::channels::is_chan_op(op) => return None,
         Op::ShieldEnter | Op::ShieldExit | Op::ShieldCaught | Op::ShieldEnd => "shields",
         _ => "the runtime's operations",
     };

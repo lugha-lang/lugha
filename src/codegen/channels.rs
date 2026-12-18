@@ -29,22 +29,34 @@ impl<'ctx> Lowerer<'ctx> {
             unreachable!("checked: `Chan<T>.new` makes a `(Sender<T>, Receiver<T>)`")
         };
         let ring = *writer == crate::check::End::Ring;
-        let element = (**element).clone();
         debug_assert!(matches!(receiver, Type::Chan(crate::check::End::Recv, _)));
+        let cap = match args.first() {
+            Some(cap) => Some(self.get(cap, &Type::I64)?),
+            None => None,
+        };
+        let element = (**element).clone();
+        Ok(self.chan_new_with(&pair, &element, (ring, cap), call.span.start))
+    }
+
+    /// A channel of `element`, a ring's when `ring`, of capacity `cap`
+    /// (unbounded without one), made at source offset `at`: the pair
+    /// `pair`, the channel and its receiving end.
+    pub(super) fn chan_new_with(
+        &mut self,
+        pair: &Type,
+        element: &Type,
+        (ring, cap): (bool, Option<BasicValueEnum<'ctx>>),
+        at: usize,
+    ) -> BasicValueEnum<'ctx> {
+        let element = element.clone();
         let i64_type = self.context.i64_type();
         let size = i64_type.const_int(self.element_size(&element).max(1), false);
-        let (function, mut values) = match args.first() {
-            Some(cap) if ring => (
-                "lugha_rt_ring_new",
-                vec![self.get(cap, &Type::I64)?, size.into()],
-            ),
-            Some(cap) => (
-                "lugha_rt_chan_new",
-                vec![self.get(cap, &Type::I64)?, size.into()],
-            ),
+        let (function, mut values) = match cap {
+            Some(cap) if ring => ("lugha_rt_ring_new", vec![cap, size.into()]),
+            Some(cap) => ("lugha_rt_chan_new", vec![cap, size.into()]),
             None => ("lugha_rt_chan_unbounded", vec![size.into()]),
         };
-        values.extend(self.location(call.span.start));
+        values.extend(self.location(at));
         let chan = self.call_runtime(function, &values, true);
         // The channel releases what it buffers.
         let ptr = self.context.ptr_type(Default::default());
@@ -55,9 +67,7 @@ impl<'ctx> Lowerer<'ctx> {
         self.call_runtime("lugha_rt_rc_chan_setup", &[chan, visit.into()], false);
         // The receiving end holds the channel too.
         let end = self.call_runtime("lugha_rt_chan_end", &[chan], true);
-        let shell = llvm_type(self.context, &pair)
-            .into_struct_type()
-            .get_undef();
+        let shell = llvm_type(self.context, pair).into_struct_type().get_undef();
         let pair = self
             .builder
             .build_insert_value(shell, chan, 0, "ends")
@@ -66,7 +76,7 @@ impl<'ctx> Lowerer<'ctx> {
             .builder
             .build_insert_value(pair, end, 1, "ends")
             .expect("a pair has 2 fields");
-        Ok(pair.into_struct_value().into())
+        pair.into_struct_value().into()
     }
 
     /// A method of a channel's end: `send`, `try_send`, `close`, `recv`,
@@ -173,7 +183,7 @@ impl<'ctx> Lowerer<'ctx> {
     }
 
     /// The runtime's answer `how` (0, 1 or 2) as the value of that rank.
-    fn three_way(
+    pub(super) fn three_way(
         &mut self,
         how: BasicValueEnum<'ctx>,
         zero: BasicValueEnum<'ctx>,

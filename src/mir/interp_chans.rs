@@ -195,7 +195,7 @@ impl Run<'_, '_> {
                 }
                 _ => Value::Unit,
             },
-            Op::TrySend => {
+            Op::TrySend { .. } => {
                 let (tx, value) = (&args[0], &args[1]);
                 match self.try_send(tx, value)? {
                     Done::Moved(_) => Value::Variant(SENT, Vec::new()),
@@ -234,7 +234,7 @@ impl Run<'_, '_> {
                 self.close(&args[0])?;
                 Value::Unit
             }
-            Op::Received => self
+            Op::Received { .. } => self
                 .cur()
                 .selected
                 .take()

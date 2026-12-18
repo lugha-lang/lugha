@@ -165,6 +165,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 self.l.string_binary(ast::BinOp::Add, a, b)
             }
             Rvalue::Number(op, _, args) => self.number(op, args, dest),
+            Rvalue::Same(a, b) => self.same(a, b),
             // A new box holding the value, whose holder it takes over,
             // paired with the table.
             Rvalue::Box(value, table) => {

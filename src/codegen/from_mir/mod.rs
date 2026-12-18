@@ -6,6 +6,7 @@
 //! first thing not covered yet stops it before any code is made.
 
 mod body;
+mod channels;
 mod debug;
 mod gaps;
 mod heap;

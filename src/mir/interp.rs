@@ -304,7 +304,7 @@ impl<'a> Run<'a, '_> {
                         top.block = next.0 as usize;
                         self.stack.push(frame(callee, args));
                     }
-                    Callee::Runtime(op) => return self.runtime(op, args, *dest, *next, false),
+                    Callee::Runtime(op, _) => return self.runtime(op, args, *dest, *next, false),
                     Callee::Print { newline, stderr } => {
                         let value = args.last().expect("a print call has its value");
                         // Stderr isn't compared, as a compiled program's isn't.

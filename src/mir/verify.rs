@@ -183,7 +183,7 @@ fn assigned_before_read(body: &Body) -> Result<(), Invalid> {
         match &block.terminator {
             Terminator::Branch { cond, .. } => locals(cond).try_for_each(|l| check(&have, l))?,
             Terminator::Call { callee, args, .. } => {
-                if let super::Callee::Runtime(super::Op::Os(name)) = callee
+                if let super::Callee::Runtime(super::Op::Os(name), _) = callee
                     && crate::check::os_signature(name).is_none_or(|(ps, _)| ps.len() != args.len())
                 {
                     return Err(Invalid::System {
@@ -392,7 +392,7 @@ mod tests {
     #[test]
     fn a_runtime_call_reading_an_unassigned_local_is_rejected() {
         let call = Terminator::Call {
-            callee: crate::mir::Callee::Runtime(crate::mir::Op::Sleep),
+            callee: crate::mir::Callee::Runtime(crate::mir::Op::Sleep, 0),
             args: vec![Operand::local(Local(2))],
             dest: Local(0),
             next: BlockId(1),

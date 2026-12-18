@@ -135,6 +135,9 @@ impl Types {
                 .min_by_key(|ty| ty.to_string())
                 .ok_or_else(|| "a value of type scope".to_string())?,
             Ty::Task(result) => Type::Task(Box::new(self.check(result)?)),
+            // A ring's writing end is laid out and counted as a channel's.
+            Ty::Sender(t) => Type::Chan(crate::check::End::Send, Box::new(self.check(t)?)),
+            Ty::Receiver(t) => Type::Chan(crate::check::End::Recv, Box::new(self.check(t)?)),
             other => return Err(format!("a value of type {}", describe(other))),
         })
     }

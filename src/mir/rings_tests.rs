@@ -54,7 +54,32 @@ fn a_ring_fills_gives_values_back_and_closes_as_compiled() {
     let printed =
         "sent 0\nsent 1\nsent 2\nfull 3\nfull 4\nSome(0)\nReady(1)\nclosed 9\nleft 2\nNone\n";
     assert_eq!(ran(BASICS), (printed.into(), 0));
-    assert!(print(&bodies(BASICS)).contains("rt.ring_new(const 3)"));
+    let printed = print(&bodies(BASICS));
+    assert!(printed.contains("rt.ring_new(const 3)"), "{printed}");
+    // A ring's writing end tries through the ring's own call.
+    assert!(printed.contains("rt.ring_try_send("), "{printed}");
+}
+
+#[test]
+fn a_select_arm_names_the_case_it_received_on() {
+    let src = "fun main(console: Console) {\n\
+        let (a, ra) = Chan<i64>.new(1);\n\
+        let (b, rb) = Chan<i64>.new(1);\n\
+        b.send(2);\n\
+        select {\n\
+            x = ra.recv() => console.println(x.debug()),\n\
+            y = rb.recv() => console.println(y.debug()),\n\
+        }\n\
+    }\n";
+    assert_eq!(ran(src), ("Some(2)\n".into(), 0));
+    let printed = print(&bodies(src));
+    for pin in ["rt.received<0>()", "rt.received<1>()", "rt.try_send"] {
+        assert_eq!(
+            printed.contains(pin),
+            pin != "rt.try_send",
+            "{pin}: {printed}"
+        );
+    }
 }
 
 #[test]

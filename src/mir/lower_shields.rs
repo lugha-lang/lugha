@@ -39,7 +39,7 @@ impl Lowerer<'_> {
         // The pad: its own call goes where an unwind went before.
         self.unwind = if was { None } else { outer };
         self.enter(pad);
-        let cut = self.rt(Op::ShieldCaught, Vec::new(), Ty::Bool);
+        let cut = self.rt(Op::ShieldCaught, Vec::new(), Ty::Bool, 0);
         let (go_on, resume) = (self.block(), self.block());
         self.terminate(Terminator::Branch {
             cond: cut,
@@ -57,7 +57,7 @@ impl Lowerer<'_> {
             self.terminate(Terminator::Panic(message));
         }
         self.enter(end);
-        self.rt(Op::ShieldEnd, Vec::new(), Ty::Unit);
+        self.rt(Op::ShieldEnd, Vec::new(), Ty::Unit, 0);
         match (ty, result) {
             (Some(Ty::Unit), _) => Ok(Some(super::lower::unit())),
             (Some(_), Some(result)) => Ok(Some(Operand::local(result))),

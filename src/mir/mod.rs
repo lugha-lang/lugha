@@ -309,8 +309,10 @@ pub enum Callee {
     Print { newline: bool, stderr: bool },
     /// The function value at the place: its body, its captures first.
     Value(Place),
-    /// An operation of the runtime's: one that may pause the task.
-    Runtime(Op),
+    /// An operation of the runtime's: one that may pause the task. The
+    /// source offset of what it was written as, where compiled code says
+    /// it panicked or waits.
+    Runtime(Op, usize),
     /// Method `name` of the interface value that is the first argument:
     /// the body its table names, called with the value inside as `self`.
     Dynamic(String),

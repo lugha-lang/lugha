@@ -257,7 +257,7 @@ impl Lowerer<'_> {
         };
         Some(
             self.value_ty(call)
-                .map(|ty| Some(self.rt(op, Vec::new(), ty))),
+                .map(|ty| Some(self.rt(op, Vec::new(), ty, call.span.start))),
         )
     }
 }

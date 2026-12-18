@@ -74,7 +74,7 @@ impl Lowerer<'_> {
             mutates: m.mutable,
             at: self.place_text(at.start),
         };
-        inner.call_and_return(Callee::Runtime(op), args);
+        inner.call_and_return(Callee::Runtime(op, at.start), args);
         // A `mut self` slot is lent the handle, which a message leaves as
         // it was.
         let mutable = if m.mutable {

@@ -310,7 +310,7 @@ fn terminator(terminator: &Terminator) -> String {
                     format!("Console.{e}print{ln}")
                 }
                 Callee::Value(at) => place(at),
-                Callee::Runtime(op) => op.name(),
+                Callee::Runtime(op, _) => op.name(),
                 Callee::Dynamic(method) => {
                     // The receiver before the method, as it was written.
                     let lent = if mutable.contains(&0) { "mut " } else { "" };

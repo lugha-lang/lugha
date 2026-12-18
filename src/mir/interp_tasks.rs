@@ -328,7 +328,7 @@ impl<'a> Run<'a, '_> {
         let top = self.stack.last_mut().expect("a waiting task has a frame");
         let body = top.body;
         let Terminator::Call {
-            callee: Callee::Runtime(op),
+            callee: Callee::Runtime(op, _),
             args,
             dest,
             next,

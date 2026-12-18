@@ -23,11 +23,12 @@ const YIELD: &str = "std.task.yield_now";
 const ERROR: &str = "$prelude.Error";
 
 impl Lowerer<'_> {
-    /// `rt.op(args)`, its value in `dest`; control goes on after it.
-    pub(super) fn rt_into(&mut self, op: Op, args: Vec<Operand>, dest: Local) {
+    /// `rt.op(args)`, written at source offset `at`, its value in `dest`;
+    /// control goes on after it.
+    pub(super) fn rt_into(&mut self, op: Op, args: Vec<Operand>, dest: Local, at: usize) {
         let next = self.block();
         self.terminate(Terminator::Call {
-            callee: Callee::Runtime(op),
+            callee: Callee::Runtime(op, at),
             args,
             dest,
             next,
@@ -36,10 +37,11 @@ impl Lowerer<'_> {
         self.enter(next);
     }
 
-    /// `rt.op(args)`, its value in a new local of type `ty`.
-    pub(super) fn rt(&mut self, op: Op, args: Vec<Operand>, ty: Ty) -> Operand {
+    /// `rt.op(args)`, written at source offset `at`, its value in a new
+    /// local of type `ty`.
+    pub(super) fn rt(&mut self, op: Op, args: Vec<Operand>, ty: Ty, at: usize) -> Operand {
         let dest = self.local(ty, None);
-        self.rt_into(op, args, dest);
+        self.rt_into(op, args, dest, at);
         Operand::local(dest)
     }
 
@@ -136,13 +138,15 @@ impl Lowerer<'_> {
             .chain(handler)
             .collect();
         let s = self.local(Ty::Scope, Some(name.clone()));
-        self.rt_into(enter, args, s);
+        self.rt_into(enter, args, s, expr.span.start);
         let outer = self.unwind;
         let catch = self.block();
         self.scopes.push(vec![(name, s)]);
         self.defers.push(Vec::new());
         self.task_scopes.push((s, self.defers.len() - 1, catch));
         self.set_unwind(Some(catch));
+        // The body's closing `}`, where its end waits for the tasks.
+        let close = scope.body.span.end.saturating_sub(1);
         let ended = match self.block_inner(&scope.body) {
             Ok(Some((value, tail))) if self.current.is_some() => {
                 // The body's value, held apart from what its defers change.
@@ -153,7 +157,7 @@ impl Lowerer<'_> {
                     }
                     value => value,
                 };
-                self.rt(Op::ScopeEnd, vec![Operand::local(s)], Ty::Unit);
+                self.rt(Op::ScopeEnd, vec![Operand::local(s)], Ty::Unit, close);
                 Ok(Some((value, tail)))
             }
             other => other,
@@ -165,7 +169,7 @@ impl Lowerer<'_> {
         let result = self.local(result_ty, None);
         let join = self.block();
         if let Some(value) = value {
-            self.rt_into(Op::ScopeExit, vec![Operand::local(s), value], result);
+            self.rt_into(Op::ScopeExit, vec![Operand::local(s), value], result, close);
             self.goto(join);
         }
         // The catch: unwinding the body stops here.
@@ -178,8 +182,8 @@ impl Lowerer<'_> {
             next: caught,
         });
         self.enter(caught);
-        self.rt(Op::ScopeEnd, vec![Operand::local(s)], Ty::Unit);
-        self.rt_into(Op::ScopeExit, vec![Operand::local(s)], result);
+        self.rt(Op::ScopeEnd, vec![Operand::local(s)], Ty::Unit, close);
+        self.rt_into(Op::ScopeExit, vec![Operand::local(s)], result, close);
         self.goto(join);
         self.unwind = saved;
         self.enter(join);
@@ -207,7 +211,8 @@ impl Lowerer<'_> {
             .collect();
         for s in leaving {
             if self.current.is_some() {
-                self.rt(Op::ScopeLeave, vec![Operand::local(s)], Ty::Unit);
+                // Leaving cancels its tasks first, and reports no place.
+                self.rt(Op::ScopeLeave, vec![Operand::local(s)], Ty::Unit, 0);
             }
         }
     }
@@ -270,7 +275,7 @@ impl Lowerer<'_> {
             typed,
         };
         let task = self.value_ty(expr)?;
-        Ok(Some(self.rt(op, vec![s, fun], task)))
+        Ok(Some(self.rt(op, vec![s, fun], task, expr.span.start)))
     }
 
     /// The work `spawn` is given, `s.spawn(work(x))`, as a closure: the
@@ -365,7 +370,8 @@ impl Lowerer<'_> {
             (Type::Task(_), "cancel") => Op::Cancel,
             (Type::Task(_), "name") => Op::Name,
             (Type::Chan(End::Send, _), "send") => Op::Send,
-            (Type::Chan(End::Send | End::Ring, _), "try_send") => Op::TrySend,
+            (Type::Chan(End::Send, _), "try_send") => Op::TrySend { ring: false },
+            (Type::Chan(End::Ring, _), "try_send") => Op::TrySend { ring: true },
             (Type::Chan(End::Send | End::Ring, _), "close") => Op::Close,
             (Type::Chan(End::Recv, _), "recv" | "next") => Op::Recv,
             (Type::Chan(End::Recv, _), "try_recv") => Op::TryRecv,
@@ -391,10 +397,10 @@ impl Lowerer<'_> {
         };
         if ty == Ty::Unit {
             let dest = self.local(Ty::Unit, None);
-            self.rt_into(op, operands, dest);
+            self.rt_into(op, operands, dest, call.span.start);
             return Ok(Some(unit()));
         }
-        Ok(Some(self.rt(op, operands, ty)))
+        Ok(Some(self.rt(op, operands, ty, call.span.start)))
     }
 }
 

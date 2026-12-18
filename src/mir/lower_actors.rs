@@ -43,7 +43,7 @@ impl Lowerer<'_> {
             build,
         };
         let ty = self.value_ty(expr)?;
-        Ok(Some(self.rt(op, vec![s, state], ty)))
+        Ok(Some(self.rt(op, vec![s, state], ty, expr.span.start)))
     }
 
     /// The mailbox size actor `key` was declared with.
@@ -81,7 +81,7 @@ impl Lowerer<'_> {
         match name {
             "stop" => {
                 let dest = self.local(Ty::Unit, None);
-                self.rt_into(Op::ActorStop { at }, vec![handle], dest);
+                self.rt_into(Op::ActorStop { at }, vec![handle], dest, call.span.start);
                 return Ok(Some(unit()));
             }
             "is" => {
@@ -146,9 +146,9 @@ impl Lowerer<'_> {
         };
         if result == Ty::Unit {
             let dest = self.local(Ty::Unit, None);
-            self.rt_into(op, operands, dest);
+            self.rt_into(op, operands, dest, call.span.start);
             return Ok(Some(unit()));
         }
-        Ok(Some(self.rt(op, operands, result)))
+        Ok(Some(self.rt(op, operands, result, call.span.start)))
     }
 }

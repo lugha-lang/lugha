@@ -2,8 +2,10 @@
 //! compiled yet. The helpers and the basics are here; counting, strings
 //! and arrays in `heap.rs`; `mut`, debug forms, numbers, closures and
 //! interfaces in `values.rs`; the runtime's value operations in
-//! `runtime.rs`; scopes and tasks in `tasks.rs`.
+//! `runtime.rs`; scopes and tasks in `tasks.rs`; channels and `select`
+//! in `channels.rs`.
 
+mod channels;
 mod heap;
 mod runtime;
 mod tasks;

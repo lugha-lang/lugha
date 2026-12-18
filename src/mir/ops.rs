@@ -17,7 +17,9 @@ pub enum Op {
     /// `tx.send(v)`: `(tx, v)`; waits while the channel is full.
     Send,
     /// `tx.try_send(v)`: `(tx, v)`, giving `TrySend<T>`; never waits.
-    TrySend,
+    /// `ring` when `tx` is a ring's writing end, which compiled code
+    /// sends through the ring's own call.
+    TrySend { ring: bool },
     /// `rx.recv()`: `(rx)`, giving `Option<T>`, `None` once closed and empty.
     Recv,
     /// `rx.try_recv()`: `(rx)`, giving `TryRecv<T>`; never waits.
@@ -127,7 +129,8 @@ pub enum Op {
         default: bool,
     },
     /// `()`, giving the `Option<T>` the `select` arm that just ran received.
-    Received,
+    /// `arm` is the channel arm's number, as `Select` counts them.
+    Received { arm: usize },
 }
 
 /// How a scope's deadline is given.
@@ -154,7 +157,8 @@ impl Op {
             Op::ChanUnbounded => "chan_unbounded",
             Op::RingNew => "ring_new",
             Op::Send => "send",
-            Op::TrySend => "try_send",
+            Op::TrySend { ring: false } => "try_send",
+            Op::TrySend { ring: true } => "ring_try_send",
             Op::Recv => "recv",
             Op::TryRecv => "try_recv",
             Op::Close => "close",
@@ -223,7 +227,7 @@ impl Op {
                 kinds.extend(default.then_some("default"));
                 return format!("rt.select<{}>", kinds.join(", "));
             }
-            Op::Received => "received",
+            Op::Received { arm } => return format!("rt.received<{arm}>"),
         };
         format!("rt.{name}")
     }

@@ -40,7 +40,12 @@ impl Lowerer<'_> {
         self.enter(head);
         self.tick();
         let option = Ty::Option(Box::new(element.clone()));
-        let got = self.rt(Op::Recv, vec![Operand::local(receiver)], option);
+        let got = self.rt(
+            Op::Recv,
+            vec![Operand::local(receiver)],
+            option,
+            rx.span.start,
+        );
         let Operand::Place(got) = got else {
             unreachable!("a runtime call's value is a local")
         };
@@ -109,7 +114,7 @@ impl Lowerer<'_> {
             default,
         };
         operands.extend(after.clone());
-        let index = self.rt(op, operands, I64);
+        let index = self.rt(op, operands, I64, expr.span.start);
         let result = match &ty {
             Some(Ty::Unit) | None => None,
             Some(ty) => Some(self.local(ty.clone(), None)),
@@ -140,7 +145,7 @@ impl Lowerer<'_> {
             });
             self.enter(yes);
             self.scopes.push(Vec::new());
-            let value = self.arm(arm);
+            let value = self.arm(arm, usize::try_from(this).ok());
             self.scopes.pop();
             self.arm_end(value?, result, join);
             self.enter(no);
@@ -154,10 +159,16 @@ impl Lowerer<'_> {
     }
 
     /// One `select` arm's body, a receiving arm's value bound first.
-    fn arm(&mut self, arm: &SelectArm) -> Value {
-        if let SelectKind::Recv { binding, call } = &arm.kind {
+    /// `number`, a channel arm's, as `Select` counts them.
+    fn arm(&mut self, arm: &SelectArm, number: Option<usize>) -> Value {
+        if let (SelectKind::Recv { binding, call }, Some(number)) = (&arm.kind, number) {
             let ty = self.value_ty(call)?;
-            let got = self.rt(Op::Received, Vec::new(), ty);
+            let got = self.rt(
+                Op::Received { arm: number },
+                Vec::new(),
+                ty,
+                call.span.start,
+            );
             if binding.name != "_"
                 && let Operand::Place(Place { local, .. }) = got
             {

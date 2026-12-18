@@ -40,7 +40,12 @@ fn programs_compiled_from_the_mir_match_the_compiled_ones() {
     let mut failures = Vec::new();
     let mut gaps: BTreeMap<String, usize> = BTreeMap::new();
     for case in &cases {
-        let Mode::Run { stdout, exit, .. } = &case.mode else {
+        let Mode::Run {
+            stdout,
+            exit,
+            stderr,
+        } = &case.mode
+        else {
             continue;
         };
         if !case.extras.envvars.is_empty() || case.extras.scratch {
@@ -67,7 +72,24 @@ fn programs_compiled_from_the_mir_match_the_compiled_ones() {
             if !optimised {
                 (lowered, built) = (lowered + 1, built + 1);
             }
-            let (out, code, mir_rc) = run(&exe, workdir, &case.extras.args, &case.extras.stdin);
+            let (out, code, mir_rc, err) =
+                run(&exe, workdir, &case.extras.args, &case.extras.stdin);
+            // What a panic or a deadlock report says, places included; the
+            // counting reports follow it. Only the concurrency cases yet:
+            // the MIR's arithmetic and indexing carry no places, and a
+            // warning is printed by the build, not the program.
+            if let Some(want) = stderr
+                .as_ref()
+                .filter(|_| case.name.starts_with("concurrency/"))
+                && !err.contains(&text(want))
+            {
+                let level = if optimised { "-O2" } else { "-O0" };
+                failures.push(format!(
+                    "{} at {level}: reported {err:?}; the compiled program reports {:?}",
+                    case.name,
+                    text(want),
+                ));
+            }
             if !optimised {
                 let ast = scratch.0.join("prog-ast");
                 let built = Command::new(env!("CARGO_BIN_EXE_lughac"))
@@ -82,7 +104,7 @@ fn programs_compiled_from_the_mir_match_the_compiled_ones() {
                     "{}: codegen's build failed",
                     case.name
                 );
-                let (_, _, ast_rc) = run(&ast, workdir, &case.extras.args, &case.extras.stdin);
+                let (_, _, ast_rc, _) = run(&ast, workdir, &case.extras.args, &case.extras.stdin);
                 match (mir_rc, ast_rc) {
                     (Some(mir), Some(ast)) if mir.live <= ast.live => {
                         (from_mir, from_ast) = (from_mir + mir.allocated, from_ast + ast.allocated);
@@ -145,14 +167,14 @@ struct Counted {
 
 /// Runs `exe` in `workdir` as the suite runs a case (one worker, its
 /// arguments and stdin), with objects counted and freed ones poisoned.
-/// What it printed, its exit code (-1 if a signal ended it), and what the
-/// report counted, if it printed one.
+/// What it printed, its exit code (-1 if a signal ended it), what the
+/// report counted, if it printed one, and its stderr.
 fn run(
     exe: &Path,
     workdir: &Path,
     args: &[String],
     stdin: &Option<Vec<u8>>,
-) -> (Vec<u8>, i32, Option<Counted>) {
+) -> (Vec<u8>, i32, Option<Counted>, String) {
     let mut child = Command::new(exe)
         .args(args)
         .current_dir(workdir)
@@ -176,7 +198,8 @@ fn run(
         .and_then(|rest| rest.split(',').next()?.parse().ok())
         .unwrap_or(0);
     let counted = (stderr.lines().rev().find_map(counted)).map(|c| Counted { copies, ..c });
-    (output.stdout, output.status.code().unwrap_or(-1), counted)
+    let code = output.status.code().unwrap_or(-1);
+    (output.stdout, code, counted, stderr)
 }
 
 /// `rc: 15 allocated, 15 freed, 0 live` read.
