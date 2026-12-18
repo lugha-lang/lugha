@@ -1,0 +1,23 @@
+// `for x of it` steps a copy of `it`: neither a loop in a function it
+// was passed to nor one beside it uses up the caller's iterator.
+fun total(it: Iter<i64>): i64 {
+    let mut sum = 0;
+    for x of it {
+        sum += x;
+    }
+    sum
+}
+
+fun main(console: Console) {
+    let it: Iter<i64> = [1, 2, 3].iter();
+    console.println(total(it));
+    console.println(total(it));
+    let mut n = 0;
+    for x of it {
+        n += x;
+    }
+    for x of it {
+        n += x;
+    }
+    console.println(n);
+}

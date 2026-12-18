@@ -152,6 +152,10 @@ impl<'ctx> Lowerer<'ctx> {
                     .build_load(llvm_type(self.context, ty), slot, "pair")
                     .expect(POSITIONED)
                     .into_struct_value();
+                // `next` takes `mut self`: a box another value holds too
+                // (the loop's copy shares it with the iterated value) is
+                // copied first, so that value never moves on.
+                let pair = self.rc_own_box(pair, (slot, ty, false), at);
                 let (table, boxed) = self.parts(pair);
                 let methods = &self.interfaces[interface].methods;
                 let index = methods.iter().position(|m| m.name == "next");
@@ -234,10 +238,23 @@ mod tests {
             "{COUNT}fun main(console: Console) {{ let s: Source<i64> = Count {{ n: 1 }}; for n of s {{ console.println(n); }} }}"
         ));
         let main = body(&ir, "main");
-        assert!(
-            main.contains("call void %slot(ptr sret(%\"Option<i64>\")"),
-            "{main}"
-        );
+        // Through a slot loaded from the table, whatever its number.
+        let next = (main.lines())
+            .find(|l| l.contains("(ptr sret(%\"Option<i64>\")"))
+            .expect(main);
+        assert!(next.contains("call void %slot"), "{next}");
+    }
+
+    #[test]
+    fn a_loop_over_an_interface_value_copies_a_shared_box_before_next() {
+        let ir = ir(&format!(
+            "{COUNT}fun main(console: Console) {{ let s: Source<i64> = Count {{ n: 1 }}; for n of s {{ console.println(n); }} for n of s {{ console.println(n); }} }}"
+        ));
+        let main = body(&ir, "main");
+        // The loop's copy shares the box with `s`, which a second loop reads.
+        let copy = main.find("box.copy").expect(main);
+        let next = main.find("(ptr sret(%\"Option<i64>\")").expect("`next`");
+        assert!(copy < next, "{main}");
     }
 
     #[test]
