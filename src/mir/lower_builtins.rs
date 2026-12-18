@@ -60,6 +60,8 @@ impl Lowerer<'_> {
                 Some(self.call_instance(call, key, Vec::new(), None, args))
             }
             ("debug", [x]) => Some(self.debug_print(call, x)),
+            // The prelude's own `eprintln(text)`: a string to stderr.
+            ("eprint" | "eprintln", [x]) => Some(self.stderr_print(x, name == "eprintln")),
             ("include_bytes", [_]) => {
                 let included = self.checked.includes.get(&call.id)?;
                 let byte = super::IntTy {
@@ -135,6 +137,29 @@ impl Lowerer<'_> {
     }
 
     /// `debug(x)`: `[file:line] x = <x's debug form>` on stderr, then `x`.
+    /// `eprint(text)` or `eprintln(text)` (`newline`), a string.
+    fn stderr_print(&mut self, x: &Expr, newline: bool) -> Value {
+        let Some(text) = self.expr(x)? else {
+            return Ok(None);
+        };
+        let text = self.settle(text, &[], Ty::Str);
+        let dest = self.local(Ty::Unit, None);
+        self.fixed.insert(dest);
+        let next = self.block();
+        self.terminate(super::Terminator::Call {
+            callee: super::Callee::Print {
+                newline,
+                stderr: true,
+            },
+            args: vec![text],
+            dest,
+            next,
+            mutable: Vec::new(),
+        });
+        self.enter(next);
+        Ok(Some(Operand::local(dest)))
+    }
+
     fn debug_print(&mut self, call: &Expr, x: &Expr) -> Value {
         let ty = self.checked_ty(x);
         let mut shapes = super::Shapes::default();

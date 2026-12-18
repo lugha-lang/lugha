@@ -12,6 +12,7 @@ mod heap;
 mod interfaces;
 mod numbers;
 mod places;
+mod tasks;
 mod text;
 mod types;
 mod unwind;
@@ -61,6 +62,7 @@ pub(super) fn lower<'ctx>(
     let functions: HashMap<String, FunctionValue> = (program.iter())
         .map(|b| (b.name.clone(), declare(&l, &types, b)))
         .collect();
+    failure_reports(&mut l, &functions);
     interfaces::tables(&mut l, &types, &functions, program);
     for body in program.iter() {
         body::define(&mut l, &types, &functions, body);
@@ -76,6 +78,51 @@ pub(super) fn lower<'ctx>(
         .collect();
     c_main(&mut l, functions["main"], &params);
     l.finish_module()
+}
+
+/// What codegen's task entries call when a task fails: the prelude's
+/// `$report_failure`, compiled from the MIR, which lowering lists in a
+/// program that spawns; and for a scope C opened, which a program built
+/// from the MIR never has, a function that traps.
+fn failure_reports<'ctx>(l: &mut Lowerer<'ctx>, functions: &HashMap<String, FunctionValue<'ctx>>) {
+    let report = format!("{}.$report_failure", crate::modules::PRELUDE_PATH);
+    let Some(&function) = functions.get(&report) else {
+        return;
+    };
+    let ptr = l.context.ptr_type(Default::default());
+    let keep = l.module.add_function(
+        "lugha_mir_keep_c_failure",
+        l.context.void_type().fn_type(&[ptr.into()], false),
+        Some(Linkage::Internal),
+    );
+    let block = l.builder.get_insert_block();
+    l.builder
+        .position_at_end(l.context.append_basic_block(keep, "entry"));
+    l.builder.build_unreachable().expect(POSITIONED);
+    if let Some(block) = block {
+        l.builder.position_at_end(block);
+    }
+    let plain = super::scope_failures::failure_types(&Type::Interface(
+        "$prelude.Error".to_string(),
+        Vec::new(),
+    ))
+    .0;
+    let key = format!("{}.$keep_c_failure", crate::modules::PRELUDE_PATH);
+    for (key, function) in [(report, function), (key, keep)] {
+        let signature = super::function::Signature {
+            function,
+            params: vec![plain.clone()],
+            ret: None,
+            is_extern: false,
+            c_type: None,
+            c_sig: None,
+        };
+        let method = super::methods::Method {
+            signature,
+            receiver: None,
+        };
+        l.monos.insert(key, method);
+    }
 }
 
 /// `body`'s function, declared: `lugha_fn_<symbol>`, taking its parameters
@@ -158,11 +205,21 @@ fn c_main<'ctx>(l: &mut Lowerer<'ctx>, user_main: FunctionValue<'ctx>, params: &
     );
     l.call_const_init();
     l.lock_down(params);
-    // The program's arguments for `string[]`; a console is only read by
-    // printing, which calls the runtime itself, so it is passed as nothing.
+    // The program's arguments for `string[]`; the root scope's handle for
+    // a `Scope`, passed as a struct is, through a slot; a console is only
+    // read by printing, which calls the runtime itself, so it is passed as
+    // nothing.
     let args: Vec<BasicMetadataValueEnum> = (params.iter())
         .map(|p| match p {
             Type::Array(_) => l.call_runtime_value("lugha_rt_args", &[], &[]).into(),
+            Type::Struct(..) => {
+                let root = l.call_runtime_value("lugha_rt_scope_root", &[], &[]);
+                let handle = llvm_type(l.context, p).into_struct_type();
+                let handle = (l.builder)
+                    .build_insert_value(handle.get_undef(), root, 0, "root")
+                    .expect(POSITIONED);
+                l.entry_passed(p, handle.into_struct_value().into())
+            }
             _ => llvm_type(l.context, p).const_zero().into(),
         })
         .collect();

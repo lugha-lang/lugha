@@ -2,10 +2,11 @@
 //! compiled yet. The helpers and the basics are here; counting, strings
 //! and arrays in `heap.rs`; `mut`, debug forms, numbers, closures and
 //! interfaces in `values.rs`; the runtime's value operations in
-//! `runtime.rs`.
+//! `runtime.rs`; scopes and tasks in `tasks.rs`.
 
 mod heap;
 mod runtime;
+mod tasks;
 mod values;
 
 use crate::codegen::{CodegenError, ModuleSource, Target, emit_ir_from_mir};

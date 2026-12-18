@@ -33,6 +33,9 @@ pub enum Op {
         name: String,
         fails: bool,
         error: Option<String>,
+        /// The scope is typed, `scope<E>`, so its failure holds the task's
+        /// error as it is; compiled code needs to know as it spawns.
+        typed: bool,
     },
     /// `s.spawn(Counter { … })`: `(scope, state)`, or, with `build`,
     /// `s.spawn(Counter.new(…))`: `(scope, closure)`, the closure making
@@ -82,6 +85,9 @@ pub enum Op {
         limit: bool,
         deadline: Option<Deadline>,
         handler: bool,
+        /// `pinned`: the scope's tasks stay on the thread that entered
+        /// it. The interpreter has one thread, so it changes nothing there.
+        pinned: bool,
     },
     /// `s.remaining()`: `(scope)`, giving `Option<i64>`.
     Remaining,
@@ -174,6 +180,7 @@ impl Op {
                 limit,
                 deadline,
                 handler,
+                pinned,
             } => {
                 let word = match (independent, handler) {
                     (_, true) => " independent(f)",
@@ -187,7 +194,8 @@ impl Op {
                     Some(Deadline::Until) => " until",
                     None => "",
                 };
-                return format!("rt.scope_enter<{name}{word}{typed}{limit}{deadline}>");
+                let pinned = if *pinned { " pinned" } else { "" };
+                return format!("rt.scope_enter<{name}{word}{typed}{limit}{deadline}{pinned}>");
             }
             Op::Os(name) => return format!("os.{name}"),
             Op::Remaining => "remaining",

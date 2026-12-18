@@ -364,3 +364,36 @@ fn a_map_of_strings_to_arrays_fills_and_shares_from_the_mir() {
         assert_eq!(code, Some(0));
     }
 }
+
+#[test]
+fn scopes_spawn_join_and_catch_a_tasks_panic_from_the_mir() {
+    let dir = TempDir::with(&[("scope.la", "import std.task;\n\nfun work(n: i64): i64 {\n    task.sleep(n);\n    n * 2\n}\n\nfun main(console: Console) {\n    let r = scope s {\n        let a = s.spawn(work(5));\n        let b = s.spawn(work(1));\n        a.join().unwrap_or(0) + b.join().unwrap_or(0)\n    };\n    console.println(r.debug());\n    let failed: Result<i64, Failure> = scope s {\n        let t = s.spawn(fun(): i64 { panic(\"boom\") }());\n        t.join().unwrap_or(-1)\n    };\n    console.println(failed.is_err());\n}\n".as_bytes())]);
+    for (out, err, code) in counted_run(&dir.0, "scope.la") {
+        assert_eq!(out, "Ok(12)\ntrue\n", "{err}");
+        assert!(err.contains(" 0 live"), "{err}");
+        assert_eq!(code, Some(0));
+    }
+}
+
+#[test]
+fn cancelling_limits_deadlines_and_the_root_scope_run_from_the_mir() {
+    let dir = TempDir::with(&[("scopes.la", "import std.task;\n\nfun slow(ms: i64, tag: string): string {\n    task.sleep(ms);\n    tag\n}\n\nfun fail(n: i64): Result<i64, string> {\n    if n > 1 { Err(\"too big: {n}\") } else { Ok(n) }\n}\n\nfun first(items: string[]): string {\n    let found = scope s {\n        for x of items {\n            if x == \"b\" {\n                return \"early {x}\";\n            }\n            s.spawn(slow(1, x));\n        }\n        \"none\"\n    };\n    found.unwrap_or(\"failed\")\n}\n\nfun main(console: Console, root: Scope) {\n    let r = scope s independent {\n        let a = s.spawn(fail(1));\n        let b = s.spawn(fail(5));\n        let c = s.spawn(slow(50, \"late\"));\n        c.cancel(\"not needed\");\n        console.println(a.join().debug());\n        console.println(b.join().debug());\n        console.println(c.join().debug());\n        7\n    };\n    console.println(r.debug());\n    let limited = scope s limit 2 within 1000 {\n        for i in 0..5 {\n            s.spawn(slow(2, \"t{i}\"));\n        }\n        let x = s.spawn(slow(1, \"x\"));\n        let y = s.spawn(slow(1, \"y\"));\n        let out = x.join().unwrap_or(\"?\") + y.join().unwrap_or(\"?\");\n        console.println(s.remaining().is_some());\n        out\n    };\n    console.println(limited.debug());\n    console.println(first([\"a\", \"b\", \"c\"]));\n    let bg = root.spawn(slow(1, \"root\"));\n    console.println(bg.join().unwrap_or(\"?\"));\n}\n".as_bytes())]);
+    for (out, err, code) in counted_run(&dir.0, "scopes.la") {
+        let want = "Ok(1)\nErr(Failed(\"too big: 5\"))\nErr(Cancelled(Requested(\"not needed\")))\nOk(7)\ntrue\nOk(\"xy\")\nearly b\nroot\n";
+        assert_eq!(out, want, "{err}");
+        // An independent scope reports its task's failure as it happens.
+        assert!(err.contains("task `fail` failed: too big: 5"), "{err}");
+        assert!(err.contains(" 0 live"), "{err}");
+        assert_eq!(code, Some(0));
+    }
+}
+
+#[test]
+fn a_typed_scope_and_a_body_that_panics_fail_as_compiled_ones_do() {
+    let dir = TempDir::with(&[("typed.la", "import std.task;\n\nenum Oops {\n    Bad(i64),\n}\n\nimpl Display for Oops {\n    fun show(self): string = match self { .Bad(n) => \"bad {n}\" };\n}\n\nimpl Error for Oops {}\n\nfun check(n: i64): Result<i64, Oops> {\n    if n < 0 { Err(Oops.Bad(n)) } else { Ok(n) }\n}\n\nfun wait(ms: i64): i64 {\n    task.sleep(ms);\n    ms\n}\n\nfun main(console: Console) {\n    let typed: Result<i64, Failure<Oops>> = scope<Oops> s {\n        let a = s.spawn(check(-3));\n        let b = s.spawn(wait(100));\n        console.println(b.join().is_err());\n        a.join().unwrap_or(0)\n    };\n    match typed {\n        .Err(f) => console.println(\"failed: {f.kind.debug()}\"),\n        .Ok(n) => console.println(n),\n    }\n    let names = [\"a\", \"b\"];\n    let body = scope s {\n        let t = s.spawn(wait(5));\n        if names.len > 1 {\n            panic(\"body gave up\");\n        }\n        t.join().unwrap_or(0)\n    };\n    console.println(body.is_err());\n    match body {\n        .Err(f) => console.println(f.debug()),\n        .Ok(_) => {}\n    }\n}\n".as_bytes())]);
+    for (out, err, code) in counted_run(&dir.0, "typed.la") {
+        assert!(out.starts_with("failed: Error(Bad(-3))\ntrue\nFailure { task: \"s\", kind: Panic(\"body gave up at "), "{out}");
+        assert!(err.contains(" 0 live"), "{err}");
+        assert_eq!(code, Some(0));
+    }
+}

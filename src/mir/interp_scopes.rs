@@ -248,6 +248,7 @@ impl Run<'_, '_> {
             limit,
             deadline,
             handler,
+            ..
         } = op
         {
             let mut args = args.iter();

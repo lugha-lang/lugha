@@ -23,7 +23,7 @@ use crate::check::Type;
 const ENDED_LATE: u64 = 4;
 
 /// `lugha_rt_task_policy`'s answers (`runtime/tasks/scope_policy.c`).
-const POLICY_PRINT: u64 = 1;
+pub(super) const POLICY_PRINT: u64 = 1;
 const POLICY_HANDLER: u64 = 2;
 const POLICY_ROOT: u64 = 3;
 const POLICY_C: u64 = 4;

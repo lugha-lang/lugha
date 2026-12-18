@@ -41,7 +41,10 @@ impl<'ctx> Lowerer<'ctx> {
         let ty = self.ty(base);
         let task = self.get(base, &ty)?;
         let runtime = match name {
-            "join" => return Ok(Value::Val(self.join(call, &ty, task))),
+            "join" => {
+                let joined = self.ty(call);
+                return Ok(Value::Val(self.join(&joined, &ty, task, call.span.start)));
+            }
             "cancel" => "lugha_rt_task_cancel",
             _ => "lugha_rt_task_name",
         };
@@ -50,12 +53,19 @@ impl<'ctx> Lowerer<'ctx> {
         Ok(Value::Void)
     }
 
-    /// Waits for `task`, then its value or how it stopped.
-    fn join(&mut self, call: &Expr, ty: &Type, task: BasicValueEnum<'ctx>) -> BasicValueEnum<'ctx> {
+    /// Waits for `task`, of type `ty`, then its value or how it stopped:
+    /// a `joined`, `Result<T, Stopped>`; `at` is where it waits.
+    pub(super) fn join(
+        &mut self,
+        joined: &Type,
+        ty: &Type,
+        task: BasicValueEnum<'ctx>,
+        at: usize,
+    ) -> BasicValueEnum<'ctx> {
         let Type::Task(result) = ty else {
             unreachable!("checked: `join` has a `Task` receiver")
         };
-        let joined = self.ty(call);
+        let joined = joined.clone();
         let Some((value_type, stopped)) = result_parts(&joined) else {
             unreachable!("checked: `join` gives a `Result`")
         };
@@ -69,7 +79,7 @@ impl<'ctx> Lowerer<'ctx> {
         ];
         let mut args = vec![task, reason.into()];
         args.extend(parts.iter().map(|p| BasicValueEnum::from(*p)));
-        args.extend(self.location(call.span.start));
+        args.extend(self.location(at));
         let params = [
             ptr.clone(),
             ptr.clone(),

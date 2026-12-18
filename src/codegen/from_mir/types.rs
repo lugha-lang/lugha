@@ -7,6 +7,9 @@ use std::collections::HashMap;
 use crate::check::{Checked, Type};
 use crate::mir::{FloatTy, IntTy, Ty};
 
+/// How the prelude's scope handles print, before their error type.
+const SCOPE: &str = "$prelude.Scope<";
+
 /// The key `main`'s console has as an interface.
 const CONSOLE: &str = "$prelude.Console";
 
@@ -124,6 +127,14 @@ impl Types {
             Ty::Env(_) => Type::String,
             Ty::Interface(name) => (self.by_name.get(name).cloned())
                 .ok_or_else(|| format!("a value of type `{name}`"))?,
+            // The prelude's handle, `{ record }`, whatever its tasks fail
+            // with: every `Scope<E>` has the same layout.
+            Ty::Scope => (self.by_name.iter())
+                .filter(|(name, _)| name.starts_with(SCOPE))
+                .map(|(_, ty)| ty.clone())
+                .min_by_key(|ty| ty.to_string())
+                .ok_or_else(|| "a value of type scope".to_string())?,
+            Ty::Task(result) => Type::Task(Box::new(self.check(result)?)),
             other => return Err(format!("a value of type {}", describe(other))),
         })
     }

@@ -417,7 +417,9 @@ impl<'a> Run<'a, '_> {
                 }
                 _ => self.yield_turn(),
             },
-            Op::Spawn { name, fails, error } => {
+            Op::Spawn {
+                name, fails, error, ..
+            } => {
                 if let Some(flow) = self.wait_for_room(&args[0])? {
                     return Ok(flow);
                 }

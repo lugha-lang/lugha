@@ -24,7 +24,7 @@ fn settings_and_shields_print_as_runtime_calls() {
         }\n";
     let printed = print(&bodies(src));
     for pin in [
-        "rt.scope_enter<s limit within>(const 2, const 50)",
+        "rt.scope_enter<s limit within pinned>(const 2, const 50)",
         "rt.remaining(",
         "rt.shield_enter(const 5)",
         "rt.shield_exit()",

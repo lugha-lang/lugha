@@ -31,7 +31,7 @@ pub(super) const ENDED_PANICKED: u64 = 3;
 
 /// The 8-byte words a scope's record takes in its frame (the runtime's
 /// `LughaScope` checks that it fits).
-const SCOPE_RECORD_WORDS: u32 = 26;
+pub(super) const SCOPE_RECORD_WORDS: u32 = 26;
 
 /// A scope or shield whose body is being lowered: where its pads stop.
 pub(super) struct Catch<'ctx> {
@@ -152,6 +152,25 @@ impl<'ctx> Lowerer<'ctx> {
         self.builder.position_at_end(caught);
         self.branch(end);
         self.builder.position_at_end(end);
+        self.scope_ended(rec, slot, (&result, &failure));
+        Ok(Value::Val(
+            self.builder
+                .build_load(llvm_type(self.context, &result), slot, "scope")
+                .expect(POSITIONED),
+        ))
+    }
+
+    /// The scope `rec` ends: `lugha_rt_scope_exit`, and when its status says
+    /// it failed, the `Ok` the body left in `slot` (or nothing, zeroed) let
+    /// go of and `Err` with its failure stored there instead. `result` is
+    /// the scope's `Result` type, `failure` its `Failure<E>`.
+    pub(super) fn scope_ended(
+        &mut self,
+        rec: PointerValue<'ctx>,
+        slot: PointerValue<'ctx>,
+        (result, failure): (&Type, &Type),
+    ) {
+        let ptr = Type::String;
         let parts = [
             self.entry_alloca(&ptr, "failed.table"),
             self.entry_alloca(&ptr, "failed.box"),
@@ -191,17 +210,12 @@ impl<'ctx> Lowerer<'ctx> {
             .expect(POSITIONED);
         self.builder.position_at_end(failed);
         // The body may have finished before a task failed.
-        self.rc_value_at(slot, &result, RcOp::Release);
-        let err = self.scope_failure(&failure, status, parts);
-        let err = self.construct_values(&result, "Err", vec![err]);
+        self.rc_value_at(slot, result, RcOp::Release);
+        let err = self.scope_failure(failure, status, parts);
+        let err = self.construct_values(result, "Err", vec![err]);
         self.builder.build_store(slot, err).expect(POSITIONED);
         self.branch(done);
         self.builder.position_at_end(done);
-        Ok(Value::Val(
-            self.builder
-                .build_load(llvm_type(self.context, &result), slot, "scope")
-                .expect(POSITIONED),
-        ))
     }
 
     /// The scopes an exit to block depth `to` leaves, outermost first,
@@ -284,7 +298,7 @@ impl<'ctx> Lowerer<'ctx> {
     }
 
     /// A slot of LLVM type `ty` at the top of the function's entry block.
-    fn entry_slot(
+    pub(super) fn entry_slot(
         &self,
         ty: inkwell::types::BasicTypeEnum<'ctx>,
         name: &str,

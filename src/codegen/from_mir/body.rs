@@ -223,14 +223,27 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 let pads = self.pads.as_ref().expect("a cleanup block is named");
                 pads.resume(self.l);
             }
-            // Tasks, which the gap check leaves out, reach the others.
-            Terminator::Unreachable | Terminator::Tick { .. } | Terminator::Catch { .. } => {
+            Terminator::Unreachable => {
                 builder.build_unreachable().expect(POSITIONED);
+            }
+            Terminator::Tick { next } => {
+                self.l.preempt_point();
+                let next = self.blocks[next.0 as usize];
+                (self.l.builder)
+                    .build_unconditional_branch(next)
+                    .expect(POSITIONED);
+            }
+            Terminator::Catch { scope, next } => {
+                self.catch(*scope);
+                let next = self.blocks[next.0 as usize];
+                (self.l.builder)
+                    .build_unconditional_branch(next)
+                    .expect(POSITIONED);
             }
         }
     }
 
-    /// A call of a body, or printing.
+    /// A call of a body, printing, or one of the runtime's operations.
     fn call(
         &mut self,
         callee: &Callee,
@@ -246,7 +259,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
             }
             Callee::Value(place) => return self.call_value(place, args, mutable, dest),
             Callee::Dynamic(method) => return self.call_dynamic(method, args, mutable, dest),
-            _ => unreachable!("the gap check leaves only direct calls, values and printing"),
+            Callee::Runtime(op) => return self.runtime_op(op, args, dest),
         };
         let function = self.functions[name];
         let values = self.arguments(args, mutable);

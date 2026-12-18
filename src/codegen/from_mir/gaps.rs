@@ -4,7 +4,7 @@
 
 use super::types::Types;
 use crate::mir::{
-    Aggregate, Body, Callee, Const, Operand, Place, Program, Projection, Rvalue, Shape, Shapes,
+    Aggregate, Body, Callee, Const, Op, Operand, Place, Program, Projection, Rvalue, Shape, Shapes,
     Statement, Terminator, Ty,
 };
 
@@ -140,8 +140,7 @@ fn in_terminator(terminator: &Terminator) -> Option<String> {
         Terminator::Branch { cond, .. } => in_operand(cond),
         Terminator::Panic(message) => in_operand(message),
         Terminator::SwitchVariant { place, .. } => in_place(place),
-        Terminator::Tick { .. } => Some("preemption points (tasks)".to_string()),
-        Terminator::Catch { .. } => Some("task scopes".to_string()),
+        Terminator::Tick { .. } | Terminator::Catch { .. } => None,
         Terminator::Call {
             callee,
             args,
@@ -151,13 +150,36 @@ fn in_terminator(terminator: &Terminator) -> Option<String> {
             let gap = match callee {
                 Callee::Fn(_) | Callee::Own { .. } | Callee::Print { .. } => None,
                 Callee::Value(place) => in_place(place),
-                Callee::Runtime(_) => Some("the runtime's operations".to_string()),
+                Callee::Runtime(op) => in_op(op),
                 Callee::Dynamic(_) => None,
             };
             gap.or_else(|| (mutable.iter()).find_map(|i| lent(args, *i)))
                 .or_else(|| args.iter().find_map(in_operand))
         }
     }
+}
+
+/// What about the runtime's operation `op` isn't compiled yet: scopes'
+/// and tasks' are, but shields, a scope's handler and pinning.
+fn in_op(op: &Op) -> Option<String> {
+    let gap = match op {
+        Op::ScopeEnter { handler: true, .. } => "an `independent(f)` scope's handler",
+        Op::ScopeEnter { pinned: true, .. } => "a `pinned` scope",
+        Op::ScopeEnter { .. }
+        | Op::ScopeEnd
+        | Op::ScopeLeave
+        | Op::ScopeExit
+        | Op::Spawn { .. }
+        | Op::Join
+        | Op::Cancel
+        | Op::Name
+        | Op::Sleep
+        | Op::Yield
+        | Op::Remaining => return None,
+        Op::ShieldEnter | Op::ShieldExit | Op::ShieldCaught | Op::ShieldEnd => "shields",
+        _ => "the runtime's operations",
+    };
+    Some(gap.to_string())
 }
 
 /// Why argument `i` of a call, passed `mut`, can't be: the callee works

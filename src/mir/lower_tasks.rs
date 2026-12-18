@@ -74,6 +74,7 @@ impl Lowerer<'_> {
     /// `scope s word… { body }`.
     pub fn scope_expr(&mut self, expr: &Expr, scope: &ScopeExpr) -> Value {
         let (mut independent, mut limit, mut deadline) = (false, None, None);
+        let mut pinned = false;
         let mut handler = None;
         // The values are evaluated in written order, as the scope starts.
         for word in &scope.words {
@@ -92,8 +93,9 @@ impl Lowerer<'_> {
                     independent = true;
                     handler = Some(self.settle(value, &[], ty));
                 }
-                // One thread runs everything here: pinning changes nothing.
-                ("pinned", None) => {}
+                // Kept for compiled code; the interpreter's one thread
+                // runs everything anyway.
+                ("pinned", None) => pinned = true,
                 ("limit", Some(n)) => match value(self, n)? {
                     Some(n) => limit = Some(n),
                     None => return Ok(None),
@@ -126,6 +128,7 @@ impl Lowerer<'_> {
             limit: limit.is_some(),
             deadline: deadline.as_ref().map(|(kind, _)| *kind),
             handler: handler.is_some(),
+            pinned,
         };
         let args = limit
             .into_iter()
@@ -246,10 +249,25 @@ impl Lowerer<'_> {
             },
             _ => None,
         };
+        // `scope<E>`: a scope whose tasks fail with something else than an
+        // `Error`.
+        let typed = matches!(
+            self.checked_ty(scope),
+            Type::Struct(_, args) if args.first().is_some_and(|e| {
+                !matches!(e, Type::Interface(key, _) if key == ERROR)
+            })
+        );
+        // Compiled code reports an independent scope's failures through
+        // the prelude's `$report_failure`, so the program has its body.
+        let report = format!("{}.$report_failure", crate::modules::PRELUDE_PATH);
+        if self.funs.contains_key(&report) && !self.called.iter().any(|(k, _)| *k == report) {
+            self.called.push((report, Vec::new()));
+        }
         let op = Op::Spawn {
             name: task_name(spawned_call(closure)).to_string(),
             fails,
             error,
+            typed,
         };
         let task = self.value_ty(expr)?;
         Ok(Some(self.rt(op, vec![s, fun], task)))
