@@ -207,7 +207,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
         slot
     }
 
-    /// Whether `a` and `b` are the same channel end or `Ref`.
+    /// Whether `a` and `b` are the same channel end, actor or `Ref`.
     pub(super) fn same(&mut self, a: &Operand, b: &Operand) -> BasicValueEnum<'ctx> {
         let (a, b) = (self.operand(a), self.operand(b));
         (self.l.builder)

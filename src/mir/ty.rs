@@ -27,7 +27,8 @@ pub enum Ty {
     Env(Option<String>),
     /// A task's counted handle, `Task<T>`.
     Task(Box<Ty>),
-    /// An actor's counted handle, by the actor's name.
+    /// An actor's counted handle, by its state's type as the checker
+    /// prints it (`Store<i64>`).
     Actor(String),
     /// A channel's sending end, counted: the channel itself.
     Sender(Box<Ty>),
@@ -95,4 +96,12 @@ impl IntTy {
     pub fn name(self) -> String {
         format!("{}{}", if self.signed { 'i' } else { 'u' }, self.bits)
     }
+}
+
+/// How an actor's handle shows the actor whose state is `state`: the
+/// state's bare name, without its module or type arguments
+/// (`m.Store<i64>` shows as `Store`).
+pub fn actor_shown(state: &str) -> &str {
+    let bare = state.split('<').next().unwrap_or(state);
+    bare.rsplit('.').next().unwrap_or(bare)
 }

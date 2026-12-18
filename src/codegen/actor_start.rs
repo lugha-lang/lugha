@@ -8,13 +8,81 @@
 //! state built that way is made, used and let go of on one task only.
 
 use inkwell::module::Linkage;
-use inkwell::values::{BasicValueEnum, FunctionValue, PointerValue, StructValue};
+use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue, StructValue};
 
+use super::CodegenError;
 use super::lower::{Lowerer, POSITIONED};
 use super::value::Value;
 use crate::check::Type;
 
+/// How a new actor's state is made.
+pub(super) enum ActorState<'ctx> {
+    /// Built already, by the spawning thread; the caller keeps its holder.
+    Value(BasicValueEnum<'ctx>),
+    /// Built by this closure, run first by the actor's own task, which
+    /// takes it.
+    Build(StructValue<'ctx>),
+}
+
 impl<'ctx> Lowerer<'ctx> {
+    /// [`Self::spawn_actor`] once its state is `made`: a value the caller
+    /// keeps, which the actor's block holds anew, or a closure building it,
+    /// which the actor takes. `name` is the actor's name as a C string;
+    /// `mailbox` messages may wait for it.
+    pub(super) fn spawn_actor_with(
+        &mut self,
+        state_type: &Type,
+        (made, name, mailbox): (ActorState<'ctx>, PointerValue<'ctx>, IntValue<'ctx>),
+        scope: BasicValueEnum<'ctx>,
+        (scope_error, at): (&Type, usize),
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        let Type::Struct(key, targs) = state_type else {
+            unreachable!("checked: an actor's state is a struct")
+        };
+        let (key, state_type) = (key.as_str(), state_type.clone());
+        let ptr = self.context.ptr_type(Default::default());
+        let (actor, run) = match made {
+            ActorState::Build(build) => {
+                let values = [ptr.const_null().into(), name.into(), mailbox.into()];
+                let actor = self.call_rt("lugha_rt_actor_new", &values, true);
+                self.actor_build(actor, build, &state_type);
+                (actor, self.actor_start(&state_type))
+            }
+            ActorState::Value(state) => {
+                let block = self.state_block(state, &state_type, true);
+                let values = [block.into(), name.into(), mailbox.into()];
+                let actor = self.call_rt("lugha_rt_actor_new", &values, true);
+                (actor, self.actor_run())
+            }
+        };
+        // The task's closure is the runtime's loop (after the constructor,
+        // if any), its environment the actor: one holder more than the handle.
+        let handle = Type::Actor(key.to_string(), targs.clone());
+        self.rc_retain(actor, &handle);
+        let pair = self.context.struct_type(&[ptr.into(), ptr.into()], false);
+        let pair = self
+            .builder
+            .build_insert_value(
+                pair.get_undef(),
+                run.as_global_value().as_pointer_value(),
+                0,
+                "run",
+            )
+            .expect("a pair has 2 fields");
+        let pair = self
+            .builder
+            .build_insert_value(pair, actor, 1, "run")
+            .expect("a pair has 2 fields")
+            .into_struct_value();
+        let simple = key.rsplit('.').next().unwrap_or(key).to_string();
+        let task = self.start_task_held(scope, scope_error, pair, &Type::Unit, (&simple, at))?;
+        self.call_rt("lugha_rt_actor_started", &[task, actor], false);
+        self.task_go(task);
+        // The scope holds the task; the actor's handle is what `spawn` gives.
+        self.rc_release(task, &Type::Task(Box::new(Type::Unit)));
+        Ok(actor)
+    }
+
     /// `state` (of type `state_type`) moved to a new counted block, which
     /// the actor holds; `borrowed` when the block must take a holder of
     /// its own (a value read from a place, not a call's fresh result).

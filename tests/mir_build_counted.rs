@@ -397,3 +397,13 @@ fn a_typed_scope_and_a_body_that_panics_fail_as_compiled_ones_do() {
         assert_eq!(code, Some(0));
     }
 }
+
+#[test]
+fn a_scope_ending_a_unit_function_lets_go_of_its_result_from_the_mir() {
+    let dir = TempDir::with(&[("tail.la", "fun work(): i64 {\n    panic(\"boom\");\n}\n\nfun main(console: Console) {\n    console.println(\"start\");\n    scope s {\n        s.spawn(work());\n    }\n}\n".as_bytes())]);
+    for (out, err, code) in counted_run(&dir.0, "tail.la") {
+        assert_eq!(out, "start\n", "{err}");
+        assert!(err.contains(" 0 live"), "{err}");
+        assert_eq!(code, Some(0));
+    }
+}

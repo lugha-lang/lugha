@@ -135,6 +135,11 @@ impl Types {
                 .min_by_key(|ty| ty.to_string())
                 .ok_or_else(|| "a value of type scope".to_string())?,
             Ty::Task(result) => Type::Task(Box::new(self.check(result)?)),
+            // A handle by its state's struct.
+            Ty::Actor(state) => match self.by_name.get(state) {
+                Some(Type::Struct(key, args)) => Type::Actor(key.clone(), args.clone()),
+                _ => return Err(format!("a value of type `{state}`")),
+            },
             // A ring's writing end is laid out and counted as a channel's.
             Ty::Sender(t) => Type::Chan(crate::check::End::Send, Box::new(self.check(t)?)),
             Ty::Receiver(t) => Type::Chan(crate::check::End::Recv, Box::new(self.check(t)?)),
@@ -168,6 +173,8 @@ fn collect(ty: &Type, out: &mut HashMap<String, Type>) {
             }
         }
         Type::Option(inner) | Type::Array(inner) | Type::Ref(inner) => collect(inner, out),
+        // A handle's state, which names it.
+        Type::Actor(key, args) => collect(&Type::Struct(key.clone(), args.clone()), out),
         Type::Fun(params, ret) => {
             for ty in params.iter().chain(std::iter::once(&**ret)) {
                 collect(ty, out);

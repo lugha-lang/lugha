@@ -29,6 +29,10 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 let ty = self.tys[dest.0 as usize].clone();
                 self.chan_op(op, args, &ty, at)
             }
+            Op::ActorSpawn { .. } | Op::Message { .. } | Op::ActorStop { .. } => {
+                let ty = self.tys[dest.0 as usize].clone();
+                self.actor_op(op, args, &ty, at)
+            }
             Op::ScopeEnter {
                 name,
                 independent,
@@ -79,7 +83,9 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 None
             }
             Op::Remaining => Some(self.remaining(&args[0], dest)),
-            _ => unreachable!("the gap check leaves scopes', tasks' and channels' operations"),
+            _ => unreachable!(
+                "the gap check leaves scopes', tasks', channels' and actors' operations"
+            ),
         };
         if let Some(value) = value {
             self.store(&Place::local(dest), value);
@@ -87,7 +93,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
     }
 
     /// The record of the scope whose handle `scope` is.
-    fn record(&mut self, scope: &Operand) -> PointerValue<'ctx> {
+    pub(super) fn record(&mut self, scope: &Operand) -> PointerValue<'ctx> {
         let handle = self.operand(scope).into_struct_value();
         (self.l.builder)
             .build_extract_value(handle, 0, "scope")

@@ -5,6 +5,7 @@
 //! ones every build uses. A program is compiled whole or not at all: the
 //! first thing not covered yet stops it before any code is made.
 
+mod actors;
 mod body;
 mod channels;
 mod debug;

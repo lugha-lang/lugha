@@ -42,6 +42,11 @@ impl Forms<'_> {
             Ty::Unit => l.string_literal("()").into(),
             // Which function it is stays hidden, as codegen's shows it.
             Ty::Fun(..) => l.string_literal("<fun>").into(),
+            // A handle shows its actor, never its address.
+            Ty::Actor(state) => {
+                let shown = crate::mir::actor_shown(state);
+                l.string_literal(&format!("<actor {shown}>")).into()
+            }
             _ => {
                 let function = self.function(l, ty);
                 let site = (l.builder)

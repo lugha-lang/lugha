@@ -108,3 +108,30 @@ fn messages_print_as_runtime_calls() {
         assert!(printed.contains(pin), "{pin:?} in\n{printed}");
     }
 }
+
+#[test]
+fn a_handle_names_its_states_instance_and_shows_the_actor() {
+    let src = "actor Holder<T: Sendable> { v: T, fun get(self): T = self.v; }\n\
+        fun main(console: Console, root: Scope) {\n\
+            let a = root.spawn(Holder { v: 1 });\n\
+            let b = root.spawn(Holder { v: \"x\" });\n\
+            console.println(\"{a.get()} {b.get()} {a.debug()}\");\n\
+        }\n";
+    let program = bodies(src);
+    let main = program.iter().find(|b| b.name == "main").expect("main");
+    let handles: Vec<&crate::mir::Ty> = (main.locals.iter())
+        .map(|d| &d.ty)
+        .filter(|t| matches!(t, crate::mir::Ty::Actor(_)))
+        .collect();
+    for name in ["Holder<i64>", "Holder<string>"] {
+        let named = crate::mir::Ty::Actor(name.to_string());
+        assert!(handles.contains(&&named), "{name}: {handles:?}");
+    }
+    assert_eq!(ran(src), ("1 x <actor Holder>\n".into(), 0));
+}
+
+#[test]
+fn a_handles_actor_is_its_states_bare_name() {
+    assert_eq!(crate::mir::actor_shown("m.Store<n.Key, i64>"), "Store");
+    assert_eq!(crate::mir::actor_shown("Tally"), "Tally");
+}

@@ -3,8 +3,9 @@
 //! and arrays in `heap.rs`; `mut`, debug forms, numbers, closures and
 //! interfaces in `values.rs`; the runtime's value operations in
 //! `runtime.rs`; scopes and tasks in `tasks.rs`; channels and `select`
-//! in `channels.rs`.
+//! in `channels.rs`; actors in `actors.rs`.
 
+mod actors;
 mod channels;
 mod heap;
 mod runtime;

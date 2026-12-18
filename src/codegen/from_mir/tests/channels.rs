@@ -2,7 +2,7 @@
 //! receiving through the receiving end, a ring's own `try_send`, the case
 //! table, comparing ends, and the places a panic or a wait reports.
 
-use super::{function, gap, ir};
+use super::{function, ir};
 
 #[test]
 fn a_new_channel_is_the_runtimes_with_its_receiving_end() {
@@ -85,10 +85,4 @@ fn comparing_two_ends_compares_pointers() {
         "fun main(console: Console) { let (tx, rx) = Chan<i64>.new(1); console.println(rx.is(rx)); }",
     );
     assert!(function(&ir, "main").contains("icmp eq ptr"), "{ir}");
-}
-
-#[test]
-fn an_actor_is_still_not_compiled() {
-    let src = "actor Counter { n: i64 }\nimpl Counter { fun get(self): i64 = self.n; }\nfun main(console: Console) { let r = scope s { let c = s.spawn(Counter { n: 1 }); c.get() }; console.println(r.is_ok()); }";
-    assert_eq!(gap(src), "a value of type actor");
 }

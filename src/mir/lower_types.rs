@@ -101,7 +101,10 @@ pub(super) fn convert(ty: &Type, span: Span) -> Result<Option<Ty>, Unsupported> 
         Type::Never => Ok(None),
         Type::Struct(key, _) | Type::Interface(key, _) if key == CONSOLE => Ok(Some(Ty::Console)),
         Type::Struct(key, _) if key == SCOPE => Ok(Some(Ty::Scope)),
-        Type::Actor(key, _) => Ok(Some(Ty::Actor(actor_name(key).to_string()))),
+        // By its state's type, so two instances of a generic actor differ.
+        Type::Actor(key, args) => Ok(Some(Ty::Actor(
+            Type::Struct(key.clone(), args.clone()).to_string(),
+        ))),
         Type::Task(inner) => Ok(Some(Ty::Task(Box::new(
             convert(inner, span)?.unwrap_or(Ty::Unit),
         )))),

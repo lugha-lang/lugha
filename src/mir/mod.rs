@@ -75,7 +75,7 @@ pub use rvalue::{
     Aggregate, BinOp, Const, Conversion, NumberOp, Operand, Rvalue, Shape, Shapes, UnOp,
 };
 pub use system::needs_system;
-pub use ty::{FloatTy, IntTy, Ty};
+pub use ty::{FloatTy, IntTy, Ty, actor_shown};
 pub use unwind::{may_panic, terminator_may_panic};
 pub use verify::{Invalid, verify};
 

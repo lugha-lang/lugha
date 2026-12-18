@@ -5,7 +5,7 @@
 //! (`$ref.double`) that calls it. A call of a value passes the value's
 //! environment, then its arguments.
 
-use super::lower::{Lowerer, unsupported};
+use super::lower::{Lowerer, unit, unsupported};
 use super::lower_expr::Value;
 use super::{
     Aggregate, Body, Callee, Const, Local, Operand, Place, Projection, Rvalue, Terminator, Ty,
@@ -29,6 +29,13 @@ impl Lowerer<'_> {
         let value = self.block_value(block)?;
         self.keep_receivers(0);
         if let Some(value) = value {
+            // A `()` function's last expression may have a value, which it
+            // drops (`scope s { … }`'s `Result`): left in its own local,
+            // where counting lets go of it.
+            let value = match self.locals[0].ty {
+                Ty::Unit => unit(),
+                _ => value,
+            };
             self.assign_local(Local(0), Rvalue::Use(value));
             self.terminate(Terminator::Return);
         }

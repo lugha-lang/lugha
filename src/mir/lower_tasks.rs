@@ -224,6 +224,15 @@ impl Lowerer<'_> {
             .map(|(_, _, catch)| *catch)
     }
 
+    /// Compiled code reports an independent scope's failures through the
+    /// prelude's `$report_failure`, so a program that spawns has its body.
+    pub(super) fn report_failures(&mut self) {
+        let report = format!("{}.$report_failure", crate::modules::PRELUDE_PATH);
+        if self.funs.contains_key(&report) && !self.called.iter().any(|(k, _)| *k == report) {
+            self.called.push((report, Vec::new()));
+        }
+    }
+
     /// `s.spawn(call)`: a task running the call, its arguments evaluated
     /// here first.
     pub fn spawn(&mut self, expr: &Expr, scope: Option<&Expr>, closure: &Expr) -> Value {
@@ -262,12 +271,7 @@ impl Lowerer<'_> {
                 !matches!(e, Type::Interface(key, _) if key == ERROR)
             })
         );
-        // Compiled code reports an independent scope's failures through
-        // the prelude's `$report_failure`, so the program has its body.
-        let report = format!("{}.$report_failure", crate::modules::PRELUDE_PATH);
-        if self.funs.contains_key(&report) && !self.called.iter().any(|(k, _)| *k == report) {
-            self.called.push((report, Vec::new()));
-        }
+        self.report_failures();
         let op = Op::Spawn {
             name: task_name(spawned_call(closure)).to_string(),
             fails,

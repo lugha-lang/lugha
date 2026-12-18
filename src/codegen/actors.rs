@@ -15,6 +15,7 @@ use inkwell::values::{
 };
 
 use super::CodegenError;
+use super::actor_start::ActorState;
 use super::lower::{Lowerer, POSITIONED};
 use super::value::{Value, is_aggregate};
 use crate::ast::{Expr, ExprKind, spawned_call};
@@ -37,53 +38,18 @@ impl<'ctx> Lowerer<'ctx> {
         scope: BasicValueEnum<'ctx>,
         (scope_error, at): (&Type, usize),
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let Type::Struct(key, targs) = state_type else {
+        let Type::Struct(key, _) = state_type else {
             unreachable!("checked: an actor's state is a struct")
         };
-        let (key, state_type) = (key.as_str(), state_type.clone());
+        // The name and mailbox first, as the state's code comes after them.
+        let (name, mailbox) = (self.actor_name(key), self.mailbox(key));
         let operand = spawned_call(closure);
-        let name = self.actor_name(key);
-        let mailbox = self.mailbox(key);
-        let ptr = self.context.ptr_type(Default::default());
-        let (actor, run) = if matches!(operand.kind, ExprKind::Call(..)) {
-            let build = self.spawned_closure(closure)?;
-            let values = [ptr.const_null().into(), name.into(), mailbox.into()];
-            let actor = self.call_rt("lugha_rt_actor_new", &values, true);
-            self.actor_build(actor, build, &state_type);
-            (actor, self.actor_start(&state_type))
+        let made = if matches!(operand.kind, ExprKind::Call(..)) {
+            ActorState::Build(self.spawned_closure(closure)?)
         } else {
-            let state = self.get(operand, &state_type)?;
-            let block = self.state_block(state, &state_type, true);
-            let values = [block.into(), name.into(), mailbox.into()];
-            let actor = self.call_rt("lugha_rt_actor_new", &values, true);
-            (actor, self.actor_run())
+            ActorState::Value(self.get(operand, state_type)?)
         };
-        // The task's closure is the runtime's loop (after the constructor,
-        // if any), its environment the actor: one holder more than the handle.
-        let handle = Type::Actor(key.to_string(), targs.clone());
-        self.rc_retain(actor, &handle);
-        let pair = self.context.struct_type(&[ptr.into(), ptr.into()], false);
-        let pair = self
-            .builder
-            .build_insert_value(
-                pair.get_undef(),
-                run.as_global_value().as_pointer_value(),
-                0,
-                "run",
-            )
-            .expect("a pair has 2 fields");
-        let pair = self
-            .builder
-            .build_insert_value(pair, actor, 1, "run")
-            .expect("a pair has 2 fields")
-            .into_struct_value();
-        let simple = key.rsplit('.').next().unwrap_or(key).to_string();
-        let task = self.start_task_held(scope, scope_error, pair, &Type::Unit, (&simple, at))?;
-        self.call_rt("lugha_rt_actor_started", &[task, actor], false);
-        self.task_go(task);
-        // The scope holds the task; the actor's handle is what `spawn` gives.
-        self.rc_release(task, &Type::Task(Box::new(Type::Unit)));
-        Ok(actor)
+        self.spawn_actor_with(state_type, (made, name, mailbox), scope, (scope_error, at))
     }
 
     /// The constant `lugha_actor_<key>.$mailbox`: how many messages may
@@ -181,7 +147,7 @@ impl<'ctx> Lowerer<'ctx> {
     /// Sends the message `handler` with the arguments `values` (each a
     /// holder of its own, of `params`' types) to the actor `handle`: a call
     /// waiting for its `ret`, or a cast.
-    fn send(
+    pub(super) fn send(
         &mut self,
         handle: BasicValueEnum<'ctx>,
         handler: FunctionValue<'ctx>,
@@ -314,7 +280,7 @@ impl<'ctx> Lowerer<'ctx> {
 
     /// `lugha_actor_<Actor>.<method>(state, args, result)`, made once per
     /// method of each actor (each instance of a generic one).
-    fn handler(
+    pub(super) fn handler(
         &mut self,
         (owner, name): (&str, &str),
         method: &FunctionValue<'ctx>,
@@ -389,7 +355,7 @@ impl<'ctx> Lowerer<'ctx> {
     }
 
     /// The actor's name as a C string, for its panics and printing.
-    fn actor_name(&mut self, key: &str) -> PointerValue<'ctx> {
+    pub(super) fn actor_name(&mut self, key: &str) -> PointerValue<'ctx> {
         let name = key.rsplit('.').next().unwrap_or(key);
         self.builder
             .build_global_string_ptr(name, "actor.name")

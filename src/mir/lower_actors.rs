@@ -42,6 +42,8 @@ impl Lowerer<'_> {
             mailbox: self.mailbox(key),
             build,
         };
+        // An actor's loop is a task of the scope.
+        self.report_failures();
         let ty = self.value_ty(expr)?;
         Ok(Some(self.rt(op, vec![s, state], ty, expr.span.start)))
     }

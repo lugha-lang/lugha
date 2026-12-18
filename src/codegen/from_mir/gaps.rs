@@ -76,7 +76,7 @@ fn in_rvalue(rvalue: &Rvalue, types: &Types) -> Option<String> {
         | Rvalue::CharOf(a)
         | Rvalue::ToFloat(a, _) => in_operand(a),
         Rvalue::HashKey(_) => None,
-        // Two channel ends or `Ref`s: an actor's handle is a gap itself.
+        // Two channel ends, actors' handles or `Ref`s.
         Rvalue::Same(a, b) => in_operand(a).or_else(|| in_operand(b)),
         Rvalue::HashChunk(a, b) => in_operand(a).or_else(|| in_operand(b)),
         Rvalue::Slice(a, b, c) => in_operand(a)
@@ -162,7 +162,8 @@ fn in_terminator(terminator: &Terminator) -> Option<String> {
 }
 
 /// What about the runtime's operation `op` isn't compiled yet: scopes',
-/// tasks' and channels' are, but shields, a scope's handler and pinning.
+/// tasks', channels' and actors' are, but shields, a scope's handler and
+/// pinning.
 fn in_op(op: &Op) -> Option<String> {
     let gap = match op {
         Op::ScopeEnter { handler: true, .. } => "an `independent(f)` scope's handler",
@@ -177,7 +178,10 @@ fn in_op(op: &Op) -> Option<String> {
         | Op::Name
         | Op::Sleep
         | Op::Yield
-        | Op::Remaining => return None,
+        | Op::Remaining
+        | Op::ActorSpawn { .. }
+        | Op::Message { .. }
+        | Op::ActorStop { .. } => return None,
         op if super::channels::is_chan_op(op) => return None,
         Op::ShieldEnter | Op::ShieldExit | Op::ShieldCaught | Op::ShieldEnd => "shields",
         _ => "the runtime's operations",
@@ -202,6 +206,7 @@ fn lent(args: &[Operand], i: u32) -> Option<String> {
 fn shown(ty: &Ty, shapes: &Shapes, types: &Types, seen: &mut Vec<String>) -> Option<String> {
     match ty {
         Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char | Ty::Str | Ty::Unit | Ty::Fun(..) => None,
+        Ty::Actor(_) => None,
         Ty::Option(inner) | Ty::Array(inner) | Ty::Ref(inner) => shown(inner, shapes, types, seen),
         Ty::Struct(name) | Ty::Enum(name) if seen.contains(name) => None,
         Ty::Struct(name) | Ty::Enum(name) => {
