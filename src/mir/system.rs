@@ -13,8 +13,9 @@ use crate::check::Type;
 
 impl Lowerer<'_> {
     /// The tables of the real capabilities `main` takes, `$Fs as Fs` and
-    /// kin, as the compiled program's start boxes them, so their bodies are
-    /// lowered with the program.
+    /// kin, and the prelude's makers that box them (`$fs()`), which the
+    /// compiled program's start calls, so their bodies are lowered with the
+    /// program.
     pub(super) fn real_capabilities(
         &mut self,
         decl: &FunDecl,
@@ -33,6 +34,12 @@ impl Lowerer<'_> {
             }
             let to = Type::Interface(key.clone(), Vec::new());
             self.table(&Type::Struct(real, Vec::new()), &to, param.name.span)?;
+            // Its maker, which the compiled program's start calls.
+            if let Some(make) = crate::check::maker(key, crate::check::Entry::Main)
+                && self.funs.contains_key(make)
+            {
+                self.called.push((make.to_string(), Vec::new()));
+            }
         }
         Ok(())
     }

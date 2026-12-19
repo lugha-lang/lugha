@@ -162,8 +162,8 @@ fn in_terminator(terminator: &Terminator) -> Option<String> {
 }
 
 /// What about the runtime's operation `op` isn't compiled yet: scopes',
-/// tasks', channels' and actors' are, but shields, a scope's handler and
-/// pinning.
+/// tasks', channels', actors', the system's calls and stdin's reads are,
+/// but shields, a scope's handler and pinning.
 fn in_op(op: &Op) -> Option<String> {
     let gap = match op {
         Op::ScopeEnter { handler: true, .. } => "an `independent(f)` scope's handler",
@@ -181,7 +181,10 @@ fn in_op(op: &Op) -> Option<String> {
         | Op::Remaining
         | Op::ActorSpawn { .. }
         | Op::Message { .. }
-        | Op::ActorStop { .. } => return None,
+        | Op::ActorStop { .. }
+        | Op::ReadLine
+        | Op::ReadBytes
+        | Op::Os(_) => return None,
         op if super::channels::is_chan_op(op) => return None,
         Op::ShieldEnter | Op::ShieldExit | Op::ShieldCaught | Op::ShieldEnd => "shields",
         _ => "the runtime's operations",
@@ -206,7 +209,7 @@ fn lent(args: &[Operand], i: u32) -> Option<String> {
 fn shown(ty: &Ty, shapes: &Shapes, types: &Types, seen: &mut Vec<String>) -> Option<String> {
     match ty {
         Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char | Ty::Str | Ty::Unit | Ty::Fun(..) => None,
-        Ty::Actor(_) => None,
+        Ty::Actor(_) | Ty::Resource => None,
         Ty::Option(inner) | Ty::Array(inner) | Ty::Ref(inner) => shown(inner, shapes, types, seen),
         Ty::Struct(name) | Ty::Enum(name) if seen.contains(name) => None,
         Ty::Struct(name) | Ty::Enum(name) => {

@@ -126,3 +126,35 @@ fn the_verifier_rejects_a_system_call_it_does_not_know_or_miscounts() {
         );
     }
 }
+
+/// The whole of body `name` in `printed`, its blocks included.
+fn whole<'a>(printed: &'a str, name: &str) -> &'a str {
+    let at = printed
+        .find(&format!("fun {name}("))
+        .unwrap_or_else(|| panic!("{name} in\n{printed}"));
+    let rest = &printed[at..];
+    &rest[..rest[1..].find("\nfun ").map_or(rest.len(), |n| n + 1)]
+}
+
+#[test]
+fn main_s_capabilities_are_listed_with_their_makers() {
+    let printed = print(&bodies(FILES));
+    let make = whole(&printed, "$prelude.$fs");
+    assert!(make.contains("as $prelude.Fs via $prelude.$Fs"), "{make}");
+    assert!(!printed.contains("fun $prelude.$console("), "{printed}");
+}
+
+#[test]
+fn a_line_is_read_by_the_real_console_s_own_method() {
+    let src = "fun main(console: Console) {\n\
+            console.println(console.read_line().debug());\n\
+        }\n";
+    let printed = print(&bodies(src));
+    assert!(
+        whole(&printed, "main").contains("call $prelude.$Console.read_line@Console(_1)"),
+        "{printed}"
+    );
+    let read = whole(&printed, "$prelude.$Console.read_line@Console");
+    assert!(read.contains("call rt.read_line()"), "{read}");
+    assert!(read.contains("string_from_utf8"), "{read}");
+}

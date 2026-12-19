@@ -14,6 +14,7 @@ mod heap;
 mod interfaces;
 mod numbers;
 mod places;
+mod system;
 mod tasks;
 mod text;
 mod types;
@@ -78,9 +79,12 @@ pub(super) fn lower<'ctx>(
     let params: Vec<Type> = (main.locals[1..=main.params as usize].iter())
         .map(|d| types.check(&d.ty).expect("the gap check found every type"))
         .collect();
-    c_main(&mut l, functions["main"], &params);
+    c_main(&mut l, &functions, &params);
     l.finish_module()
 }
+
+/// The key of `main`'s console, which it is given as nothing.
+const CONSOLE: &str = "$prelude.Console";
 
 /// What codegen's task entries call when a task fails: the prelude's
 /// `$report_failure`, compiled from the MIR, which lowering lists in a
@@ -190,7 +194,12 @@ fn const_init<'ctx>(
 
 /// The C entry point, as codegen's: the runtime starts, `main` runs with
 /// what it takes, and its result is the exit code.
-fn c_main<'ctx>(l: &mut Lowerer<'ctx>, user_main: FunctionValue<'ctx>, params: &[Type]) {
+fn c_main<'ctx>(
+    l: &mut Lowerer<'ctx>,
+    functions: &HashMap<String, FunctionValue<'ctx>>,
+    params: &[Type],
+) {
+    let user_main = functions["main"];
     let i32_type = l.context.i32_type();
     let ptr = l.context.ptr_type(Default::default());
     let main_type = i32_type.fn_type(&[i32_type.into(), ptr.into()], false);
@@ -209,8 +218,9 @@ fn c_main<'ctx>(l: &mut Lowerer<'ctx>, user_main: FunctionValue<'ctx>, params: &
     l.lock_down(params);
     // The program's arguments for `string[]`; the root scope's handle for
     // a `Scope`, passed as a struct is, through a slot; a console is only
-    // read by printing, which calls the runtime itself, so it is passed as
-    // nothing.
+    // read by printing and the real console's reads, which call the
+    // runtime themselves, so it is passed as nothing; any other capability
+    // is what the prelude's maker for it gives, as codegen's start makes it.
     let args: Vec<BasicMetadataValueEnum> = (params.iter())
         .map(|p| match p {
             Type::Array(_) => l.call_runtime_value("lugha_rt_args", &[], &[]).into(),
@@ -221,6 +231,17 @@ fn c_main<'ctx>(l: &mut Lowerer<'ctx>, user_main: FunctionValue<'ctx>, params: &
                     .build_insert_value(handle.get_undef(), root, 0, "root")
                     .expect(POSITIONED);
                 l.entry_passed(p, handle.into_struct_value().into())
+            }
+            Type::Interface(key, _) if key != CONSOLE => {
+                let make = crate::check::maker(key, crate::check::Entry::Main)
+                    .expect("checked: `main` takes only capabilities it can be given");
+                let site = (l.builder)
+                    .build_call(functions[make], &[], "capability")
+                    .expect(POSITIONED);
+                let ValueKind::Basic(made) = site.try_as_basic_value() else {
+                    unreachable!("a maker returns its capability")
+                };
+                l.entry_passed(p, made)
             }
             _ => llvm_type(l.context, p).const_zero().into(),
         })

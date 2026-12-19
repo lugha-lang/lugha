@@ -1,8 +1,9 @@
 //! What a program is given in the interpreter: its arguments, which
 //! `main` may take as a `string[]`, and its standard input, which a
 //! `Console` reads as the runtime does: a line without its `\n` (and a
-//! `\r` before it), numbered from 1, an error for one that isn't UTF-8,
-//! and everything left as bytes.
+//! `\r` before it), as its number, counted from 1, and its bytes, which
+//! the prelude's `read_line` checks are UTF-8; and everything left as
+//! bytes.
 
 use std::rc::Rc;
 
@@ -47,7 +48,6 @@ impl Stdin {
 
 /// `Result`'s and `Option`'s variants.
 const OK: u32 = 0;
-const ERR: u32 = 1;
 const NONE: u32 = 0;
 const SOME: u32 = 1;
 
@@ -94,16 +94,11 @@ impl Run<'_, '_> {
             text = head;
         }
         stdin.lines += 1;
-        match std::str::from_utf8(text) {
-            Ok(text) => {
-                let text = self.heap.alloc(Contents::Text(Rc::from(text)));
-                Value::Variant(OK, vec![Value::Variant(SOME, vec![text])])
-            }
-            Err(_) => {
-                let why = format!("line {} is not valid UTF-8", stdin.lines);
-                Value::Variant(ERR, vec![self.heap.alloc(Contents::Text(Rc::from(why)))])
-            }
-        }
+        let number = Value::Int(i128::from(stdin.lines));
+        let items = text.iter().map(|b| Value::Int(i128::from(*b))).collect();
+        let bytes = self.heap.alloc(Contents::Items(items));
+        let line = Value::Parts(vec![number, bytes]);
+        Value::Variant(OK, vec![Value::Variant(SOME, vec![line])])
     }
 }
 

@@ -47,6 +47,11 @@ impl Forms<'_> {
                 let shown = crate::mir::actor_shown(state);
                 l.string_literal(&format!("<actor {shown}>")).into()
             }
+            // A resource shows only what it is.
+            Ty::Resource => {
+                let shown = format!("<{}>", crate::check::RESOURCE);
+                l.string_literal(&shown).into()
+            }
             _ => {
                 let function = self.function(l, ty);
                 let site = (l.builder)

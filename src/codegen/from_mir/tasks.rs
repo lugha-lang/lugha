@@ -33,6 +33,10 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 let ty = self.tys[dest.0 as usize].clone();
                 self.actor_op(op, args, &ty, at)
             }
+            Op::Os(_) | Op::ReadLine | Op::ReadBytes => {
+                let ty = self.tys[dest.0 as usize].clone();
+                self.system_op(op, args, &ty)
+            }
             Op::ScopeEnter {
                 name,
                 independent,
@@ -84,7 +88,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
             }
             Op::Remaining => Some(self.remaining(&args[0], dest)),
             _ => unreachable!(
-                "the gap check leaves scopes', tasks', channels' and actors' operations"
+                "the gap check leaves scopes', tasks', channels', actors' and the system's operations"
             ),
         };
         if let Some(value) = value {

@@ -80,6 +80,9 @@ impl Lowerer<'_> {
     }
 }
 
+/// The prelude's real console, the one `main` is given.
+const REAL_CONSOLE: &str = "$prelude.$Console";
+
 /// `ty` as a MIR type: `None` for `Never`.
 pub(super) fn convert(ty: &Type, span: Span) -> Result<Option<Ty>, Unsupported> {
     let int = |bits, signed| Ok(Some(Ty::Int(IntTy { bits, signed })));
@@ -100,6 +103,8 @@ pub(super) fn convert(ty: &Type, span: Span) -> Result<Option<Ty>, Unsupported> 
         Type::Unit => Ok(Some(Ty::Unit)),
         Type::Never => Ok(None),
         Type::Struct(key, _) | Type::Interface(key, _) if key == CONSOLE => Ok(Some(Ty::Console)),
+        // The real console, whose `read_line` is lowered, is `main`'s.
+        Type::Struct(key, _) if key == REAL_CONSOLE => Ok(Some(Ty::Console)),
         Type::Struct(key, _) if key == SCOPE => Ok(Some(Ty::Scope)),
         // By its state's type, so two instances of a generic actor differ.
         Type::Actor(key, args) => Ok(Some(Ty::Actor(

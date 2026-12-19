@@ -4,26 +4,20 @@
 
 use inkwell::values::BasicValueEnum;
 
-use super::CodegenError;
 use super::lower::{Lowerer, POSITIONED};
-use crate::ast::Expr;
 use crate::check::Type;
 
 impl<'ctx> Lowerer<'ctx> {
-    /// `$os.net_<op>(args)`, `call` being the whole call.
-    pub(super) fn net_call(
+    /// `$os.net_<op>` on `values`, already worked out, its value of type
+    /// `result`.
+    pub(super) fn net_values(
         &mut self,
-        call: &Expr,
         op: &str,
-        args: &[Expr],
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        mut values: Vec<BasicValueEnum<'ctx>>,
+        result: &Type,
+    ) -> BasicValueEnum<'ctx> {
         let name = format!("lugha_rt_{op}");
-        // The arguments, by the built-in's parameter types.
         let (params, _) = crate::check::os_signature(op).expect("checked: a known built-in");
-        let mut values = Vec::with_capacity(params.len() + 2);
-        for (arg, ty) in args.iter().zip(&params) {
-            values.push(self.get(arg, ty)?);
-        }
         // Anything but a `Result` is a plain call: a close (`()`), a
         // socket number or flag (`i64`), a digest (`u8[]`), a hasher (`CPtr`).
         let (_, ret) = crate::check::os_signature(op).expect("checked: a known built-in");
@@ -36,12 +30,12 @@ impl<'ctx> Lowerer<'ctx> {
                 .builder
                 .build_call(function, &values, "")
                 .expect(POSITIONED);
-            return Ok(match site.try_as_basic_value() {
+            return match site.try_as_basic_value() {
                 inkwell::values::ValueKind::Basic(value) => value,
                 inkwell::values::ValueKind::Instruction(_) => {
                     super::value::unit_value(self.context)
                 }
-            });
+            };
         }
         // What `Ok` holds: a handle, bytes, a name, or the `0` of a write.
         let held = match &ret {
@@ -58,6 +52,6 @@ impl<'ctx> Lowerer<'ctx> {
         types.push(Type::String);
         values.push(error.into());
         let ok = self.call_flag(&name, &types, &values);
-        Ok(self.result(call, ok, (out, &held), error))
+        self.result(result, ok, (out, &held), error)
     }
 }

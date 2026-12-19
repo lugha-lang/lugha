@@ -22,22 +22,18 @@ impl<'ctx> Lowerer<'ctx> {
         args: &[Expr],
     ) -> Result<Value<'ctx>, CodegenError> {
         match name {
-            "read_line" => Ok(Value::Val(self.read_line(call))),
+            "read_line" => {
+                let result = self.ty(call);
+                Ok(Value::Val(self.read_line(&result)))
+            }
             "flush" => {
                 let flush = self.runtime("lugha_rt_flush", &[], None);
                 self.builder.build_call(flush, &[], "").expect(POSITIONED);
                 Ok(Value::Void)
             }
             "read_stdin_bytes" => {
-                let bytes = Type::Array(Box::new(Type::U8));
-                let out = self.out_slot(&bytes);
-                let error = self.out_slot(&Type::String);
-                let ok = self.call_flag(
-                    "lugha_rt_read_stdin_bytes",
-                    &[Type::String, Type::String],
-                    &[out.into(), error.into()],
-                );
-                Ok(Value::Val(self.result(call, ok, (out, &bytes), error)))
+                let result = self.ty(call);
+                Ok(Value::Val(self.read_stdin_bytes(&result)))
             }
             "eprint" | "eprintln" => {
                 let text = match args.first() {
@@ -73,9 +69,22 @@ impl<'ctx> Lowerer<'ctx> {
         }
     }
 
+    /// `read_stdin_bytes()`: `Ok` with what is left of stdin, or `Err`.
+    pub(super) fn read_stdin_bytes(&mut self, result: &Type) -> BasicValueEnum<'ctx> {
+        let bytes = Type::Array(Box::new(Type::U8));
+        let out = self.out_slot(&bytes);
+        let error = self.out_slot(&Type::String);
+        let ok = self.call_flag(
+            "lugha_rt_read_stdin_bytes",
+            &[Type::String, Type::String],
+            &[out.into(), error.into()],
+        );
+        self.result(result, ok, (out, &bytes), error)
+    }
+
     /// `read_line()`: `Ok(Some((number, bytes)))`, `Ok(None)` at the end of
     /// input, or `Err(message)`, by the runtime's 1, 0 or -1.
-    fn read_line(&mut self, call: &Expr) -> BasicValueEnum<'ctx> {
+    pub(super) fn read_line(&mut self, result: &Type) -> BasicValueEnum<'ctx> {
         let bytes = Type::Array(Box::new(Type::U8));
         let (number, line) = (self.out_slot(&Type::I64), self.out_slot(&bytes));
         let error = self.out_slot(&Type::String);
@@ -102,8 +111,7 @@ impl<'ctx> Lowerer<'ctx> {
                 .build_int_compare(IntPredicate::SGE, state, zero, "ok")
                 .expect(POSITIONED),
         );
-        let result = self.ty(call);
-        let Type::Enum(_, parts) = &result else {
+        let Type::Enum(_, parts) = result else {
             unreachable!("checked: `read_line` gives a `Result`")
         };
         let option = parts[0].clone();
@@ -128,8 +136,8 @@ impl<'ctx> Lowerer<'ctx> {
         let none = self.construct_values(&option, "None", Vec::new());
         let maybe = self.choose(got, some, none);
         let message = self.load_slot(error, &Type::String);
-        let good = self.construct_values(&result, "Ok", vec![maybe]);
-        let bad = self.construct_values(&result, "Err", vec![message]);
+        let good = self.construct_values(result, "Ok", vec![maybe]);
+        let bad = self.construct_values(result, "Err", vec![message]);
         self.choose(ok, good, bad)
     }
 
@@ -175,19 +183,19 @@ impl<'ctx> Lowerer<'ctx> {
             .expect(POSITIONED)
     }
 
-    /// `Ok` with the value in `value`'s slot, or `Err` with the message, by `ok`.
+    /// `Ok` with the value in `value`'s slot, or `Err` with the message, by
+    /// `ok`: a value of type `result`.
     pub(super) fn result(
         &mut self,
-        call: &Expr,
+        result: &Type,
         ok: IntValue<'ctx>,
         (value, ty): (PointerValue<'ctx>, &Type),
         error: PointerValue<'ctx>,
     ) -> BasicValueEnum<'ctx> {
-        let result = self.ty(call);
         let value = self.load_slot(value, ty);
         let message = self.load_slot(error, &Type::String);
-        let good = self.construct_values(&result, "Ok", vec![value]);
-        let bad = self.construct_values(&result, "Err", vec![message]);
+        let good = self.construct_values(result, "Ok", vec![value]);
+        let bad = self.construct_values(result, "Err", vec![message]);
         self.choose(ok, good, bad)
     }
 
