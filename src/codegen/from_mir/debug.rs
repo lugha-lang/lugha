@@ -47,6 +47,8 @@ impl Forms<'_> {
                 let shown = crate::mir::actor_shown(state);
                 l.string_literal(&format!("<actor {shown}>")).into()
             }
+            Ty::Task(_) => l.string_literal("<task>").into(),
+            Ty::Sender(_) | Ty::Receiver(_) => l.string_literal("<chan>").into(),
             // A resource shows only what it is.
             Ty::Resource => {
                 let shown = format!("<{}>", crate::check::RESOURCE);

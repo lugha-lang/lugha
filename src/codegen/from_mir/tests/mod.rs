@@ -4,12 +4,13 @@
 //! interfaces in `values.rs`; the runtime's value operations in
 //! `runtime.rs`; scopes and tasks in `tasks.rs`; channels and `select`
 //! in `channels.rs`; actors in `actors.rs`; the system's calls in
-//! `system.rs`.
+//! `system.rs`; shields, handlers and pinning in `shields.rs`.
 
 mod actors;
 mod channels;
 mod heap;
 mod runtime;
+mod shields;
 mod system;
 mod tasks;
 mod values;

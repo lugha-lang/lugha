@@ -98,15 +98,24 @@ pub enum Op {
     ShieldEnter,
     /// A shield's block ends, however it ends: `()`.
     ShieldExit,
-    /// An unwind reached the shield's edge: `()`, giving `true` when it
-    /// was the shield's cut-off, which gives back the unwind its task was
-    /// in as the shield was entered, and the code after it runs.
+    /// An unwind reached the shield's edge: `()`, giving `true` when the
+    /// code after the shield runs: after the shield's cut-off, which gives
+    /// back the unwind its task was in as the shield was entered. Any
+    /// other unwind goes on past the shield, at once (`false`), or from
+    /// `ShieldEnd`, where compiled code's runtime gives back the unwind it
+    /// held, so compiled code always gives `true`.
     ShieldCaught,
+    /// A shield with a value was left by an unwind: `()`, giving a stand-in
+    /// of its type, never used. Where the shield was cut off, there is no
+    /// value to go on with, and the run ends as for a panic while
+    /// unwinding; any other unwind goes on past the shield.
+    ShieldLost,
     /// Past the shield: `()`; a cancellation held meanwhile applies.
     ShieldEnd,
-    /// `console.read_line()`: `()`, giving `Result<Option<string>,
-    /// string>`: the next line of stdin without its `\n` (and a `\r`
-    /// before it), `None` at the end, an error for a line not UTF-8.
+    /// The prelude's `read_line()`: `()`, giving `Result<Option<(i64,
+    /// u8[])>, string>`: the next line of stdin's number, counted from 1,
+    /// and its bytes without its `\n` (and a `\r` before it), `None` at the
+    /// end. The real console's `read_line` checks it is UTF-8.
     ReadLine,
     /// `console.read_bytes()`: `()`, giving `Result<u8[], string>`:
     /// everything left on stdin.
@@ -206,6 +215,7 @@ impl Op {
             Op::ShieldEnter => "shield_enter",
             Op::ShieldExit => "shield_exit",
             Op::ShieldCaught => "shield_caught",
+            Op::ShieldLost => "shield_lost",
             Op::ShieldEnd => "shield_end",
             Op::ReadLine => "read_line",
             Op::ReadBytes => "read_bytes",

@@ -1,7 +1,7 @@
 //! Scopes and tasks: the record, spawning, joining, catching a body's
-//! panic, preemption points, and what isn't compiled yet.
+//! panic and preemption points.
 
-use super::{function, gap, ir};
+use super::{function, ir};
 
 /// The work a task does; these tests load no `std` modules.
 const SLEEPER: &str = "fun work(n: i64): i64 = n * 2;\n";
@@ -71,15 +71,4 @@ fn main_taking_a_scope_gets_the_root_one() {
     let start = ir.find("define internal i32 @lugha_entry(").expect(&ir);
     let entry = &ir[start..start + ir[start..].find("\n}").expect("its end")];
     assert!(entry.contains("@lugha_rt_scope_root("), "{entry}");
-}
-
-#[test]
-fn shields_handlers_and_pinned_scopes_are_not_compiled_yet() {
-    let shield = "fun main(console: Console) { let r = scope s { shield within 10 { console.println(1); } 1 }; console.println(r.is_ok()); }";
-    assert_eq!(gap(shield), "shields");
-    let pinned =
-        "fun main(console: Console) { let r = scope s pinned { 1 }; console.println(r.is_ok()); }";
-    assert_eq!(gap(pinned), "a `pinned` scope");
-    let handler = "fun main(console: Console) { let r = scope s independent(fun(f: Failure) { }) { 1 }; console.println(r.is_ok()); }";
-    assert_eq!(gap(handler), "an `independent(f)` scope's handler");
 }

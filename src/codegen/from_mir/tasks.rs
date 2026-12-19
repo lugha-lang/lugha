@@ -42,8 +42,9 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 independent,
                 limit,
                 deadline,
+                pinned,
                 ..
-            } => Some(self.scope_enter(name, *independent, (*limit, *deadline), args)),
+            } => Some(self.scope_enter(name, (*independent, *pinned), (*limit, *deadline), args)),
             Op::ScopeEnd => {
                 let rec = self.record(&args[0]);
                 let mut values = vec![rec.into()];
@@ -87,12 +88,50 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 None
             }
             Op::Remaining => Some(self.remaining(&args[0], dest)),
-            _ => unreachable!(
-                "the gap check leaves scopes', tasks', channels', actors' and the system's operations"
-            ),
+            Op::ShieldEnter
+            | Op::ShieldExit
+            | Op::ShieldCaught
+            | Op::ShieldLost
+            | Op::ShieldEnd => self.shield_op(op, args, dest),
+            _ => unreachable!("every other operation is a channel's, an actor's or the system's"),
         };
         if let Some(value) = value {
             self.store(&Place::local(dest), value);
+        }
+    }
+
+    /// A shield's operation, through codegen's runtime calls. The runtime
+    /// holds every unwind reaching a shield's edge (`lugha_rt_shield_caught`)
+    /// and gives an ordinary one back past the shield
+    /// (`lugha_rt_shield_end`), whose call unwinds to what lies outside
+    /// it; only a cut-off's first unwind goes on with the code after it.
+    /// So here the code after a shield always runs, where the MIR's own
+    /// pad resumes an ordinary unwind at once: the same outcome.
+    fn shield_op(
+        &mut self,
+        op: &Op,
+        args: &[Operand],
+        dest: Local,
+    ) -> Option<BasicValueEnum<'ctx>> {
+        let runtime = match op {
+            Op::ShieldEnter => "lugha_rt_shield_enter",
+            Op::ShieldExit => "lugha_rt_shield_exit",
+            Op::ShieldCaught => "lugha_rt_shield_caught",
+            Op::ShieldLost => "lugha_rt_shield_lost",
+            _ => "lugha_rt_shield_end",
+        };
+        let params = vec![Type::I64; args.len()];
+        let values: Vec<_> = args.iter().map(|a| self.operand(a)).collect();
+        self.l.rt(runtime, &params, None, &values);
+        match op {
+            Op::ShieldCaught => Some(self.l.context.bool_type().const_int(1, false).into()),
+            // Ends the program after a cut-off; otherwise the value is a
+            // stand-in never used, the unwind going on past the shield.
+            Op::ShieldLost => {
+                let ty = &self.tys[dest.0 as usize];
+                Some(llvm_type(self.l.context, ty).const_zero())
+            }
+            _ => None,
         }
     }
 
@@ -111,7 +150,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
     fn scope_enter(
         &mut self,
         name: &str,
-        independent: bool,
+        (independent, pinned): (bool, bool),
         (limit, deadline): (bool, Option<Deadline>),
         args: &[Operand],
     ) -> BasicValueEnum<'ctx> {
@@ -132,18 +171,35 @@ impl<'ctx> Emitter<'_, 'ctx> {
         };
         let ptr = self.l.context.ptr_type(Default::default());
         let i32_type = self.l.context.i32_type();
-        let policy = if independent { POLICY_PRINT } else { 0 };
+        let mut policy = if independent { POLICY_PRINT } else { 0 };
+        let (mut code, mut env, mut on_panic) =
+            (ptr.const_null(), ptr.const_null(), ptr.const_null());
+        if let Some(handler) = given.next() {
+            policy = crate::codegen::scope_failures::POLICY_HANDLER;
+            let Type::Fun(params, _) = self.operand_type(handler) else {
+                unreachable!("checked: a handler is a function")
+            };
+            let pair = self.operand(handler).into_struct_value();
+            let part = |i| {
+                (self.l.builder)
+                    .build_extract_value(pair, i, "handler")
+                    .expect("a pair")
+                    .into_pointer_value()
+            };
+            (code, env) = (part(0), part(1));
+            on_panic = self.l.scope_panic_handler(&params[0]);
+        }
         let values = [
             rec.into(),
             self.l.string_literal(name).into(),
             i32_type.const_int(policy, false).into(),
-            ptr.const_null().into(),
-            ptr.const_null().into(),
+            code.into(),
+            env.into(),
             limit.into(),
             within.into(),
             until.into(),
-            i32_type.const_zero().into(),
-            ptr.const_null().into(),
+            i32_type.const_int(u64::from(pinned), false).into(),
+            on_panic.into(),
         ];
         let s = Type::String;
         let params = [

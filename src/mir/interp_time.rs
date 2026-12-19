@@ -206,6 +206,8 @@ impl Run<'_, '_> {
                 }
                 None => Value::Bool(false),
             },
+            // Reached only past a cut-off: there is no value to go on with.
+            Op::ShieldLost => return Ok(Flow::End(Err(Stop::Panic(LOST.to_string())))),
             // A cancellation held meanwhile applies now.
             _ if self.cancel_due() => return Ok(Flow::Cancel),
             _ => Value::Unit,
@@ -213,6 +215,10 @@ impl Run<'_, '_> {
         self.complete(dest, next, value)
     }
 }
+
+/// What a cut-off shield with a value ends the run with, as the runtime
+/// reports it.
+const LOST: &str = "a shield with a value was cut off at its deadline while its task unwound";
 
 #[cfg(test)]
 #[path = "time_tests.rs"]

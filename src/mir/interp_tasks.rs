@@ -445,9 +445,11 @@ impl<'a> Run<'a, '_> {
             | Op::ScopeLeave
             | Op::ScopeExit
             | Op::Remaining => self.scope_op(op, &args, dest, next),
-            Op::ShieldEnter | Op::ShieldExit | Op::ShieldCaught | Op::ShieldEnd => {
-                self.shield_op(op, &args, dest, next)
-            }
+            Op::ShieldEnter
+            | Op::ShieldExit
+            | Op::ShieldCaught
+            | Op::ShieldLost
+            | Op::ShieldEnd => self.shield_op(op, &args, dest, next),
             Op::ActorSpawn { .. } | Op::Message { .. } | Op::ActorStop { .. } => {
                 self.actor_op(op, &args, dest, next)
             }

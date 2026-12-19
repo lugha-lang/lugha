@@ -10,12 +10,8 @@
 
 use super::lower::Lowerer;
 use super::lower_expr::Value;
-use super::{Const, Op, Operand, Terminator, Ty};
+use super::{Op, Operand, Terminator, Ty};
 use crate::ast::{Block, Expr};
-
-/// What a cut-off shield with a value ends the run with: there is no value
-/// to go on with.
-const LOST: &str = "a shield with a value was cut off at its deadline while its task unwound";
 
 impl Lowerer<'_> {
     /// `shield within ms { body }`: the body's value.
@@ -49,13 +45,12 @@ impl Lowerer<'_> {
         self.enter(resume);
         self.terminate(self.unwind.map_or(Terminator::Resume, Terminator::Goto));
         self.enter(go_on);
-        // Only a `()` shield goes on after a cut-off.
-        if ty == Some(Ty::Unit) {
-            self.goto(end);
-        } else {
-            let message = Operand::Const(Const::Str(LOST.to_string()));
-            self.terminate(Terminator::Panic(message));
+        // Only a `()` shield goes on after a cut-off; one with a value
+        // has none to go on with.
+        if let Some(result) = result {
+            self.rt_into(Op::ShieldLost, Vec::new(), result, 0);
         }
+        self.goto(end);
         self.enter(end);
         self.rt(Op::ShieldEnd, Vec::new(), Ty::Unit, 0);
         match (ty, result) {

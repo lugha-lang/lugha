@@ -161,13 +161,10 @@ fn in_terminator(terminator: &Terminator) -> Option<String> {
     }
 }
 
-/// What about the runtime's operation `op` isn't compiled yet: scopes',
-/// tasks', channels', actors', the system's calls and stdin's reads are,
-/// but shields, a scope's handler and pinning.
+/// What about the runtime's operation `op` isn't compiled yet: nothing
+/// the MIR lowers, once its types are compiled.
 fn in_op(op: &Op) -> Option<String> {
     let gap = match op {
-        Op::ScopeEnter { handler: true, .. } => "an `independent(f)` scope's handler",
-        Op::ScopeEnter { pinned: true, .. } => "a `pinned` scope",
         Op::ScopeEnter { .. }
         | Op::ScopeEnd
         | Op::ScopeLeave
@@ -186,7 +183,9 @@ fn in_op(op: &Op) -> Option<String> {
         | Op::ReadBytes
         | Op::Os(_) => return None,
         op if super::channels::is_chan_op(op) => return None,
-        Op::ShieldEnter | Op::ShieldExit | Op::ShieldCaught | Op::ShieldEnd => "shields",
+        Op::ShieldEnter | Op::ShieldExit | Op::ShieldCaught | Op::ShieldLost | Op::ShieldEnd => {
+            return None;
+        }
         _ => "the runtime's operations",
     };
     Some(gap.to_string())
@@ -209,7 +208,7 @@ fn lent(args: &[Operand], i: u32) -> Option<String> {
 fn shown(ty: &Ty, shapes: &Shapes, types: &Types, seen: &mut Vec<String>) -> Option<String> {
     match ty {
         Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char | Ty::Str | Ty::Unit | Ty::Fun(..) => None,
-        Ty::Actor(_) | Ty::Resource => None,
+        Ty::Actor(_) | Ty::Resource | Ty::Task(_) | Ty::Sender(_) | Ty::Receiver(_) => None,
         Ty::Option(inner) | Ty::Array(inner) | Ty::Ref(inner) => shown(inner, shapes, types, seen),
         Ty::Struct(name) | Ty::Enum(name) if seen.contains(name) => None,
         Ty::Struct(name) | Ty::Enum(name) => {

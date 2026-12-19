@@ -3,7 +3,7 @@
 //! messages through handlers that call the method's body, `stop` with its
 //! place, and the debug form of a handle.
 
-use super::{function, gap, ir};
+use super::{function, ir};
 
 const TALLY: &str = "actor Tally {
     n: i64,
@@ -112,14 +112,6 @@ fn a_handle_is_compared_and_shown_without_its_address() {
     let main = function(&ir, "main");
     assert!(main.contains("icmp eq ptr"), "{main}");
     assert!(ir.contains("<actor Tally>"), "{ir}");
-}
-
-#[test]
-fn a_tasks_debug_form_is_still_a_gap() {
-    let what = gap(
-        "fun one(): i64 = 1;\nfun main(root: Scope, console: Console) { let t = root.spawn(one()); console.println(t.debug()); }",
-    );
-    assert_eq!(what, "the debug form of a value of type task");
 }
 
 #[test]

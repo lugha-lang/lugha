@@ -29,6 +29,8 @@ fn settings_and_shields_print_as_runtime_calls() {
         "rt.shield_enter(const 5)",
         "rt.shield_exit()",
         "rt.shield_caught()",
+        // `n` has a value, which a cut-off would lose.
+        "rt.shield_lost()",
         "rt.shield_end()",
     ] {
         assert!(printed.contains(pin), "{pin:?} in\n{printed}");
