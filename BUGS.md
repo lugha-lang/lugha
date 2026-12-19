@@ -4,6 +4,35 @@ Known bugs that are understood but not fixed: what happens, why, and the ways to
 
 ---
 
+## A panic in a shield's last expression skips its `defer`s and leaks
+
+**Status:** open, found 2026-12-19, while compiling shields from the MIR. Codegen only: a `--via=mir` build runs the `defer`s and frees all.
+
+### What happens
+
+```
+fun main(console: Console) {
+    defer console.println("main: unwound");
+    let n = shield within 1_000 {
+        let xs: string[] = ["a" + "b"];
+        defer console.println("shield: unwound");
+        xs[3]
+    };
+    console.println(n);
+}
+```
+
+It panics and exits 101, as it should, and prints `main: unwound`, but never `shield: unwound`; `LUGHA_RC_REPORT=1` finds 2 objects still alive (`xs` and its string). With the panic in a statement instead (`let k = xs[3]; k`), the `defer` runs and nothing leaks.
+
+### Why
+
+Not traced to the line yet. `codegen/shields.rs` gives the body's calls still without a pad, its last expression's, the shield's pad through `unwind_statement(start)` once the block is lowered. By then the block's own `defer`s and locals have left `self.defers` and the statement records, so the pad's cleanup (`scope_cleanup`, which runs the `defer`s above the shield's mark) finds none to run or release.
+
+### Fixes weighed
+
+- Lower a shield's last expression as a scope's body lowers its own, which runs the `defer`s on the same panic (`scope s { …; xs[3] }` prints them and frees all): it gets a pad while the block's `defer`s and locals are still known.
+- Or keep the block's `defer`s and records until the pad is made. More invasive: the block's exits run them already.
+
 ## A panicking `independent(f)` handler leaks its `Failure`
 
 **Status:** open, found 2026-12-16, while checking the MIR's handlers against compiled code.
