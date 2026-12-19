@@ -40,7 +40,7 @@ pub fn terminator_may_panic(terminator: &Terminator) -> bool {
 fn rvalue_may_panic(rvalue: &Rvalue) -> bool {
     let operand = |o: &Operand| matches!(o, Operand::Place(p) if indexes(p));
     match rvalue {
-        Rvalue::Binary(op, Ty::Int(_), a, b) => {
+        Rvalue::Binary(op, Ty::Int(_), a, b, _) => {
             matches!(
                 op,
                 BinOp::Add
@@ -54,25 +54,25 @@ fn rvalue_may_panic(rvalue: &Rvalue) -> bool {
                 || operand(b)
         }
         // An out-of-range `slice` panics.
-        Rvalue::Unary(UnOp::Neg, Ty::Int(_), _) | Rvalue::Repeat(..) | Rvalue::Slice(..) => true,
+        Rvalue::Unary(UnOp::Neg, Ty::Int(_), ..) | Rvalue::Repeat(..) | Rvalue::Slice(..) => true,
         Rvalue::Use(a)
-        | Rvalue::Unary(_, _, a)
+        | Rvalue::Unary(_, _, a, _)
         | Rvalue::Cast(a, _)
         | Rvalue::Text(a, _)
         | Rvalue::Debug(a, ..) => operand(a),
-        Rvalue::Binary(_, _, a, b)
+        Rvalue::Binary(_, _, a, b, _)
         | Rvalue::Concat(a, b)
         | Rvalue::Same(a, b)
         | Rvalue::HashChunk(a, b) => operand(a) || operand(b),
         Rvalue::Aggregate(_, operands) => operands.iter().any(operand),
         // Rounding to a type that can't hold the result panics.
-        Rvalue::Number(NumberOp::Convert(how, _), _, operands) => {
+        Rvalue::Number(NumberOp::Convert(how, _), _, operands, _) => {
             matches!(
                 how,
                 Conversion::Round | Conversion::Floor | Conversion::Ceil
             ) || operands.iter().any(operand)
         }
-        Rvalue::Number(_, _, operands) => operands.iter().any(operand),
+        Rvalue::Number(_, _, operands, _) => operands.iter().any(operand),
         Rvalue::ParseInt(a)
         | Rvalue::ParseFloat(a)
         | Rvalue::FromUtf8(a)
@@ -100,7 +100,7 @@ fn indexes(place: &Place) -> bool {
     place
         .projection
         .iter()
-        .any(|step| matches!(step, Projection::Index(_)))
+        .any(|step| matches!(step, Projection::Index(..)))
 }
 
 /// What a statement does to the set of owned locals holding a value.

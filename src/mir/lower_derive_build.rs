@@ -75,6 +75,7 @@ impl Lowerer<'_> {
                             Ty::Str,
                             name.clone(),
                             Operand::Const(Const::Str(variant.clone())),
+                            0,
                         ),
                     );
                     let (this, next) = (self.block(), self.block());

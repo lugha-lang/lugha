@@ -197,7 +197,7 @@ impl Lowerer<'_> {
                     let zero = Operand::Const(Const::Int(0, int()));
                     self.temp(
                         Ty::Bool,
-                        Rvalue::Binary(BinOp::Eq, I64, answer.clone(), zero),
+                        Rvalue::Binary(BinOp::Eq, I64, answer.clone(), zero, 0),
                     )
                 }
             };

@@ -9,6 +9,10 @@ use crate::ast::{Expr, Ident};
 use crate::check::Type;
 use crate::span::Span;
 
+/// Builds a method's rvalue from its operands, the receiver first, and
+/// the offset of its name, where a panic says it started.
+type Make = fn(Vec<Operand>, usize) -> Rvalue;
+
 impl Lowerer<'_> {
     /// `base.name(args)` when it is a method lowered here, else `None`.
     pub fn builtin_method(
@@ -28,26 +32,25 @@ impl Lowerer<'_> {
         if let Some(value) = self.number_method(call, base, name, args) {
             return Some(value);
         }
-        let rvalue: Option<fn(Vec<Operand>) -> Rvalue> =
-            match (self.checked_ty(base), name.name.as_str(), args.len()) {
-                (Type::String, "slice", 2) => Some(|o| {
-                    let [s, from, to] = <[Operand; 3]>::try_from(o).expect("three operands");
-                    Rvalue::Slice(s, from, to)
-                }),
-                (Type::String, "to_bytes", 0) => Some(|o| {
-                    let [s] = <[Operand; 1]>::try_from(o).expect("one operand");
-                    Rvalue::Bytes(s)
-                }),
-                (Type::Chan(..), "is", 1) => Some(|o| {
-                    let [a, b] = <[Operand; 2]>::try_from(o).expect("two operands");
-                    Rvalue::Same(a, b)
-                }),
-                _ => None,
-            };
+        let rvalue: Option<Make> = match (self.checked_ty(base), name.name.as_str(), args.len()) {
+            (Type::String, "slice", 2) => Some(|o, at| {
+                let [s, from, to] = <[Operand; 3]>::try_from(o).expect("three operands");
+                Rvalue::Slice(s, from, to, at)
+            }),
+            (Type::String, "to_bytes", 0) => Some(|o, _| {
+                let [s] = <[Operand; 1]>::try_from(o).expect("one operand");
+                Rvalue::Bytes(s)
+            }),
+            (Type::Chan(..), "is", 1) => Some(|o, _| {
+                let [a, b] = <[Operand; 2]>::try_from(o).expect("two operands");
+                Rvalue::Same(a, b)
+            }),
+            _ => None,
+        };
         if let Some(make) = rvalue
             && !self.checked.callees.contains_key(&call.id)
         {
-            return Some(self.runtime_method(call, base, args, make));
+            return Some(self.runtime_method(call, base, args, (make, name.span.start)));
         }
         let array = matches!(self.checked_ty(base), Type::Array(_));
         let builtin = matches!(name.name.as_str(), "push" | "pop" | "clear");
@@ -144,7 +147,7 @@ impl Lowerer<'_> {
         call: &Expr,
         base: &Expr,
         args: &[Expr],
-        make: fn(Vec<Operand>) -> Rvalue,
+        (make, at): (Make, usize),
     ) -> Value {
         let ty = self.value_ty(call)?;
         let mut operands = Vec::with_capacity(args.len() + 1);
@@ -154,7 +157,7 @@ impl Lowerer<'_> {
             };
             operands.push(operand);
         }
-        Ok(Some(self.temp(ty, make(operands))))
+        Ok(Some(self.temp(ty, make(operands, at))))
     }
 
     /// `base.push(v)`, `base.pop()` or `base.clear()` on an array.

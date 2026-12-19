@@ -250,7 +250,7 @@ impl Rule<'_, '_> {
     fn rvalue(&mut self, rvalue: &Rvalue) -> Result<(), Invalid> {
         match rvalue {
             Rvalue::Use(a)
-            | Rvalue::Unary(_, _, a)
+            | Rvalue::Unary(_, _, a, _)
             | Rvalue::Cast(a, _)
             | Rvalue::Text(a, _)
             | Rvalue::Debug(a, ..)
@@ -269,21 +269,21 @@ impl Rule<'_, '_> {
             | Rvalue::Format(a, ..)
             | Rvalue::WeakNew(a)
             | Rvalue::WeakGet(a) => self.operand(a),
-            Rvalue::Slice(a, b, c) => {
+            Rvalue::Slice(a, b, c, _) => {
                 self.operand(a)?;
                 self.operand(b)?;
                 self.operand(c)
             }
             Rvalue::Pop(place, _) => self.read_all(place_reads(place)),
-            Rvalue::Binary(_, _, a, b)
-            | Rvalue::Repeat(a, b)
+            Rvalue::Binary(_, _, a, b, _)
+            | Rvalue::Repeat(a, b, _)
             | Rvalue::Concat(a, b)
             | Rvalue::HashChunk(a, b)
             | Rvalue::Same(a, b) => {
                 self.operand(a)?;
                 self.operand(b)
             }
-            Rvalue::Aggregate(_, operands) | Rvalue::Number(_, _, operands) => {
+            Rvalue::Aggregate(_, operands) | Rvalue::Number(_, _, operands, _) => {
                 operands.iter().try_for_each(|o| self.operand(o))
             }
             Rvalue::Closure(_, env) => self.operand(env),

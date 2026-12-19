@@ -77,7 +77,7 @@ fn plain(place: &Place) -> bool {
     !place
         .projection
         .iter()
-        .any(|p| matches!(p, Projection::Index(_)))
+        .any(|p| matches!(p, Projection::Index(..)))
 }
 
 #[cfg(test)]

@@ -32,11 +32,11 @@ impl<'ctx> Emitter<'_, 'ctx> {
     }
 
     /// `[value; count]`: each element a holder of `value`, which keeps its
-    /// own; a negative count panics.
+    /// own; a negative count panics at offset `at`.
     pub(super) fn repeat(
         &mut self,
         value: &Operand,
-        count: &Operand,
+        (count, at): (&Operand, usize),
         ty: &Type,
     ) -> BasicValueEnum<'ctx> {
         let element = element_of(ty);
@@ -46,8 +46,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
         let negative = (self.l.builder)
             .build_int_compare(IntPredicate::SLT, count, zero, "negative")
             .expect(POSITIONED);
-        // No place yet: the panic points at the start of the file.
-        self.l.panic_if(negative, "negative array length", 0);
+        self.l.panic_if(negative, "negative array length", at);
         let array = self.l.new_array(count, &element);
         let size = self.l.element_size(&element);
         self.l

@@ -47,19 +47,19 @@ fn in_statement(statement: &Statement, types: &Types) -> Option<String> {
 
 fn in_rvalue(rvalue: &Rvalue, types: &Types) -> Option<String> {
     match rvalue {
-        Rvalue::Use(a) | Rvalue::Unary(_, _, a) | Rvalue::Cast(a, _) => in_operand(a),
-        Rvalue::Binary(_, _, a, b) => in_operand(a).or_else(|| in_operand(b)),
+        Rvalue::Use(a) | Rvalue::Unary(_, _, a, _) | Rvalue::Cast(a, _) => in_operand(a),
+        Rvalue::Binary(_, _, a, b, _) => in_operand(a).or_else(|| in_operand(b)),
         Rvalue::Aggregate(Aggregate::Struct { .. }, parts) => parts.iter().find_map(in_operand),
         Rvalue::Aggregate(Aggregate::Variant { .. } | Aggregate::Array, parts) => {
             parts.iter().find_map(in_operand)
         }
         Rvalue::Global(_) => None,
         Rvalue::Box(a, _) | Rvalue::Holds(a, _) => in_operand(a),
-        Rvalue::Number(_, _, args) => args.iter().find_map(in_operand),
+        Rvalue::Number(_, _, args, _) => args.iter().find_map(in_operand),
         Rvalue::Debug(a, ty, shapes) => {
             shown(ty, shapes, types, &mut Vec::new()).or_else(|| in_operand(a))
         }
-        Rvalue::Repeat(a, b) => in_operand(a).or_else(|| in_operand(b)),
+        Rvalue::Repeat(a, b, _) => in_operand(a).or_else(|| in_operand(b)),
         Rvalue::Len(place) => in_place(place),
         Rvalue::Pop(place, _) => written(place),
         Rvalue::RefNew(a) | Rvalue::RefGet(a) => in_operand(a),
@@ -79,7 +79,7 @@ fn in_rvalue(rvalue: &Rvalue, types: &Types) -> Option<String> {
         // Two channel ends, actors' handles or `Ref`s.
         Rvalue::Same(a, b) => in_operand(a).or_else(|| in_operand(b)),
         Rvalue::HashChunk(a, b) => in_operand(a).or_else(|| in_operand(b)),
-        Rvalue::Slice(a, b, c) => in_operand(a)
+        Rvalue::Slice(a, b, c, _) => in_operand(a)
             .or_else(|| in_operand(b))
             .or_else(|| in_operand(c)),
         // A number's, `bool`'s or `char`'s: the MIR calls `show` for others.
@@ -118,7 +118,7 @@ fn in_operand(operand: &Operand) -> Option<String> {
 fn in_place(place: &Place) -> Option<String> {
     place.projection.iter().find_map(|step| match step {
         Projection::Field { .. } => None,
-        Projection::Payload { .. } | Projection::Index(_) => None,
+        Projection::Payload { .. } | Projection::Index(..) => None,
         Projection::Capture { .. } => None,
         Projection::Inside(_) => None,
     })

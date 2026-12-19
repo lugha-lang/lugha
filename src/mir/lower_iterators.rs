@@ -70,7 +70,7 @@ impl Lowerer<'_> {
         self.tick();
         let more = self.temp(
             Ty::Bool,
-            Rvalue::Binary(BinOp::Lt, i64_ty.clone(), Operand::local(counter), len),
+            Rvalue::Binary(BinOp::Lt, i64_ty.clone(), Operand::local(counter), len, 0),
         );
         let (inside, step, exit) = (self.block(), self.block(), self.block());
         self.terminate(Terminator::Branch {
@@ -82,7 +82,7 @@ impl Lowerer<'_> {
         self.enter(inside);
         self.scopes.push(Vec::new());
         let each = self.local(element, Some(var.name.clone()));
-        let at = Place::local(items).project(Projection::Index(counter));
+        let at = Place::local(items).project(Projection::Index(counter, 0));
         self.assign_local(each, Rvalue::Use(Operand::Place(at)));
         self.bind(&var.name, each);
         let looped = self.in_loop(label, step, exit, None, body);
@@ -93,7 +93,7 @@ impl Lowerer<'_> {
         let one = Operand::Const(Const::Int(1, int));
         self.assign_local(
             counter,
-            Rvalue::Binary(BinOp::Add, i64_ty, Operand::local(counter), one),
+            Rvalue::Binary(BinOp::Add, i64_ty, Operand::local(counter), one, 0),
         );
         self.goto(head);
         self.enter(exit);

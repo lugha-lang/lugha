@@ -94,9 +94,10 @@ impl Lowerer<'_> {
         if !negate {
             return Ok(Some(equal));
         }
-        Ok(Some(
-            self.temp(Ty::Bool, Rvalue::Unary(UnOp::Not, Ty::Bool, equal)),
-        ))
+        Ok(Some(self.temp(
+            Ty::Bool,
+            Rvalue::Unary(UnOp::Not, Ty::Bool, equal, 0),
+        )))
     }
 
     /// `a < b` and kin: `ty`'s `cmp`, then a switch on the `Ordering`.

@@ -226,7 +226,7 @@ impl Lowerer<'_> {
         };
         Ok(Some(self.temp(
             ty,
-            Rvalue::Number(NumberOp::Float(name, float), of, ops),
+            Rvalue::Number(NumberOp::Float(name, float), of, ops, call.span.start),
         )))
     }
 

@@ -257,8 +257,9 @@ pub enum Projection {
     /// A struct's field or a tuple's element, by index; `name` is for
     /// printing (`x`, or `0` for a tuple).
     Field { index: u32, name: String },
-    /// An array's element at the index a local holds; out of bounds panics.
-    Index(Local),
+    /// An array's element at the index a local holds; out of bounds panics,
+    /// at the offset given, its `[`'s.
+    Index(Local, usize),
     /// Payload `index` of `variant`, read only where a test chose it;
     /// `boxed` when the slot leads back to its enum and so lives in a
     /// counted box of its own.

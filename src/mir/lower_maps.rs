@@ -120,7 +120,7 @@ impl Lowerer<'_> {
                 index: values,
                 name: "$vals".into(),
             })
-            .project(Projection::Index(slot_local)),
+            .project(Projection::Index(slot_local, 0)),
         ))
     }
 

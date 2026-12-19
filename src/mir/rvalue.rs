@@ -9,17 +9,19 @@ pub enum Rvalue {
     /// Integer arithmetic panics on overflow and division by zero, as
     /// compiled code does, and float arithmetic follows IEEE 754;
     /// comparisons give a `bool`, strings compared byte by byte. The type is
-    /// the operands'.
-    Binary(BinOp, Ty, Operand, Operand),
-    /// The type is the operand's.
-    Unary(UnOp, Ty, Operand),
+    /// the operands'; the offset is the operator's, where a panic says it
+    /// started.
+    Binary(BinOp, Ty, Operand, Operand, usize),
+    /// The type is the operand's; the offset is the expression's, where a
+    /// negation's overflow says it started.
+    Unary(UnOp, Ty, Operand, usize),
     /// `x as T` between integer types: the checker allows only casts that
     /// keep every value, so only the type changes.
     Cast(Operand, IntTy),
     /// A struct (tuples are structs), variant or array built from its parts.
     Aggregate(Aggregate, Vec<Operand>),
-    /// `[value; count]`: a negative count panics.
-    Repeat(Operand, Operand),
+    /// `[value; count]`: a negative count panics, at the offset given.
+    Repeat(Operand, Operand, usize),
     /// An array's length, or a string's in bytes, an `i64`.
     Len(Place),
     /// Two strings joined into a new one.
@@ -34,8 +36,9 @@ pub enum Rvalue {
     /// made unique, as `Some`, or `None`; `true` when `Some` boxes its slot.
     Pop(Place, bool),
     /// A number's built-in method on the operands, the receiver first, whose
-    /// type is given: `x.truncate<u8>()`, `a.wrapping_add(b)`.
-    Number(NumberOp, Ty, Vec<Operand>),
+    /// type is given: `x.truncate<u8>()`, `a.wrapping_add(b)`. A
+    /// conversion out of range panics at the offset given, the method's.
+    Number(NumberOp, Ty, Vec<Operand>, usize),
     /// A copy of constant `key`'s value, computed before `main`.
     Global(String),
     /// A closure: the named body's code with the environment given.
@@ -74,8 +77,8 @@ pub enum Rvalue {
     /// Whether the interface value holds a value of the type.
     Holds(Operand, Ty),
     /// `s.slice(from, to)`: a new string of the bytes `from..to`; panics
-    /// unless `0 <= from <= to <= s.len`.
-    Slice(Operand, Operand, Operand),
+    /// unless `0 <= from <= to <= s.len`, at the offset given, the method's.
+    Slice(Operand, Operand, Operand, usize),
     /// `s.to_bytes()`: a new `u8[]` of the string's bytes.
     Bytes(Operand),
     /// `$string.from_bytes(bytes)`: a new string of bytes that are UTF-8.

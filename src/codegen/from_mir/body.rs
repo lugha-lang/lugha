@@ -157,7 +157,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
         // A release takes the value out of its slot, as the MIR's does:
         // an element's array is made the releaser's own first, so a shared
         // array's element is never let go of under its other holders.
-        let through_index = (place.projection.iter()).any(|p| matches!(p, Projection::Index(_)));
+        let through_index = (place.projection.iter()).any(|p| matches!(p, Projection::Index(..)));
         let mode = match op {
             RcOp::Release if through_index => Mode::Write,
             _ => Mode::Read,

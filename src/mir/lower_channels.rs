@@ -135,6 +135,7 @@ impl Lowerer<'_> {
                 I64,
                 index.clone(),
                 Operand::Const(Const::Int(this, INT)),
+                0,
             );
             let is = self.temp(Ty::Bool, is);
             let (yes, no) = (self.block(), self.block());

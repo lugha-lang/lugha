@@ -27,11 +27,9 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 let from = self.operand(from).into_int_value();
                 self.l.hash_chunk(s, from)
             }
-            // A panic's place is the program's first, as for every panic
-            // the MIR's operations raise.
-            Rvalue::Slice(s, from, to) => {
+            Rvalue::Slice(s, from, to, at) => {
                 let (s, from, to) = (self.operand(s), self.operand(from), self.operand(to));
-                self.l.slice_values(s, from, to, 0)
+                self.l.slice_values(s, from, to, *at)
             }
             Rvalue::Bytes(s) => self.runtime_call("lugha_rt_str_to_bytes", s),
             // Bytes the prelude built from strings, so already UTF-8.

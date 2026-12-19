@@ -94,7 +94,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
                     let inside = self.types.check(inside);
                     (boxed, inside.expect("the gap check found every type"))
                 }
-                Projection::Index(i) if ty == Type::String => {
+                Projection::Index(i, open) if ty == Type::String => {
                     // A string's byte, the last step: strings are never
                     // written, so nothing is copied.
                     let ptr = self.l.context.ptr_type(Default::default());
@@ -104,13 +104,14 @@ impl<'ctx> Emitter<'_, 'ctx> {
                         .into_pointer_value();
                     let index = self.index(*i);
                     let len = self.l.length(text);
-                    self.l.bounds_check(len, index, 0);
+                    self.l.bounds_check(len, index, *open);
                     (self.l.byte_address(text, index), Type::U8)
                 }
-                Projection::Index(i) => {
+                Projection::Index(i, open) => {
                     let element = element_of(&ty);
                     let array = match mode {
-                        Mode::Write => self.l.own(at, &ty, 0),
+                        // A copy's place, for the copy report, is the `[`.
+                        Mode::Write => self.l.own(at, &ty, *open),
                         Mode::Read => {
                             let ptr = self.l.context.ptr_type(Default::default());
                             (self.l.builder)
@@ -121,8 +122,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
                     };
                     let index = self.index(*i);
                     let len = self.l.length(array);
-                    // No place yet: a panic points at the start of the file.
-                    self.l.bounds_check(len, index, 0);
+                    self.l.bounds_check(len, index, *open);
                     let size = self.l.element_size(&element);
                     (self.l.element_address(array, index, size), element)
                 }
@@ -132,12 +132,18 @@ impl<'ctx> Emitter<'_, 'ctx> {
     }
 
     /// The index local `i` holds.
+    /// Loaded at its own type and widened by its sign, as codegen's are.
     fn index(&self, i: crate::mir::Local) -> inkwell::values::IntValue<'ctx> {
-        let i64_type = self.l.context.i64_type();
-        (self.l.builder)
-            .build_load(i64_type, self.slots[i.0 as usize], "index")
+        let ty = &self.tys[i.0 as usize];
+        let index = (self.l.builder)
+            .build_load(
+                llvm_type(self.l.context, ty),
+                self.slots[i.0 as usize],
+                "index",
+            )
             .expect(POSITIONED)
-            .into_int_value()
+            .into_int_value();
+        self.l.widen_index(index, ty)
     }
 
     /// The LLVM struct type of struct or enum `ty`, declared up front.
@@ -185,8 +191,8 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 Projection::Payload { variant, index, .. } => {
                     self.l.variant(&ty, variant).1[*index as usize].clone()
                 }
-                Projection::Index(_) if ty == Type::String => Type::U8,
-                Projection::Index(_) => element_of(&ty),
+                Projection::Index(..) if ty == Type::String => Type::U8,
+                Projection::Index(..) => element_of(&ty),
             };
         }
         ty

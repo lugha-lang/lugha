@@ -107,7 +107,7 @@ fn place(place: &Place) -> String {
             Projection::Field { name, .. } | Projection::Capture { name, .. } => {
                 out.push_str(&format!(".{name}"));
             }
-            Projection::Index(l) => out.push_str(&format!("[_{}]", l.0)),
+            Projection::Index(l, _) => out.push_str(&format!("[_{}]", l.0)),
             Projection::Payload { variant, index, .. } => {
                 out.push_str(&format!(".{variant}.{index}"));
             }
@@ -164,7 +164,7 @@ fn statement(statement: &Statement) -> String {
     };
     let value = match rvalue {
         Rvalue::Use(a) => operand(a),
-        Rvalue::Binary(op, _, a, b) => format!("{} {}, {}", binary(*op), operand(a), operand(b)),
+        Rvalue::Binary(op, _, a, b, _) => format!("{} {}, {}", binary(*op), operand(a), operand(b)),
         Rvalue::Aggregate(kind, ops) => aggregate(kind, ops),
         Rvalue::Closure(name, env) => format!("closure {name}({})", operand(env)),
         Rvalue::Global(key) => format!("global {key}"),
@@ -177,7 +177,7 @@ fn statement(statement: &Statement) -> String {
         },
         Rvalue::Upcast(a, to) => format!("upcast {} as {to}", operand(a)),
         Rvalue::Holds(a, t) => format!("holds {} {}", operand(a), ty(t)),
-        Rvalue::Slice(s, from, to) => {
+        Rvalue::Slice(s, from, to, _) => {
             format!("slice {}, {}, {}", operand(s), operand(from), operand(to))
         }
         Rvalue::Bytes(a) => format!("bytes {}", operand(a)),
@@ -192,18 +192,18 @@ fn statement(statement: &Statement) -> String {
         Rvalue::CharOf(a) => format!("char {}", operand(a)),
         Rvalue::ToFloat(a, float) => format!("cast {} as {}", operand(a), float.name()),
         Rvalue::Same(a, b) => format!("same {}, {}", operand(a), operand(b)),
-        Rvalue::Repeat(value, count) => format!("[{}; {}]", operand(value), operand(count)),
+        Rvalue::Repeat(value, count, _) => format!("[{}; {}]", operand(value), operand(count)),
         Rvalue::Len(of) => format!("len {}", place(of)),
         Rvalue::Concat(a, b) => format!("concat {}, {}", operand(a), operand(b)),
         Rvalue::Text(of, _) => format!("text {}", operand(of)),
         Rvalue::Debug(of, ..) => format!("debug {}", operand(of)),
         Rvalue::Pop(of, _) => format!("pop {}", place(of)),
-        Rvalue::Number(op, _, ops) => {
+        Rvalue::Number(op, _, ops, _) => {
             let ops: Vec<String> = ops.iter().map(operand).collect();
             format!("{} {}", number(op), ops.join(", "))
         }
         Rvalue::Cast(a, to) => format!("cast {} as {}", operand(a), to.name()),
-        Rvalue::Unary(op, _, a) => {
+        Rvalue::Unary(op, _, a, _) => {
             let op = match op {
                 UnOp::Neg => "neg",
                 UnOp::Not => "not",

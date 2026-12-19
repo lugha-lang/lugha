@@ -374,11 +374,18 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// The module whose source holds byte offset `at`.
+    pub fn module_at(&self, at: usize) -> Option<&crate::modules::Module> {
+        (self.sources.iter())
+            .filter(|m| m.base <= at)
+            .max_by_key(|m| m.base)
+    }
+
     /// Whether every local `place` reads is one no later code assigns.
     pub fn is_fixed(&self, place: &Place) -> bool {
         self.fixed.contains(&place.local)
             && place.projection.iter().all(|step| match step {
-                super::Projection::Index(at) => self.fixed.contains(at),
+                super::Projection::Index(at, _) => self.fixed.contains(at),
                 _ => true,
             })
     }

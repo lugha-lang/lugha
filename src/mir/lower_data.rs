@@ -147,7 +147,9 @@ impl Lowerer<'_> {
         };
         let [value, count] = <[Operand; 2]>::try_from(ops).expect("two operands for two parts");
         let ty = self.value_ty(expr)?;
-        Ok(Some(self.temp(ty, Rvalue::Repeat(value, count))))
+        Ok(Some(
+            self.temp(ty, Rvalue::Repeat(value, count, expr.span.start)),
+        ))
     }
 
     /// Each of `exprs` in order, a value read early kept from what a later
@@ -248,8 +250,9 @@ impl Lowerer<'_> {
         }))))
     }
 
-    /// `base[index]` on an array: out of bounds panics where it is read.
-    pub fn index(&mut self, expr: &Expr, base: &Expr, index: &Expr) -> Value {
+    /// `base[index]` on an array, its `[` at offset `open`: out of bounds
+    /// panics where it is read.
+    pub fn index(&mut self, expr: &Expr, (base, open): (&Expr, usize), index: &Expr) -> Value {
         self.indexable(expr, base)?;
         let Some(op) = self.expr(base)? else {
             return Ok(None);
@@ -260,7 +263,9 @@ impl Lowerer<'_> {
         let Some(at) = self.index_local(index)? else {
             return Ok(None);
         };
-        Ok(Some(Operand::Place(place.project(Projection::Index(at)))))
+        Ok(Some(Operand::Place(
+            place.project(Projection::Index(at, open)),
+        )))
     }
 
     /// The place an assignment writes to: a local, a field of one, or an
@@ -288,7 +293,7 @@ impl Lowerer<'_> {
                 };
                 self.map_entry_place(expr, (base, map), open.start, index)
             }
-            ExprKind::Index(base, _, index) => {
+            ExprKind::Index(base, open, index) => {
                 self.indexable(expr, base)?;
                 let Some(place) = self.place_of(base)? else {
                     return Ok(None);
@@ -296,7 +301,7 @@ impl Lowerer<'_> {
                 let Some(at) = self.index_local(index)? else {
                     return Ok(None);
                 };
-                Ok(Some(place.project(Projection::Index(at))))
+                Ok(Some(place.project(Projection::Index(at, open.start))))
             }
             _ => Err(unsupported("an assignment to this place", expr.span)),
         }
@@ -363,3 +368,7 @@ fn checked_bytes(ty: &Type, depth: u32) -> u64 {
         _ => 8,
     }
 }
+
+#[cfg(test)]
+#[path = "places_tests.rs"]
+mod tests;

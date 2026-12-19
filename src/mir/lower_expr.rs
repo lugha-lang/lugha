@@ -72,9 +72,9 @@ impl Lowerer<'_> {
             ExprKind::Unary(op, operand) => self.unary(expr, *op, operand),
             ExprKind::Binary(ast::BinOp::And, _, lhs, rhs) => self.short_circuit(true, lhs, rhs),
             ExprKind::Binary(ast::BinOp::Or, _, lhs, rhs) => self.short_circuit(false, lhs, rhs),
-            ExprKind::Binary(op, _, lhs, rhs) => {
+            ExprKind::Binary(op, op_span, lhs, rhs) => {
                 let op = binary(*op).expect("`&&` and `||` are matched above");
-                self.binary(expr, op, lhs, rhs)
+                self.binary(expr, (op, op_span.start), lhs, rhs)
             }
             ExprKind::Cast(inner, _) => self.cast(expr, inner),
             ExprKind::Call(callee, args) => self.call(expr, callee, args),
@@ -97,7 +97,7 @@ impl Lowerer<'_> {
             {
                 self.by_method(expr, (base, "index"), std::slice::from_ref(index), None)
             }
-            ExprKind::Index(base, _, index) => self.index(expr, base, index),
+            ExprKind::Index(base, open, index) => self.index(expr, (base, open.start), index),
             ExprKind::Match(scrutinee, arms) => self.match_(expr, scrutinee, arms),
             ExprKind::IfLet(if_let) => self.if_let(expr, if_let),
             ExprKind::Try(inner) => self.try_(inner),
@@ -144,7 +144,8 @@ impl Lowerer<'_> {
             return Ok(None);
         };
         let ty = self.value_ty(expr)?;
-        Ok(Some(self.temp(ty.clone(), Rvalue::Unary(op, ty, value))))
+        let unary = Rvalue::Unary(op, ty.clone(), value, expr.span.start);
+        Ok(Some(self.temp(ty, unary)))
     }
 
     /// `inner as T` between integer types, from a `char` to its code
@@ -184,8 +185,8 @@ impl Lowerer<'_> {
         Ok(Some(self.temp(Ty::Int(to), Rvalue::Cast(value, to))))
     }
 
-    /// `lhs op rhs`, both sides integers, `bool`s, floats or strings.
-    fn binary(&mut self, expr: &Expr, op: BinOp, lhs: &Expr, rhs: &Expr) -> Value {
+    /// `lhs op rhs` on integers, `bool`s, floats or strings, `op` at `at`.
+    fn binary(&mut self, expr: &Expr, (op, at): (BinOp, usize), lhs: &Expr, rhs: &Expr) -> Value {
         if let Some(value) = self.operator(expr, op, lhs, rhs) {
             return value;
         }
@@ -207,7 +208,8 @@ impl Lowerer<'_> {
             return Ok(Some(self.string_binary(op, a, b)));
         }
         let ty = self.value_ty(expr)?;
-        Ok(Some(self.temp(ty, Rvalue::Binary(op, operand_ty, a, b))))
+        let binary = Rvalue::Binary(op, operand_ty, a, b, at);
+        Ok(Some(self.temp(ty, binary)))
     }
 
     /// A call of a function lowered beside this one, or `console.print`.
@@ -401,13 +403,6 @@ impl Lowerer<'_> {
             .text
             .get(span.start - module.base..span.end - module.base)?;
         Some(text.to_string())
-    }
-
-    /// The module whose source holds byte offset `at`.
-    fn module_at(&self, at: usize) -> Option<&crate::modules::Module> {
-        (self.sources.iter())
-            .filter(|m| m.base <= at)
-            .max_by_key(|m| m.base)
     }
 
     /// Ends the block with the call; its value is in a new local.

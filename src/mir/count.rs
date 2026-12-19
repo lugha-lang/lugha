@@ -116,8 +116,8 @@ impl Pass<'_, '_> {
             return ty.clone();
         };
         match (first, ty) {
-            (Projection::Index(_), Ty::Array(inner)) => self.ty_in(inner, rest),
-            (Projection::Index(_), Ty::Str) => Ty::Int(super::IntTy {
+            (Projection::Index(..), Ty::Array(inner)) => self.ty_in(inner, rest),
+            (Projection::Index(..), Ty::Str) => Ty::Int(super::IntTy {
                 bits: 8,
                 signed: false,
             }),
@@ -137,8 +137,8 @@ impl Pass<'_, '_> {
             at = match (step, &at) {
                 // The value inside has the MIR type the step names.
                 (Projection::Inside(inside), _) => return self.ty_in(inside, &steps[i + 1..]),
-                (Projection::Index(_), Type::Array(inner)) => (**inner).clone(),
-                (Projection::Index(_), Type::String) => Type::U8,
+                (Projection::Index(..), Type::Array(inner)) => (**inner).clone(),
+                (Projection::Index(..), Type::String) => Type::U8,
                 (Projection::Payload { .. }, Type::Option(inner)) => (**inner).clone(),
                 (step, ty) => self.part(&ty.to_string(), step),
             };
@@ -163,7 +163,7 @@ impl Pass<'_, '_> {
                     .expect("a payload's variant is its enum's");
                 payloads[*index as usize].clone()
             }
-            Projection::Index(_) => unreachable!("an index step goes into an array"),
+            Projection::Index(..) => unreachable!("an index step goes into an array"),
             Projection::Capture { .. } => unreachable!("a capture step goes into an environment"),
             Projection::Inside(_) => unreachable!("an inside step goes into an interface value"),
         }

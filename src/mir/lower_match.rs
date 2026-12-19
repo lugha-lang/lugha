@@ -427,7 +427,7 @@ impl Lowerer<'_> {
                     return Ok(bindings);
                 };
                 let read = Operand::Place(place.clone());
-                let holds = self.temp(Ty::Bool, Rvalue::Binary(BinOp::Eq, at, read, value));
+                let holds = self.temp(Ty::Bool, Rvalue::Binary(BinOp::Eq, at, read, value, 0));
                 let on = self.block();
                 self.terminate(Terminator::Branch {
                     cond: holds,
@@ -445,7 +445,7 @@ impl Lowerer<'_> {
         let read = Operand::Place(place.clone());
         let holds = self.temp(
             Ty::Bool,
-            Rvalue::Binary(op, ty, read, Operand::Const(value)),
+            Rvalue::Binary(op, ty, read, Operand::Const(value), 0),
         );
         let on = self.block();
         self.terminate(Terminator::Branch {

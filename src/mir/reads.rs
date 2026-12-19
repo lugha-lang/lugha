@@ -38,7 +38,7 @@ pub(super) fn statement_reads(statement: &Statement) -> Vec<Local> {
 pub(super) fn rvalue_reads(rvalue: &Rvalue) -> Vec<Local> {
     match rvalue {
         Rvalue::Use(a)
-        | Rvalue::Unary(_, _, a)
+        | Rvalue::Unary(_, _, a, _)
         | Rvalue::Cast(a, _)
         | Rvalue::Text(a, _)
         | Rvalue::Debug(a, ..)
@@ -57,17 +57,17 @@ pub(super) fn rvalue_reads(rvalue: &Rvalue) -> Vec<Local> {
         | Rvalue::Format(a, ..)
         | Rvalue::WeakNew(a)
         | Rvalue::WeakGet(a) => operand_reads(a).collect(),
-        Rvalue::Slice(a, b, c) => operand_reads(a)
+        Rvalue::Slice(a, b, c, _) => operand_reads(a)
             .chain(operand_reads(b))
             .chain(operand_reads(c))
             .collect(),
         Rvalue::Pop(place, _) => place_reads(place).collect(),
-        Rvalue::Binary(_, _, a, b)
-        | Rvalue::Repeat(a, b)
+        Rvalue::Binary(_, _, a, b, _)
+        | Rvalue::Repeat(a, b, _)
         | Rvalue::Concat(a, b)
         | Rvalue::HashChunk(a, b)
         | Rvalue::Same(a, b) => operand_reads(a).chain(operand_reads(b)).collect(),
-        Rvalue::Aggregate(_, operands) | Rvalue::Number(_, _, operands) => {
+        Rvalue::Aggregate(_, operands) | Rvalue::Number(_, _, operands, _) => {
             operands.iter().flat_map(operand_reads).collect()
         }
         Rvalue::Closure(_, env) => operand_reads(env).collect(),
@@ -93,7 +93,7 @@ pub(super) fn place_reads(place: &Place) -> impl Iterator<Item = Local> + '_ {
 /// The locals a place's indexes read.
 fn index_reads(place: &Place) -> impl Iterator<Item = Local> + '_ {
     place.projection.iter().filter_map(|step| match step {
-        Projection::Index(at) => Some(*at),
+        Projection::Index(at, _) => Some(*at),
         _ => None,
     })
 }

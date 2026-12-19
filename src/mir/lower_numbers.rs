@@ -33,6 +33,7 @@ impl Lowerer<'_> {
         if self.checked.callees.contains_key(&call.id) || !self.checked_ty(base).is_numeric() {
             return None;
         }
+        let at = name.span.start;
         let name = name.name.as_str();
         let conversion = match name {
             "try_into" => Some(Conversion::TryInto),
@@ -69,7 +70,7 @@ impl Lowerer<'_> {
             }
         };
         let all: Vec<&Expr> = std::iter::once(base).chain(args).collect();
-        Some(self.number(call, op, &all))
+        Some(self.number(call, (op, at), &all))
     }
 
     /// `f64.from_bits(b)` or `f32.from_bits(b)`, when `callee` names one.
@@ -80,11 +81,13 @@ impl Lowerer<'_> {
             _ => FloatTy::F64,
         };
         let all: Vec<&Expr> = args.iter().collect();
-        Some(self.number(call, NumberOp::FromBits(float), &all))
+        // Never panics, so it has no place to name.
+        Some(self.number(call, (NumberOp::FromBits(float), 0), &all))
     }
 
-    /// The `Number` rvalue of `op` on `operands`, the first's type given.
-    fn number(&mut self, call: &Expr, op: NumberOp, operands: &[&Expr]) -> Value {
+    /// The `Number` rvalue of `op` on `operands`, the first's type given,
+    /// its method's name at offset `at`.
+    fn number(&mut self, call: &Expr, (op, at): (NumberOp, usize), operands: &[&Expr]) -> Value {
         let Some(first) = operands.first() else {
             return Err(unsupported("a number method without a receiver", call.span));
         };
@@ -97,6 +100,6 @@ impl Lowerer<'_> {
             };
             values.push(value);
         }
-        Ok(Some(self.temp(ty, Rvalue::Number(op, of, values))))
+        Ok(Some(self.temp(ty, Rvalue::Number(op, of, values, at))))
     }
 }

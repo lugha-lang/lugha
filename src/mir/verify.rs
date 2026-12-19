@@ -440,7 +440,7 @@ mod tests {
             signed: true,
         };
         let zero = Operand::Const(Const::Int(0, int));
-        let slice = Rvalue::Slice(Operand::local(Local(2)), zero.clone(), zero);
+        let slice = Rvalue::Slice(Operand::local(Local(2)), zero.clone(), zero, 0);
         let b = body(
             3,
             vec![block(

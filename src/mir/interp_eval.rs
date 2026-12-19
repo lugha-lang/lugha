@@ -102,7 +102,7 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
             let value = read(frame, heap, a)?;
             super::interp_interfaces::holds(heap, &value, ty)
         }
-        Rvalue::Slice(s, from, to) => {
+        Rvalue::Slice(s, from, to, _) => {
             let (s, from, to) = (
                 read(frame, heap, s)?,
                 read(frame, heap, from)?,
@@ -142,7 +142,7 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
             super::interp_debug::debug(&value, ty, shapes, heap, &mut text)?;
             Ok(heap.alloc(Contents::Text(Rc::from(text))))
         }
-        Rvalue::Number(op, of, ops) => {
+        Rvalue::Number(op, of, ops, _) => {
             let args = ops
                 .iter()
                 .map(|o| read(frame, heap, o))
@@ -154,24 +154,24 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
             Some(last) if *boxed => Ok(Value::Variant(1, vec![heap.alloc(Contents::Boxed(last))])),
             Some(last) => Ok(Value::Variant(1, vec![last])),
         },
-        Rvalue::Unary(UnOp::Not, _, a) => match read(frame, heap, a)? {
+        Rvalue::Unary(UnOp::Not, _, a, _) => match read(frame, heap, a)? {
             Value::Bool(b) => Ok(Value::Bool(!b)),
             other => Err(Stop::Bug(format!("`!` on {other:?}"))),
         },
         // In two's complement, `!n` is `-n - 1` at any width.
-        Rvalue::Unary(UnOp::BitNot, ty, a) => match read(frame, heap, a)? {
+        Rvalue::Unary(UnOp::BitNot, ty, a, _) => match read(frame, heap, a)? {
             Value::Int(n) => {
                 let ty = int(ty)?;
                 Ok(Value::Int(if ty.signed { !n } else { ty.max() - n }))
             }
             other => Err(Stop::Bug(format!("`~` on {other:?}"))),
         },
-        Rvalue::Unary(UnOp::Neg, ty, a) => match read(frame, heap, a)? {
+        Rvalue::Unary(UnOp::Neg, ty, a, _) => match read(frame, heap, a)? {
             Value::Float(x, float) => Ok(Value::Float(-x, float)),
             Value::Int(n) => fit(-n, int(ty)?).ok_or_else(overflow),
             other => Err(Stop::Bug(format!("`-` on {other:?}"))),
         },
-        Rvalue::Binary(op, ty, a, b) => {
+        Rvalue::Binary(op, ty, a, b, _) => {
             let (x, y) = (read(frame, heap, a)?, read(frame, heap, b)?);
             let value = binary(*op, ty, &x, &y, heap)?;
             let constants = matches!((a, b), (Operand::Const(_), Operand::Const(_)));
@@ -207,7 +207,7 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
                 Aggregate::Array | Aggregate::Env(..) => heap.alloc(Contents::Items(parts)),
             })
         }
-        Rvalue::Repeat(value, count) => {
+        Rvalue::Repeat(value, count, _) => {
             let item = read(frame, heap, value)?;
             match read(frame, heap, count)? {
                 Value::Int(n) if n >= 0 => {

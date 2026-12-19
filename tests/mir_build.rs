@@ -22,13 +22,21 @@ use cli::{TempDir, lughac, text};
 use lugha::driver::{FromMir, build_from_mir};
 use support::runner::{Mode, discover, format_malformed};
 
-/// Concurrency cases whose report names a place the MIR's build doesn't
-/// give yet, so it says `1:1`: a `@caller_location` function's panic
-/// (`unwrap`), as the MIR passes no caller's place, and an index out of
-/// bounds, as the MIR's indexing carries no place.
+/// Cases whose report names a place the MIR's build doesn't give yet: a
+/// `@caller_location` function's panic (`unwrap`, `assert`, a located
+/// function's own `panic`) reports `1:1` or no place, as the MIR passes no
+/// caller's place.
 const NO_PLACE: &[&str] = &[
     "concurrency/actors/panic_reaches_caller.la",
-    "concurrency/deadlines/shield_panic.la",
+    "errors/caller_location/method.la",
+    "errors/caller_location/objective.la",
+    "errors/caller_location/prelude.la",
+    "patterns/unwrapping/err.la",
+    "patterns/unwrapping/unwrap.la",
+    "text/printing_anything/anything.la",
+    "tooling/lughac_test/assert_fails.la",
+    "tooling/lughac_test/assert_ne.la",
+    "tooling/lughac_test/assertions.la",
 ];
 
 #[test]
@@ -84,12 +92,11 @@ fn programs_compiled_from_the_mir_match_the_compiled_ones() {
             let (out, code, mir_rc, err) =
                 run(&exe, workdir, &case.extras.args, &case.extras.stdin);
             // What a panic or a deadlock report says, places included; the
-            // counting reports follow it. Only the concurrency cases yet:
-            // the MIR's arithmetic and indexing carry no places, and a
-            // warning is printed by the build, not the program.
+            // counting reports follow it. A warning is printed by the
+            // build, not the program, so isn't looked for.
             if let Some(want) = stderr
                 .as_ref()
-                .filter(|_| case.name.starts_with("concurrency/"))
+                .filter(|want| !want.starts_with(b"warning"))
                 .filter(|_| !NO_PLACE.contains(&case.name.as_str()))
                 && !err.contains(&text(want))
             {

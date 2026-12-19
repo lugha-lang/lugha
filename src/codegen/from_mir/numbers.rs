@@ -52,20 +52,19 @@ fn conversion(how: Conversion) -> &'static str {
 }
 
 impl<'ctx> Emitter<'_, 'ctx> {
-    /// `op` on `args`, the receiver first, of the checker's type `of`.
+    /// `op` on `args`, the receiver first, of the checker's type `of`; a
+    /// conversion's panic names offset `at`.
     pub(super) fn number(
         &mut self,
         op: &NumberOp,
-        args: &[Operand],
+        (args, at): (&[Operand], usize),
         dest: &Type,
     ) -> BasicValueEnum<'ctx> {
         let values: Vec<BasicValueEnum> = args.iter().map(|a| self.operand(a)).collect();
         match op {
             NumberOp::Convert(how, _) => {
                 let from = self.operand_type(&args[0]);
-                // The MIR gives no place: a rounding's panic names the
-                // file's start, as an operator's does.
-                (self.l).conversion_of(values[0], (&from, dest), conversion(*how), 0)
+                (self.l).conversion_of(values[0], (&from, dest), conversion(*how), at)
             }
             NumberOp::ToBits => {
                 let from = self.operand_type(&args[0]);

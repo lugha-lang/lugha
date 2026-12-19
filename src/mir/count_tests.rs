@@ -318,7 +318,7 @@ fn a_block_whose_panics_hold_different_values_is_rejected() {
             },
         ))
     };
-    let read = Statement::Assign(Place::local(Local(2)), Rvalue::Repeat(int(1), int(1)));
+    let read = Statement::Assign(Place::local(Local(2)), Rvalue::Repeat(int(1), int(1), 0));
     let body = two_strings(vec![
         Block {
             statements: vec![make(1), read.clone(), make(3), read, release(), unit()],

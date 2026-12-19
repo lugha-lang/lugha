@@ -64,7 +64,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
     pub(super) fn rvalue(&mut self, rvalue: &Rvalue, dest: &Type) -> BasicValueEnum<'ctx> {
         match rvalue {
             Rvalue::Use(a) => self.operand(a),
-            Rvalue::Binary(op, _, a, b) => {
+            Rvalue::Binary(op, _, a, b, at) => {
                 let ty = self.operand_type(a);
                 let (a, b) = (self.operand(a), self.operand(b));
                 let op = ast_op(*op);
@@ -78,11 +78,10 @@ impl<'ctx> Emitter<'_, 'ctx> {
                     | ast::BinOp::Le
                     | ast::BinOp::Gt
                     | ast::BinOp::Ge => self.l.compare(op, ty, a, b).into(),
-                    // No place yet: a panic points at the start of the file.
-                    _ => self.l.arithmetic(op, ty, a, b, 0),
+                    _ => self.l.arithmetic(op, ty, a, b, *at),
                 }
             }
-            Rvalue::Unary(op, _, a) => {
+            Rvalue::Unary(op, _, a, at) => {
                 let ty = self.operand_type(a);
                 let value = self.operand(a);
                 let builder = &self.l.builder;
@@ -94,7 +93,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
                     // Checked `0 - x`: negating the minimum overflows.
                     UnOp::Neg => {
                         let zero = llvm_type(self.l.context, &ty).const_zero();
-                        self.l.arithmetic(ast::BinOp::Sub, ty, zero, value, 0)
+                        self.l.arithmetic(ast::BinOp::Sub, ty, zero, value, *at)
                     }
                     UnOp::Not | UnOp::BitNot => builder
                         .build_not(value.into_int_value(), "not")
@@ -144,7 +143,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
                     .expect(POSITIONED);
                 pair.into_struct_value().into()
             }
-            Rvalue::Repeat(value, count) => self.repeat(value, count, dest),
+            Rvalue::Repeat(value, count, at) => self.repeat(value, (count, *at), dest),
             Rvalue::Len(place) => self.len(place),
             Rvalue::Pop(place, boxed) => self.pop(place, *boxed),
             Rvalue::RefNew(value) => self.ref_new(value, dest),
@@ -164,7 +163,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 let (a, b) = (self.operand(a), self.operand(b));
                 self.l.string_binary(ast::BinOp::Add, a, b)
             }
-            Rvalue::Number(op, _, args) => self.number(op, args, dest),
+            Rvalue::Number(op, _, args, at) => self.number(op, (args, *at), dest),
             Rvalue::Same(a, b) => self.same(a, b),
             // A new box holding the value, whose holder it takes over,
             // paired with the table.

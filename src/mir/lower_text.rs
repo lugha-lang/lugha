@@ -22,7 +22,7 @@ impl Lowerer<'_> {
     pub fn string_binary(&mut self, op: BinOp, a: Operand, b: Operand) -> Operand {
         match op {
             BinOp::Add => self.temp(Ty::Str, Rvalue::Concat(a, b)),
-            _ => self.temp(Ty::Bool, Rvalue::Binary(op, Ty::Str, a, b)),
+            _ => self.temp(Ty::Bool, Rvalue::Binary(op, Ty::Str, a, b, 0)),
         }
     }
 

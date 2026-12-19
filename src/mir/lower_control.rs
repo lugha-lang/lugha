@@ -64,8 +64,11 @@ impl Lowerer<'_> {
                 }
             }
             StmtKind::Assign {
-                op, place, value, ..
-            } => self.assign_stmt(*op, place, value)?,
+                op,
+                op_span,
+                place,
+                value,
+            } => self.assign_stmt((*op, op_span.start), place, value)?,
             StmtKind::Expr { expr, .. } => {
                 self.expr(expr)?;
             }
@@ -141,8 +144,14 @@ impl Lowerer<'_> {
         Ok(())
     }
 
-    /// `place = v` or `place op= v`: a local, or a field or element in one.
-    fn assign_stmt(&mut self, op: AssignOp, place: &Expr, value: &Expr) -> Result<(), Unsupported> {
+    /// `place = v` or `place op= v`, the operator written at offset `at`:
+    /// a local, or a field or element in one.
+    fn assign_stmt(
+        &mut self,
+        (op, at): (AssignOp, usize),
+        place: &Expr,
+        value: &Expr,
+    ) -> Result<(), Unsupported> {
         let op = match op {
             AssignOp::Assign => None,
             AssignOp::Add => Some(BinOp::Add),
@@ -206,7 +215,7 @@ impl Lowerer<'_> {
                     // `s += t` is `s = s + t`, and `xs += ys` likewise.
                     Rvalue::Concat(current, value)
                 } else {
-                    Rvalue::Binary(op, ty, current, value)
+                    Rvalue::Binary(op, ty, current, value, at)
                 }
             }
         };
@@ -296,7 +305,7 @@ impl Lowerer<'_> {
         let test = if inclusive { BinOp::Le } else { BinOp::Lt };
         self.assign_local(
             more,
-            Rvalue::Binary(test, ty.clone(), counter_op.clone(), limit_op.clone()),
+            Rvalue::Binary(test, ty.clone(), counter_op.clone(), limit_op.clone(), 0),
         );
         let (inside, step, exit) = (self.block(), self.block(), self.block());
         self.terminate(Terminator::Branch {
@@ -319,7 +328,7 @@ impl Lowerer<'_> {
             let at_end = self.local(Ty::Bool, None);
             self.assign_local(
                 at_end,
-                Rvalue::Binary(BinOp::Eq, ty.clone(), counter_op.clone(), limit_op),
+                Rvalue::Binary(BinOp::Eq, ty.clone(), counter_op.clone(), limit_op, 0),
             );
             let add = self.block();
             self.terminate(Terminator::Branch {
@@ -329,9 +338,10 @@ impl Lowerer<'_> {
             });
             self.enter(add);
         }
-        // Can't overflow: the head's test held, and `..=` left at `end`.
+        // Can't overflow, so it has no place to name: the head's test
+        // held, and `..=` left at `end`.
         let one = Operand::Const(Const::Int(1, int));
-        self.assign_local(counter, Rvalue::Binary(BinOp::Add, ty, counter_op, one));
+        self.assign_local(counter, Rvalue::Binary(BinOp::Add, ty, counter_op, one, 0));
         self.goto(head);
         self.enter(exit);
         Ok(())
