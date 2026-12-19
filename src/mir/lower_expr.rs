@@ -363,17 +363,20 @@ impl Lowerer<'_> {
         let Some(mut message) = self.expr(message)? else {
             return Ok(None);
         };
-        // Compiled code reports where the panic was written.
-        if !self.located {
-            let place = self.place_text(call.span.start);
-            message = match message {
-                Operand::Const(Const::Str(text)) => Operand::Const(Const::Str(text + &place)),
-                message => {
-                    let place = Operand::Const(Const::Str(place));
-                    self.temp(Ty::Str, Rvalue::Concat(message, place))
-                }
-            };
-        }
+        // Compiled code reports where the panic was written, or in a
+        // `@caller_location` function its caller's place.
+        message = match (self.located, message) {
+            (Some(place), message) => {
+                self.temp(Ty::Str, Rvalue::Concat(message, Operand::local(place)))
+            }
+            (None, Operand::Const(Const::Str(text))) => {
+                Operand::Const(Const::Str(text + &self.place_text(call.span.start)))
+            }
+            (None, message) => {
+                let place = Operand::Const(Const::Str(self.place_text(call.span.start)));
+                self.temp(Ty::Str, Rvalue::Concat(message, place))
+            }
+        };
         self.terminate(Terminator::Panic(message));
         Ok(None)
     }

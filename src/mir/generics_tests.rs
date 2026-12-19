@@ -77,7 +77,42 @@ fn a_panic_reports_where_it_was_written_unless_its_caller_does() {
         text.contains("panic const \"boom at test.la:4:9\""),
         "{text}"
     );
-    // `unwrap` reports its caller's place, which the MIR doesn't pass yet.
-    let unwrap = text.split("unwrap").nth(1).expect("`unwrap` is lowered");
-    assert!(!unwrap.contains(" at test.la"), "{text}");
+    // `unwrap` reports its caller's place: its name's.
+    assert!(
+        text.contains("call $prelude.$option.unwrap<i64>(_3, const \" at test.la:6:23\")"),
+        "{text}"
+    );
+}
+
+const LOCATED: &str = "@caller_location\nfun positive(n: i64): i64 {\n    if n <= 0 {\n        panic(\"{n} isn't positive\");\n    }\n    n\n}\n\n@caller_location\nfun checked(n: i64): i64 = positive(n);\n\nfun main(console: Console) {\n    console.println(positive(3));\n    console.println(checked(-1));\n}\n";
+
+#[test]
+fn a_marked_function_takes_its_callers_place_and_passes_it_on() {
+    let text = crate::mir::print(&bodies(LOCATED));
+    for want in [
+        // The hidden place comes last, and the panic adds it.
+        "fun positive(_1: i64, _2: string): i64",
+        "concat _5, _2",
+        // A marked caller passes on the place it was given.
+        "fun checked(_1: i64, _2: string): i64",
+        "call positive(_1, _2)",
+        // An unmarked one passes its call's.
+        "call positive(const 3, const \" at test.la:13:21\")",
+        "call checked(const -1, const \" at test.la:14:21\")",
+    ] {
+        assert!(text.contains(want), "{want} in {text}");
+    }
+}
+
+#[test]
+fn the_interpreter_reports_the_first_unmarked_caller() {
+    let program = bodies(LOCATED);
+    let mut out = Vec::new();
+    let stop = crate::mir::run(&program, &mut out, Default::default());
+    assert_eq!(out, b"3\n");
+    let want = "-1 isn't positive at test.la:14:21";
+    assert!(
+        matches!(&stop, Err(crate::mir::Stop::Panic(m)) if m == want),
+        "{stop:?}"
+    );
 }

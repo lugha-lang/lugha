@@ -233,6 +233,8 @@ impl Lowerer<'_> {
             return Some(Err(unsupported("a call of a generic method", call.span)));
         };
         let receiver = receiver.filter(|_| callable.decl.receiver.is_some());
+        // A method reports its name's place to a `@caller_location` one.
+        self.call_place = Some(name.span.start);
         Some(self.call_instance(call, key, instance, receiver, rest))
     }
 
@@ -325,6 +327,15 @@ impl Lowerer<'_> {
             };
             counts.push((i, super::count::holds_counts(&ty, self.checked)));
             operands.push(self.settle(value, &all[i + 1..], ty));
+        }
+        // A `@caller_location` callee gets this call's place, or the
+        // place this function was given when it is one too.
+        let at = self.call_place.take().unwrap_or(call.span.start);
+        if self.checked.located.contains(&key) {
+            operands.push(match self.located {
+                Some(place) => Operand::local(place),
+                None => Operand::Const(super::Const::Str(self.place_text(at))),
+            });
         }
         let instance = (key, targs);
         let callee = self.direct(name, instance, &counts);

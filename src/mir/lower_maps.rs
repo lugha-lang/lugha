@@ -168,12 +168,10 @@ impl Lowerer<'_> {
             index: 0,
             boxed: self.boxed(&result, &Type::String),
         }));
-        let message = if self.located {
-            message
-        } else {
-            let text = Operand::Const(super::Const::Str(self.place_text(open)));
-            self.temp(Ty::Str, Rvalue::Concat(message, text))
-        };
+        // Its own `[`, even in a `@caller_location` function, as compiled
+        // code reports it.
+        let text = Operand::Const(super::Const::Str(self.place_text(open)));
+        let message = self.temp(Ty::Str, Rvalue::Concat(message, text));
         self.terminate(Terminator::Panic(message));
         self.enter(pass);
         let ok = self.concrete(&ok);

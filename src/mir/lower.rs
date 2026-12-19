@@ -49,9 +49,6 @@ pub fn lower(
         let callable = &funs[&key];
         let decl = callable.decl;
         let mut lowerer = Lowerer::new(checked, &funs, sources);
-        // A `@caller_location` function's panics report its caller's
-        // place, which the MIR doesn't pass yet.
-        lowerer.located = checked.located.contains(&key);
         // A method's block's parameters come first, then its own.
         let params = callable.block.iter().cloned();
         let params = params.chain(decl.type_params.iter().map(|p| p.name.name.clone()));
@@ -66,7 +63,9 @@ pub fn lower(
             lowerer.kept = checked.keeps_any_type[&key].clone();
         }
         lowerer.name = name.clone();
-        let body = lowerer.function(&name, decl, receiver)?;
+        // A `@caller_location` function's caller's place comes last.
+        let located = checked.located.contains(&key);
+        let body = lowerer.function(&name, decl, (receiver, located))?;
         // The interpreter hands `main` a `Console`, the root scope and
         // the program's arguments; the other capabilities `main` may take
         // are interface values, which the interpreter refuses to make.
@@ -118,8 +117,13 @@ pub(super) struct Lowerer<'a> {
     pub funs: &'a HashMap<String, super::lower_calls::Callable<'a>>,
     /// Every module's file and text, for the places panics report.
     pub sources: &'a [crate::modules::Module],
-    /// A `@caller_location` function, whose panics report no place here.
-    pub located: bool,
+    /// In a `@caller_location` function, its hidden last parameter: the
+    /// place of the call that reached it, as ` at file:line:col`, which
+    /// its panics report.
+    pub located: Option<Local>,
+    /// The offset a call being lowered reports to a `@caller_location`
+    /// callee, when not the call's own: a method's name.
+    pub call_place: Option<usize>,
     pub locals: Vec<LocalDecl>,
     /// Blocks being built: a block gets its terminator when it ends.
     pub blocks: Vec<(Vec<Statement>, Option<Terminator>)>,
@@ -186,6 +190,9 @@ pub(super) struct Lowerer<'a> {
 /// The suffix of an owning instance's name (`insert.$own`).
 pub(super) const OWN: &str = ".$own";
 
+/// The name of a `@caller_location` function's hidden last parameter.
+pub(super) const PLACE: &str = "$place";
+
 impl<'a> Lowerer<'a> {
     pub(super) fn new(
         checked: &'a Checked,
@@ -196,7 +203,8 @@ impl<'a> Lowerer<'a> {
             checked,
             funs,
             sources,
-            located: false,
+            located: None,
+            call_place: None,
             locals: Vec::new(),
             blocks: Vec::new(),
             current: None,
@@ -226,12 +234,13 @@ impl<'a> Lowerer<'a> {
         }
     }
 
-    /// Lowers function `decl`, whose key is `key`.
+    /// Lowers function `decl`, whose body is named `key`, `located` when
+    /// it takes its caller's place.
     fn function(
         &mut self,
         key: &str,
         decl: &FunDecl,
-        receiver: Option<Type>,
+        (receiver, located): (Option<Type>, bool),
     ) -> Result<Body, Unsupported> {
         let ret = match &decl.ret {
             Some(t) => {
@@ -261,7 +270,11 @@ impl<'a> Lowerer<'a> {
                 None => {}
             }
         }
-        let params = decl.params.len() + usize::from(decl.receiver.is_some());
+        let mut params = decl.params.len() + usize::from(decl.receiver.is_some());
+        if located {
+            self.located = Some(self.local(Ty::Str, Some(PLACE.into())));
+            params += 1;
+        }
         self.body_of(&decl.body, key, params as u32, mutable)
     }
 
