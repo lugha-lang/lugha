@@ -281,11 +281,11 @@ fn a_panic_from_the_mir_names_its_place() {
 
 #[test]
 fn what_isnt_compiled_yet_stops_the_build() {
-    let source = "fun main(console: Console) {\n    let r = Ref.new(1);\n    let w = Weak.new(r);\n    console.println(1);\n}\n";
+    let source = "extern fun labs(n: i64): i64;\nfun main(console: Console) {\n    console.println(labs(-3));\n}\n";
     let dir = TempDir::with(&[("words.la", source.as_bytes())]);
     let out = lughac(&dir.0, &["build", "--via=mir", "words.la", "-o", "words"]);
     assert!(
-        text(&out.stderr).contains("not compiled from the MIR yet: a value of type weak reference"),
+        text(&out.stderr).contains("unsupported in MIR: a call of `labs`"),
         "{}",
         text(&out.stderr)
     );

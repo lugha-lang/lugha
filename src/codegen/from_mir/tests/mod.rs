@@ -88,14 +88,6 @@ pub(super) fn function<'a>(ir: &'a str, name: &str) -> &'a str {
     &ir[start..end]
 }
 
-/// Why `src` isn't compiled from the MIR.
-pub(super) fn gap(src: &str) -> String {
-    match compiled(src) {
-        Err(CodegenError::NotFromMir(what)) => what,
-        other => panic!("{src:?} compiled: {other:?}"),
-    }
-}
-
 #[test]
 fn integer_arithmetic_is_checked_and_panics() {
     let ir = ir("fun add(a: i32, b: i32): i32 = a + b;\nfun main(): i32 { add(2, 3) }");
@@ -150,12 +142,6 @@ fn printing_calls_the_runtime_as_codegen_does() {
     ] {
         assert!(main.contains(call), "{call}: {main}");
     }
-}
-
-#[test]
-fn weak_references_are_not_compiled_yet() {
-    let weak = "fun main(): i32 { let r = Ref.new(1); let w = Weak.new(r); 0 }";
-    assert_eq!(gap(weak), "a value of type weak reference");
 }
 
 #[test]

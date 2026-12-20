@@ -34,6 +34,8 @@ pub(super) fn holds_counts(ty: &Ty, checked: &Checked) -> bool {
         | Ty::Sender(_)
         | Ty::Receiver(_)
         | Ty::Ref(_)
+        // A `Weak` holds its box's weak cell, as compiled code counts it.
+        | Ty::Weak(_)
         | Ty::Resource
         | Ty::Interface(_) => true,
         Ty::Option(inner) => holds_counts(inner, checked),
@@ -51,7 +53,8 @@ fn type_counts(ty: &Type, checked: &Checked, visiting: &mut Vec<String>) -> bool
         | Type::Task(_)
         | Type::Actor(..)
         | Type::Chan(..)
-        | Type::Ref(_) => true,
+        | Type::Ref(_)
+        | Type::Weak(_) => true,
         // A folder or a socket's cell, as compiled code counts it.
         Type::Handle(key) => key == crate::check::RESOURCE,
         Type::Option(inner) => type_counts(inner, checked, visiting),

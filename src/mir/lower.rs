@@ -124,6 +124,9 @@ pub(super) struct Lowerer<'a> {
     /// The offset a call being lowered reports to a `@caller_location`
     /// callee, when not the call's own: a method's name.
     pub call_place: Option<usize>,
+    /// Whether the program may make a box the cycle collector looks at,
+    /// once asked.
+    pub makes_cells: Option<bool>,
     pub locals: Vec<LocalDecl>,
     /// Blocks being built: a block gets its terminator when it ends.
     pub blocks: Vec<(Vec<Statement>, Option<Terminator>)>,
@@ -205,6 +208,7 @@ impl<'a> Lowerer<'a> {
             sources,
             located: None,
             call_place: None,
+            makes_cells: None,
             locals: Vec::new(),
             blocks: Vec::new(),
             current: None,

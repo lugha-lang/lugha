@@ -87,6 +87,16 @@ impl<'ctx> Lowerer<'ctx> {
         };
         let box_ty = Type::Ref(inner.clone());
         let box_ptr = self.get(&args[0], &box_ty)?;
+        Ok(self.weak_new_value(box_ptr, &inner))
+    }
+
+    /// `Weak.new(r)` of box `box_ptr`, holding a `contents`: its cell, held
+    /// once more for the new `Weak`.
+    pub(super) fn weak_new_value(
+        &mut self,
+        box_ptr: BasicValueEnum<'ctx>,
+        contents: &Type,
+    ) -> BasicValueEnum<'ctx> {
         let new = self.runtime(
             "lugha_rt_weak_new",
             &[Type::String, Type::I64],
@@ -95,8 +105,8 @@ impl<'ctx> Lowerer<'ctx> {
         let slot = self
             .context
             .i64_type()
-            .const_int(self.weak_slot(&inner), false);
-        Ok(self.call_basic(new, &[box_ptr, slot.into()], "weak"))
+            .const_int(self.weak_slot(contents), false);
+        self.call_basic(new, &[box_ptr, slot.into()], "weak")
     }
 
     /// `w.get()`: `Some` box, held for the caller, or `None` once freed.
@@ -107,10 +117,20 @@ impl<'ctx> Lowerer<'ctx> {
     ) -> Result<Value<'ctx>, CodegenError> {
         let weak_ty = Type::Weak(Box::new(inner.clone()));
         let cell = self.get(base, &weak_ty)?;
+        Ok(Value::Val(self.weak_get_value(cell, inner)))
+    }
+
+    /// `w.get()` of the `Weak` `cell` to a box holding an `inner`: `Some`
+    /// box, held for the caller, or `None` once freed.
+    pub(super) fn weak_get_value(
+        &mut self,
+        cell: BasicValueEnum<'ctx>,
+        inner: &Type,
+    ) -> BasicValueEnum<'ctx> {
         let get = self.runtime("lugha_rt_weak_get", &[Type::String], Some(Type::String));
         let box_ptr = self.call_basic(get, &[cell], "box").into_pointer_value();
         let option = Type::Option(Box::new(Type::Ref(Box::new(inner.clone()))));
-        Ok(Value::Val(self.nullable_option(box_ptr, &option)))
+        self.nullable_option(box_ptr, &option)
     }
 
     /// `option`, an `Option` of a pointer: `None` for null, else `Some`.

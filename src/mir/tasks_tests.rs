@@ -376,3 +376,19 @@ fn a_typed_scope_fails_with_the_error_itself() {
                } }\n}\n";
     assert_eq!(ran(src), ("download: net timeout\n".into(), 0));
 }
+
+#[test]
+fn loops_tick_where_the_cycle_collector_may_have_boxes_to_look_at() {
+    let looped = |kept: &str| {
+        let src = format!(
+            "struct Node {{ next: Option<Ref<Node>> }}\n\
+             fun main(console: Console) {{\n\
+             let mut i = 0;\n\
+             while i < 3 {{ let n = Ref.new({kept}); i += 1; }}\n\
+             console.println(i);\n}}\n"
+        );
+        print(&bodies(&src)).contains("tick -> bb")
+    };
+    assert!(looped("Node { next: None }"));
+    assert!(!looped("i"));
+}

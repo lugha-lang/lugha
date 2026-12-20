@@ -165,3 +165,22 @@ fn release_except_through_a_box_checks_whether_the_box_is_shared() {
     assert!(main.contains("except.alone"), "{main}");
     assert!(main.contains("@lugha_rt_rc_set_drop("), "{main}");
 }
+
+#[test]
+fn a_weak_reference_is_made_and_read_through_the_runtime() {
+    let src = "fun main(console: Console) {\n\
+               let r = Ref.new(5);\n\
+               let w = Weak.new(r);\n\
+               match w.get() { .Some(k) => console.println(k.get()), .None => console.println(0) }\n\
+               console.println(w.debug());\n}";
+    let ir = ir(src);
+    let main = function(&ir, "main");
+    assert!(main.contains("call ptr @lugha_rt_weak_new("), "{main}");
+    assert!(main.contains("call ptr @lugha_rt_weak_get("), "{main}");
+    // A box a weak reference may point at carries its cell's word.
+    assert!(
+        ir.contains("@lugha_rt_rc_alloc(i64 16, ptr @lugha_rc_drop_wbox_i64)"),
+        "{ir}"
+    );
+    assert!(ir.contains(r#"c"Weak(\E2\80\A6)\00""#), "{ir}");
+}

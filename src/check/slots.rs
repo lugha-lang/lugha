@@ -1,5 +1,6 @@
 //! Enum payload slots: whether a bare name in a
-//! payload pattern names a variant, and which slots are stored indirectly.
+//! payload pattern names a variant, and which slots are stored indirectly;
+//! and which `Ref` boxes may close a cycle.
 
 use super::{Enums, Structs, Type};
 
@@ -50,6 +51,55 @@ pub fn indirect_slot(owner: &Type, slot: &Type, structs: &Structs, enums: &Enums
         seen.push(ty);
     }
     false
+}
+
+/// True if a value of type `contents`, held in a `Ref`, can lead back to a
+/// `Ref`: through fields, payloads, elements, `Option`s and tuples, or a
+/// function or interface value, whose type doesn't show what it holds.
+/// Such a box is made with the runtime's cell count, so its task's cycle
+/// collector sees it.
+pub fn cycle_prone(contents: &Type, structs: &Structs, enums: &Enums) -> bool {
+    reaches_ref(contents, structs, enums, &mut Vec::new())
+}
+
+/// True if the program, by its expressions' `types`, may make a cell: a
+/// `Ref` of a cycle-prone type, or of a type parameter, which an instance
+/// may fill with one. Such a program counts down to its scheduling points,
+/// where collection runs, even without tasks.
+pub fn makes_cells(types: &[Type], structs: &Structs, enums: &Enums) -> bool {
+    types.iter().any(|ty| match ty {
+        Type::Ref(inner) => matches!(**inner, Type::Param(_)) || cycle_prone(inner, structs, enums),
+        _ => false,
+    })
+}
+
+fn reaches_ref(ty: &Type, structs: &Structs, enums: &Enums, path: &mut Vec<String>) -> bool {
+    match ty {
+        Type::Ref(_) | Type::Fun(..) | Type::Own(_) | Type::Interface(..) => true,
+        Type::Array(element) => reaches_ref(element, structs, enums, path),
+        Type::Struct(..) | Type::Enum(..) | Type::Option(_) => {
+            let name = ty.to_string();
+            // A type leading back to itself adds nothing new on the way.
+            if path.contains(&name) {
+                return false;
+            }
+            path.push(name.clone());
+            let parts: Vec<Type> = match ty {
+                Type::Struct(..) => structs
+                    .get(&name)
+                    .map(|fields| fields.iter().map(|(_, t)| t.clone()).collect())
+                    .unwrap_or_default(),
+                Type::Option(inner) => vec![(**inner).clone()],
+                _ => enums[&name].iter().flat_map(|(_, p)| p.clone()).collect(),
+            };
+            let reaches = parts.iter().any(|p| reaches_ref(p, structs, enums, path));
+            path.pop();
+            reaches
+        }
+        // Numbers, strings, `()`, handles, and what crosses between tasks
+        // (channel ends, tasks, actors), which can never hold a `Ref`.
+        _ => false,
+    }
 }
 
 #[cfg(test)]

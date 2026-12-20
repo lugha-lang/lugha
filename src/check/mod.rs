@@ -186,7 +186,7 @@ pub use partial::{Name, Partial, Target, check_partial};
 pub use refs::REF_NEW;
 pub use results::RESULT;
 pub use signatures::Sig;
-pub use slots::{indirect_slot, slot_names_variant};
+pub use slots::{cycle_prone, indirect_slot, makes_cells, slot_names_variant};
 pub use templates::exact as template_exact;
 pub use tuples::elements as tuple_elements;
 pub use types::{End, Enums, FunOrigin, OwnFun, Structs, Type};

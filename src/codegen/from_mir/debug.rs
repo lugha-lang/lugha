@@ -49,6 +49,8 @@ impl Forms<'_> {
             }
             Ty::Task(_) => l.string_literal("<task>").into(),
             Ty::Sender(_) | Ty::Receiver(_) => l.string_literal("<chan>").into(),
+            // A `Weak` never shows its box: it may be gone.
+            Ty::Weak(_) => l.string_literal("Weak(…)").into(),
             // A resource shows only what it is.
             Ty::Resource => {
                 let shown = format!("<{}>", crate::check::RESOURCE);

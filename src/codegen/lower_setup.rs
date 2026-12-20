@@ -67,7 +67,7 @@ impl<'ctx> Lowerer<'ctx> {
             // program that may make cells counts down too.
             uses_weak: super::weak::uses_weak(&checked.types),
             uses_tasks: checked.uses_tasks
-                || super::cycles::makes_cells(&checked.types, &checked.structs, &checked.enums),
+                || crate::check::makes_cells(&checked.types, &checked.structs, &checked.enums),
             presets: HashMap::new(),
             closure_fns: HashMap::new(),
             c_params: super::c_ints::settled_plans(&checked.c_params, target),

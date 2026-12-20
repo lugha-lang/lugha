@@ -383,3 +383,15 @@ fn a_place_assigned_its_own_value_changes_nothing() {
                console.println(xs.len); }";
     assert_eq!(crate::mir::test_util::ran(src), ("3\n".into(), 0));
 }
+
+#[test]
+fn a_weak_reference_is_counted_and_let_go() {
+    let src = "fun main(console: Console) { let r = Ref.new(1); let w = Weak.new(r); \
+               let v = w; console.println(v.get().is_some()); }";
+    let printed = print(&bodies(src));
+    for pin in ["let _6: Weak<i64>  // v", "_7 = weak_get _6; release _6;"] {
+        assert!(printed.contains(pin), "{pin} in\n{printed}");
+    }
+    // `r`'s last use made `w`, so its box is gone.
+    assert_eq!(ran(src), ("false\n".into(), 0));
+}

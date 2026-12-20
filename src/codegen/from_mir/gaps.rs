@@ -62,7 +62,9 @@ fn in_rvalue(rvalue: &Rvalue, types: &Types) -> Option<String> {
         Rvalue::Repeat(a, b, _) => in_operand(a).or_else(|| in_operand(b)),
         Rvalue::Len(place) => in_place(place),
         Rvalue::Pop(place, _) => written(place),
-        Rvalue::RefNew(a) | Rvalue::RefGet(a) => in_operand(a),
+        Rvalue::RefNew(a) | Rvalue::RefGet(a) | Rvalue::WeakNew(a) | Rvalue::WeakGet(a) => {
+            in_operand(a)
+        }
         Rvalue::Aggregate(Aggregate::Env(..), parts) => parts.iter().find_map(in_operand),
         Rvalue::Closure(_, env) => in_operand(env),
         Rvalue::Concat(a, b) => in_operand(a).or_else(|| in_operand(b)),
@@ -95,7 +97,6 @@ fn name(rvalue: &Rvalue) -> String {
 
         Rvalue::Global(_) => "constants",
         Rvalue::Closure(..) => "closures",
-        Rvalue::WeakNew(_) | Rvalue::WeakGet(_) => "weak references",
         Rvalue::Number(..) => "a number's built-in methods",
         _ => {
             // The rest by the MIR's own name for them: `Slice`, `Bytes`.
@@ -209,6 +210,7 @@ fn shown(ty: &Ty, shapes: &Shapes, types: &Types, seen: &mut Vec<String>) -> Opt
     match ty {
         Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char | Ty::Str | Ty::Unit | Ty::Fun(..) => None,
         Ty::Actor(_) | Ty::Resource | Ty::Task(_) | Ty::Sender(_) | Ty::Receiver(_) => None,
+        Ty::Weak(_) => None,
         Ty::Option(inner) | Ty::Array(inner) | Ty::Ref(inner) => shown(inner, shapes, types, seen),
         Ty::Struct(name) | Ty::Enum(name) if seen.contains(name) => None,
         Ty::Struct(name) | Ty::Enum(name) => {

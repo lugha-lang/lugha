@@ -114,6 +114,7 @@ impl Types {
             Ty::Option(inner) => Type::Option(Box::new(self.check(inner)?)),
             Ty::Array(inner) => Type::Array(Box::new(self.check(inner)?)),
             Ty::Ref(inner) => Type::Ref(Box::new(self.check(inner)?)),
+            Ty::Weak(inner) => Type::Weak(Box::new(self.check(inner)?)),
             Ty::Fun(params, ret) => {
                 let params = params
                     .iter()
@@ -145,7 +146,6 @@ impl Types {
             // A ring's writing end is laid out and counted as a channel's.
             Ty::Sender(t) => Type::Chan(crate::check::End::Send, Box::new(self.check(t)?)),
             Ty::Receiver(t) => Type::Chan(crate::check::End::Recv, Box::new(self.check(t)?)),
-            other => return Err(format!("a value of type {}", describe(other))),
         })
     }
 }
@@ -202,8 +202,6 @@ pub(super) fn describe(ty: &Ty) -> &'static str {
         Ty::Sender(_) | Ty::Receiver(_) => "channel",
         Ty::Scope => "scope",
         Ty::Interface(_) => "interface",
-        // The MIR counts no `Weak`; codegen's is a counted cell.
-        Ty::Weak(_) => "weak reference",
         _ => "resource",
     }
 }

@@ -43,7 +43,9 @@ pub enum Ty {
     Interface(String),
     /// `Ref<T>`: a counted box, which copies share and change in place.
     Ref(Box<Ty>),
-    /// `Weak<T>`: a box's handle that holds nothing, so isn't counted.
+    /// `Weak<T>`: a box's handle that holds nothing of the box, but is
+    /// counted: compiled code's is a counted cell the box empties when
+    /// freed. The interpreter's holds nothing to count.
     Weak(Box<Ty>),
     /// One of the runtime's counted resources: a folder, a socket's cell.
     Resource,

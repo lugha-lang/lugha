@@ -148,6 +148,20 @@ impl<'ctx> Emitter<'_, 'ctx> {
             Rvalue::Pop(place, boxed) => self.pop(place, *boxed),
             Rvalue::RefNew(value) => self.ref_new(value, dest),
             Rvalue::RefGet(r) => self.ref_get(r),
+            Rvalue::WeakNew(r) => {
+                let Type::Ref(inner) = self.operand_type(r) else {
+                    unreachable!("`Weak.new` takes a `Ref`")
+                };
+                let box_ptr = self.operand(r);
+                self.l.weak_new_value(box_ptr, &inner)
+            }
+            Rvalue::WeakGet(w) => {
+                let Type::Weak(inner) = self.operand_type(w) else {
+                    unreachable!("`get` reads a `Weak`")
+                };
+                let cell = self.operand(w);
+                self.l.weak_get_value(cell, &inner)
+            }
             // Built from the MIR's shapes: codegen's own helpers call the
             // derived `Debug` methods it compiles from the syntax tree.
             Rvalue::Debug(a, ty, shapes) => {
