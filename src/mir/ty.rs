@@ -51,6 +51,11 @@ pub enum Ty {
     Resource,
     /// An `extern type`'s handle, by its key: C's pointer, never counted.
     Handle(String),
+    /// A view of C's memory, by its type as the checker prints it
+    /// (`MutView<c_long>`), which keeps C's element width, and its
+    /// elements' type as Lugha sees them (`i64`): C's pointer and a count,
+    /// never counted.
+    View(String, Box<Ty>),
 }
 
 /// A float type.

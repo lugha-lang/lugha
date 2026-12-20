@@ -55,6 +55,8 @@ fn rvalue_may_panic(rvalue: &Rvalue) -> bool {
         }
         // An out-of-range `slice` panics.
         Rvalue::Unary(UnOp::Neg, Ty::Int(_), ..) | Rvalue::Repeat(..) | Rvalue::Slice(..) => true,
+        // A view's checks, and `copy_from`'s lengths, panic.
+        Rvalue::ViewOf(..) | Rvalue::CopyFrom(..) => true,
         Rvalue::Use(a)
         | Rvalue::Unary(_, _, a, _)
         | Rvalue::Cast(a, _)
@@ -84,6 +86,7 @@ fn rvalue_may_panic(rvalue: &Rvalue) -> bool {
         | Rvalue::FromBytes(a)
         | Rvalue::CharOf(a)
         | Rvalue::Address(a)
+        | Rvalue::ViewArray(a)
         | Rvalue::ToFloat(a, _)
         | Rvalue::RefNew(a)
         | Rvalue::RefGet(a)

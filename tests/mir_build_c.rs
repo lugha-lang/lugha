@@ -1,7 +1,7 @@
 //! C calls compiled from the experimental MIR (`--via=mir`) at `-O0`
 //! and `-O2`: C's strings, integers, handles and structs, pointer
-//! parameters, arrays, callbacks and `blocking` calls cross as in the
-//! default build, with the same objects left live (none) and the same
+//! parameters, arrays, callbacks and `blocking` calls cross, and views
+//! of C's memory and unions read and write it, as in the default build, with the same objects left live (none) and the same
 //! exit when C ends the program. A package's own C file takes part
 //! through a build with `-o`.
 
@@ -122,6 +122,77 @@ fun main(console: Console) {
     console.println(usleep(1000));
 }
 ";
+
+#[test]
+fn views_of_cs_memory_and_unions_from_the_mir() {
+    let src = "extern union U { a: i32, b: f64 }
+extern \"malloc\" fun c_malloc(n: u64): CPtr;
+extern fun free(p: CPtr);
+fun main(console: Console) {
+    let mut u = U { a: 7 };
+    u.b = 2.5;
+    console.println(\"{u.b} {u.debug()}\");
+    let p = c_malloc(32);
+    p.view(4, fun(v: MutView<i64>) { for i in 0..4 { v[i] = i * 10; } v[1] += 5; });
+    let total = p.view(4, fun(v: View<i64>): i64 { let mut t = 0; for x of v { t += x; } t });
+    console.println(total);
+    p.view(2, fun(v: MutView<i64>) { v.copy_from([5, 6]); });
+    console.println(p.view(4, fun(v: View<i64>) = v.slice(1, 4).to_array()).debug());
+    console.println(CPtr.null == p);
+    free(p);
+}
+";
+    runs_as_compiled(src, "2.5 <union>\n65\n[6, 20, 30]\nfalse\n");
+}
+
+/// Views that panic, each with what its message says.
+const VIEW_PANICS: [(&str, &str); 5] = [
+    (
+        "p.view(4, fun(v: View<i64>) = v[4]);",
+        "index out of bounds",
+    ),
+    ("CPtr.null.view(1, fun(v: View<i64>) = v.len);", "NULL CPtr"),
+    ("odd.view(1, fun(v: View<i64>) = v.len);", "not aligned"),
+    (
+        "p.view(4, fun(v: MutView<i64>) { v.copy_from([1]); });",
+        "copy_from",
+    ),
+    (
+        "p.view(4, fun(v: View<i64>) = v.slice(2, 5).len);",
+        "slice out of bounds",
+    ),
+];
+
+#[test]
+fn a_views_panics_match_from_the_mir() {
+    let head = "extern \"malloc\" fun c_malloc(n: u64): CPtr;\n\
+                extern fun memchr(p: CPtr, c: i32, n: u64): CPtr;\n\
+                fun main(console: Console) {\n\
+                let p = c_malloc(32);\n\
+                p.view(32, fun(v: MutView<u8>) { for i in 0..32 { v[i] = 0; } v[1] = 7; });\n\
+                let odd = memchr(p, 7, 32);\n\
+                console.println(\"made\");\n";
+    for (body, message) in VIEW_PANICS {
+        let src = format!("{head}    {body}\n}}\n");
+        let dir = TempDir::with(&[("main.la", src.as_bytes())]);
+        for [mir, default] in runs(&dir.0, "main.la") {
+            assert_eq!(
+                (mir.0.as_str(), mir.2),
+                ("made\n", Some(101)),
+                "{body}: {}",
+                mir.1
+            );
+            let panic = |stderr: &str| {
+                (stderr.lines())
+                    .find(|l| l.contains("panic"))
+                    .map(str::to_string)
+            };
+            assert!(mir.1.contains(message), "{body}: {}", mir.1);
+            assert_eq!(panic(&mir.1), panic(&default.1), "{body}");
+            assert_eq!((mir.0, mir.2), (default.0, default.2), "{body}");
+        }
+    }
+}
 
 /// `main` and its C file `side` as a package, built from the MIR with
 /// `-o` and run, then run by default, at `-O0` and `-O2`: both print
@@ -244,6 +315,21 @@ fn option_handles_held_anywhere_match_from_the_mir() {
     package_runs_as_compiled(&main, "7\n4\n6\ntrue\n4\n3\n");
 }
 
+#[test]
+fn cs_views_in_callbacks_and_unions_in_structs_from_the_mir() {
+    let main = format!(
+        "{EXTERNS}\
+         fun main(console: Console) {{\n\
+             let total = on_floats(fun(v: MutView<f32>) {{ for i in 0..v.len {{ v[i] = v[i] * 2.0; }} }}, 4);\n\
+             console.println(total);\n\
+             let mut t = Tagged {{ kind: 0, of: Num {{ i: 0 }} }};\n\
+             tag(out t);\n\
+             console.println(\"{{t.kind}} {{t.of.f}} {{t.of.debug()}}\");\n\
+         }}\n"
+    );
+    package_runs_as_compiled(&main, "34.0\n2 1.5 <union>\n");
+}
+
 const EXTERNS: &str = "extern type W;
 extern struct Slot { n: i64, w: Option<W> }
 extern struct Pt { x: f64, y: f64 }
@@ -261,6 +347,10 @@ extern fun apply_rt(n: i64, f: realtime fun(i64, data): i64, user: data): i64;
 extern fun on_event(f: spawned fun(i64, data), user: data, free: release);
 extern fun fire(n: i64);
 extern fun forget();
+extern union Num { i: i64, f: f64 }
+extern struct Tagged { kind: u8, of: Num }
+extern fun tag(out t: Tagged);
+extern fun on_floats(f: realtime fun(MutView<f32>, data), u: data, n: i64): f64;
 ";
 
 const SIDE: &str = "#include <stddef.h>
@@ -286,4 +376,15 @@ static cb kept; static void *kept_user; static void (*kept_free)(void *);
 void on_event(cb f, void *user, void (*free_fn)(void *)) { kept = f; kept_user = user; kept_free = free_fn; }
 void fire(long n) { if (kept) kept(n, kept_user); }
 void forget(void) { if (kept_free) kept_free(kept_user); kept = 0; kept_free = 0; }
+typedef union { long i; double f; } Num;
+typedef struct { unsigned char kind; Num of; } Tagged;
+void tag(Tagged *t) { t->kind = 2; t->of.f = 1.5; }
+typedef void (*vcb)(float *, size_t, void *);
+double on_floats(vcb g, void *u, long n) {
+    float buf[8]; double t = 0;
+    for (int i = 0; i < 8; i++) buf[i] = (float)i;
+    g(buf, (size_t)n, u);
+    for (int i = 0; i < 8; i++) t += buf[i];
+    return t;
+}
 ";

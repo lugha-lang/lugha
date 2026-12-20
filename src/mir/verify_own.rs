@@ -264,6 +264,7 @@ impl Rule<'_, '_> {
             | Rvalue::FromBytes(a)
             | Rvalue::CharOf(a)
             | Rvalue::Address(a)
+            | Rvalue::ViewArray(a)
             | Rvalue::ToFloat(a, _)
             | Rvalue::RefNew(a)
             | Rvalue::RefGet(a)
@@ -280,6 +281,8 @@ impl Rule<'_, '_> {
             | Rvalue::Repeat(a, b, _)
             | Rvalue::Concat(a, b)
             | Rvalue::HashChunk(a, b)
+            | Rvalue::ViewOf(a, b, _)
+            | Rvalue::CopyFrom(a, b, ..)
             | Rvalue::Same(a, b) => {
                 self.operand(a)?;
                 self.operand(b)

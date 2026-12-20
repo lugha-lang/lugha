@@ -144,6 +144,8 @@ impl Types {
             // A folder, a socket or a hasher: the runtime's, counted.
             Ty::Resource => Type::Handle(crate::check::RESOURCE.to_string()),
             Ty::Handle(key) => Type::Handle(key.clone()),
+            Ty::View(name, _) => (self.by_name.get(name).cloned())
+                .ok_or_else(|| format!("a value of type `{name}`"))?,
             // A ring's writing end is laid out and counted as a channel's.
             Ty::Sender(t) => Type::Chan(crate::check::End::Send, Box::new(self.check(t)?)),
             Ty::Receiver(t) => Type::Chan(crate::check::End::Recv, Box::new(self.check(t)?)),
@@ -176,6 +178,10 @@ fn collect(ty: &Type, out: &mut HashMap<String, Type>) {
             }
         }
         Type::Option(inner) | Type::Array(inner) | Type::Ref(inner) => collect(inner, out),
+        // A view, by its name, which keeps C's element type.
+        Type::View(..) => {
+            out.entry(ty.to_string()).or_insert_with(|| ty.clone());
+        }
         // A handle's state, which names it.
         Type::Actor(key, args) => collect(&Type::Struct(key.clone(), args.clone()), out),
         Type::Fun(params, ret) => {

@@ -62,6 +62,10 @@ impl<'ctx> Emitter<'_, 'ctx> {
 
     /// The length of the array or string at `place`.
     pub(super) fn len(&mut self, place: &Place) -> BasicValueEnum<'ctx> {
+        if let Type::View(..) = self.place_type(place) {
+            let (at, _, _) = self.address(place);
+            return self.view_len(at);
+        }
         let object = self.load(place).into_pointer_value();
         self.l.length(object).into()
     }

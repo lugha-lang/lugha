@@ -45,6 +45,7 @@ impl Lowerer<'_> {
             | Ty::Resource
             | Ty::Handle(_)
             | Ty::Scope => 8,
+            Ty::View(..) => 16,
             Ty::Enum(_) | Ty::Interface(_) => 16,
             Ty::Option(inner) => 8 + self.bytes(inner),
             // A code pointer and an environment.
@@ -67,6 +68,13 @@ impl Lowerer<'_> {
         }
         let ty = &self.checked_ty(expr);
         let fields = self.fields(ty, expr.span)?;
+        // A union's literal writes its one field.
+        if let ([(field, value)], None, Some((mark, _))) =
+            (&lit.fields[..], &lit.base, fields.first())
+            && mark == crate::check::UNION_MARK
+        {
+            return self.union_literal(expr, field, value);
+        }
         let mut later: Vec<&Expr> = lit.fields.iter().map(|(_, e)| e).collect();
         later.extend(lit.base.as_deref());
         let mut written = Vec::new();
@@ -226,8 +234,15 @@ impl Lowerer<'_> {
         }
         let base_ty = &self.checked_ty(base);
         match base_ty {
+            // `CPtr.null`: C's NULL.
+            Type::Unit
+                if field.name == "null"
+                    && matches!(self.checked_ty(expr), Type::Handle(k) if k == crate::check::CPTR) =>
+            {
+                return Ok(Some(Operand::Const(super::Const::Null)));
+            }
             Type::Unit => return self.construct(expr, &field.name, &[]),
-            Type::Array(_) | Type::String if field.name == "len" => {
+            Type::Array(_) | Type::String | Type::View(..) if field.name == "len" => {
                 let Some(op) = self.expr(base)? else {
                     return Ok(None);
                 };
@@ -312,7 +327,7 @@ impl Lowerer<'_> {
     fn indexable(&self, expr: &Expr, base: &Expr) -> Result<(), Unsupported> {
         let through = self.checked.through_index.contains(&expr.id);
         match &self.checked_ty(base) {
-            Type::Array(_) | Type::String if !through => Ok(()),
+            Type::Array(_) | Type::String | Type::View(..) if !through => Ok(()),
             other => Err(unsupported(&format!("indexing a `{other}`"), expr.span)),
         }
     }

@@ -19,6 +19,15 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
         Rvalue::Use(a) | Rvalue::Cast(a, _) | Rvalue::CharOf(a) => read(frame, heap, a),
         // Only C makes a handle, and a program calling C is never run.
         Rvalue::Address(_) => Err(Stop::Bug("a C handle's address interpreted".into())),
+        // Only C gives a pointer to view, and a program calling C is never run.
+        Rvalue::ViewOf(..) | Rvalue::ViewArray(_) | Rvalue::CopyFrom(..) => {
+            Err(Stop::Bug("a view of C's memory interpreted".into()))
+        }
+        // A union's fields share its bytes, which the interpreter doesn't
+        // hold: a program building one needs the system.
+        Rvalue::Aggregate(Aggregate::Union { .. }, _) => {
+            Err(Stop::Bug("an `extern union` interpreted".into()))
+        }
         // Exact: the checker allows only what the float holds.
         Rvalue::ToFloat(a, float) => match read(frame, heap, a)? {
             Value::Int(n) => Ok(Value::Float(n as f64, *float)),
@@ -207,6 +216,7 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
                 }
                 Aggregate::Struct { .. } => Value::Parts(parts),
                 Aggregate::Array | Aggregate::Env(..) => heap.alloc(Contents::Items(parts)),
+                Aggregate::Union { .. } => unreachable!("refused above"),
             })
         }
         Rvalue::Repeat(value, count, _) => {

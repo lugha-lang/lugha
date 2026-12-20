@@ -29,7 +29,7 @@ impl Lowerer<'_> {
                 let element = self.convert_value(element, array.span)?;
                 return self.for_of_receiver(label, var, array, element, body);
             }
-            crate::check::Type::Array(element)
+            crate::check::Type::Array(element) | crate::check::Type::View(_, element)
                 if !self.checked.iterations.contains_key(&array.id) =>
             {
                 self.convert_value(element, array.span)?

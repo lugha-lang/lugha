@@ -52,6 +52,7 @@ pub(super) fn rvalue_reads(rvalue: &Rvalue) -> Vec<Local> {
         | Rvalue::FromBytes(a)
         | Rvalue::CharOf(a)
         | Rvalue::Address(a)
+        | Rvalue::ViewArray(a)
         | Rvalue::ToFloat(a, _)
         | Rvalue::RefNew(a)
         | Rvalue::RefGet(a)
@@ -67,6 +68,8 @@ pub(super) fn rvalue_reads(rvalue: &Rvalue) -> Vec<Local> {
         | Rvalue::Repeat(a, b, _)
         | Rvalue::Concat(a, b)
         | Rvalue::HashChunk(a, b)
+        | Rvalue::ViewOf(a, b, _)
+        | Rvalue::CopyFrom(a, b, ..)
         | Rvalue::Same(a, b) => operand_reads(a).chain(operand_reads(b)).collect(),
         Rvalue::Aggregate(_, operands) | Rvalue::Number(_, _, operands, _) => {
             operands.iter().flat_map(operand_reads).collect()

@@ -119,7 +119,9 @@ impl Pass<'_, '_> {
             return ty.clone();
         };
         match (first, ty) {
-            (Projection::Index(..), Ty::Array(inner)) => self.ty_in(inner, rest),
+            (Projection::Index(..), Ty::Array(inner) | Ty::View(_, inner)) => {
+                self.ty_in(inner, rest)
+            }
             (Projection::Index(..), Ty::Str) => Ty::Int(super::IntTy {
                 bits: 8,
                 signed: false,
@@ -140,7 +142,9 @@ impl Pass<'_, '_> {
             at = match (step, &at) {
                 // The value inside has the MIR type the step names.
                 (Projection::Inside(inside), _) => return self.ty_in(inside, &steps[i + 1..]),
-                (Projection::Index(..), Type::Array(inner)) => (**inner).clone(),
+                (Projection::Index(..), Type::Array(inner) | Type::View(_, inner)) => {
+                    (**inner).clone()
+                }
                 (Projection::Index(..), Type::String) => Type::U8,
                 (Projection::Payload { .. }, Type::Option(inner)) => (**inner).clone(),
                 (step, ty) => self.part(&ty.to_string(), step),

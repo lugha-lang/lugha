@@ -112,6 +112,8 @@ impl Forms<'_> {
         slot: PointerValue<'ctx>,
     ) -> BasicValueEnum<'ctx> {
         match ty {
+            // Only C knows a union's live field.
+            Ty::Struct(_) if l.is_union(whole) => l.string_literal("<union>").into(),
             Ty::Struct(name) => match self.shapes.0.get(name) {
                 Some(Shape::Struct {
                     tuple: true,

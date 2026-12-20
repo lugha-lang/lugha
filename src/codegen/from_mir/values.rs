@@ -27,6 +27,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 Const::Unit => Type::Unit,
                 Const::Str(_) => Type::String,
                 Const::Fn(name) => self.types.values[name].clone(),
+                Const::Null => Type::Handle(crate::check::CPTR.to_string()),
             },
         }
     }
@@ -49,6 +50,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 Const::Char(c) => context.i32_type().const_int(u64::from(*c), false).into(),
                 Const::Unit => llvm_type(context, &Type::Unit).const_zero(),
                 Const::Str(text) => self.l.string_literal(text).into(),
+                Const::Null => context.ptr_type(Default::default()).const_null().into(),
                 // `{ code, null }`: no captures.
                 Const::Fn(name) => {
                     let ptr = context.ptr_type(Default::default());
@@ -62,6 +64,9 @@ impl<'ctx> Emitter<'_, 'ctx> {
 
     /// The value `rvalue` computes, written into a place of type `dest`.
     pub(super) fn rvalue(&mut self, rvalue: &Rvalue, dest: &Type) -> BasicValueEnum<'ctx> {
+        if let Some(value) = self.view_value(rvalue, dest) {
+            return value;
+        }
         match rvalue {
             Rvalue::Use(a) => self.operand(a),
             Rvalue::Binary(op, _, a, b, at) => {

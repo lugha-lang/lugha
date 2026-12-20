@@ -89,20 +89,11 @@ fn a_c_integer_field_reads_as_lughas_integer() {
 }
 
 #[test]
-fn views_and_unions_are_unsupported_at_their_place() {
-    let cases = [
-        (
-            "extern \"malloc\" fun c_malloc(n: u64): CPtr;\n\
-             fun main() { let p = c_malloc(8); p.view(8, fun(v: View<u8>) = v.to_array()); }",
-            "a call of `$CPtr.view`",
-        ),
-        (
-            "extern union U { a: i32, b: f64 }\nfun main() { let u = U { a: 1 }; }",
-            "a `U` literal leaving out fields",
-        ),
-    ];
-    for (src, what) in cases {
-        let e = lowered(src).unwrap_err();
-        assert_eq!(e.what, what, "{src}");
-    }
+fn indexing_through_a_types_own_index_stays_unsupported() {
+    let src = "struct G { cells: f64[] }\n\
+               impl G {\n\
+               fun index(self, at: i64): f64 = self.cells[at];\n\
+               fun set_index(mut self, at: i64, v: f64) { self.cells[at] = v; }\n}\n\
+               fun main() { let mut g = G { cells: [1.5] }; g[0] += 1.0; }";
+    assert_eq!(lowered(src).unwrap_err().what, "indexing a `G`");
 }

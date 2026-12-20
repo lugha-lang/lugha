@@ -171,7 +171,7 @@ pub use held::{HELD, crosses_as_held, is_held};
 pub use iface_tables::{InterfaceMethod, InterfaceShape};
 pub use impls::{ImplEntry, Impls, find as find_impl};
 pub use includes::{Included, MAX_INCLUDE};
-pub use input::{RESOURCE, prelude_helper};
+pub use input::{CPTR, RESOURCE, prelude_helper};
 pub use instances::{Instance, lazy_key};
 pub use iterators::{ITER, Iteration};
 pub use layouts::UNION_MARK;

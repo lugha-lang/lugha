@@ -32,6 +32,8 @@ pub(super) fn read(frame: &mut Frame, heap: &Heap, operand: &Operand) -> Result<
             Const::Str(s) => Value::Str(Rc::from(s.as_str())),
             Const::Float(x, ty) => Value::Float(*x, *ty),
             Const::Fn(name) => Value::Fun(Rc::from(name.as_str()), None),
+            // A program holding C's pointers needs the system: never run.
+            Const::Null => return Err(Stop::Bug("C's NULL interpreted".into())),
         }),
     }
 }

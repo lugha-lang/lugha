@@ -89,7 +89,7 @@ fn ty(ty: &Ty) -> String {
         Ty::Receiver(inner) => format!("Receiver<{}>", self::ty(inner)),
         Ty::Scope => "Scope".into(),
         Ty::Resource => "$Resource".into(),
-        Ty::Handle(key) => key.clone(),
+        Ty::Handle(key) | Ty::View(key, _) => key.clone(),
         Ty::Interface(name) => name.clone(),
         Ty::Fun(params, ret) => {
             let params: Vec<String> = params.iter().map(self::ty).collect();
@@ -138,6 +138,7 @@ fn aggregate(kind: &Aggregate, ops: &[Operand]) -> String {
             format!("{name}.{variant}({})", parts.join(", "))
         }
         Aggregate::Array => format!("[{}]", parts.join(", ")),
+        Aggregate::Union { name, field } => format!("{name} {{ {field}: {} }}", parts.join(", ")),
         Aggregate::Env(name, fields) => {
             let pairs: Vec<String> = (fields.iter().zip(&parts))
                 .map(|((f, _), v)| format!("{f}: {v}"))
@@ -192,6 +193,9 @@ fn statement(statement: &Statement) -> String {
         Rvalue::HashChunk(s, i) => format!("hash_chunk {}, {}", operand(s), operand(i)),
         Rvalue::CharOf(a) => format!("char {}", operand(a)),
         Rvalue::Address(a) => format!("address {}", operand(a)),
+        Rvalue::ViewOf(p, n, _) => format!("view {}, {}", operand(p), operand(n)),
+        Rvalue::ViewArray(a) => format!("view_array {}", operand(a)),
+        Rvalue::CopyFrom(v, a, ..) => format!("copy_from {}, {}", operand(v), operand(a)),
         Rvalue::ToFloat(a, float) => format!("cast {} as {}", operand(a), float.name()),
         Rvalue::Same(a, b) => format!("same {}, {}", operand(a), operand(b)),
         Rvalue::Repeat(value, count, _) => format!("[{}; {}]", operand(value), operand(count)),
@@ -279,6 +283,7 @@ fn operand(operand: &Operand) -> String {
             Const::Str(s) => format!("const {s:?}"),
             Const::Char(c) => format!("const {}", super::interp_debug::quote_char(*c)),
             Const::Fn(name) => format!("const {name}"),
+            Const::Null => "const null".into(),
             Const::Float(x, float) => {
                 format!("const {}", super::interp_text::float_text(*x, *float))
             }

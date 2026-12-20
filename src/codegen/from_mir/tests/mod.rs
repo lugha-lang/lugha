@@ -5,7 +5,8 @@
 //! `runtime.rs`; scopes and tasks in `tasks.rs`; channels and `select`
 //! in `channels.rs`; actors in `actors.rs`; the system's calls in
 //! `system.rs`; shields, handlers and pinning in `shields.rs`; the
-//! places panics name in `places.rs`.
+//! places panics name in `places.rs`; views of C's memory and unions in
+//! `views.rs`.
 
 mod actors;
 mod channels;
@@ -17,6 +18,7 @@ mod shields;
 mod system;
 mod tasks;
 mod values;
+mod views;
 
 use crate::codegen::{CodegenError, ModuleSource, Target, emit_ir_from_mir};
 use crate::{check, lexer, parser};

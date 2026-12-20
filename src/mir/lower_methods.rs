@@ -11,7 +11,7 @@ use crate::span::Span;
 
 /// Builds a method's rvalue from its operands, the receiver first, and
 /// the offset of its name, where a panic says it started.
-type Make = fn(Vec<Operand>, usize) -> Rvalue;
+pub(super) type Make = fn(Vec<Operand>, usize) -> Rvalue;
 
 impl Lowerer<'_> {
     /// `base.name(args)` when it is a method lowered here, else `None`.
@@ -30,6 +30,9 @@ impl Lowerer<'_> {
             return Some(self.debug(base));
         }
         if let Some(value) = self.number_method(call, base, name, args) {
+            return Some(value);
+        }
+        if let Some(value) = self.view_method(call, base, name, args) {
             return Some(value);
         }
         let rvalue: Option<Make> = match (self.checked_ty(base), name.name.as_str(), args.len()) {
@@ -142,7 +145,7 @@ impl Lowerer<'_> {
 
     /// A method the runtime does, as one rvalue of the receiver and the
     /// arguments, in that order.
-    fn runtime_method(
+    pub(super) fn runtime_method(
         &mut self,
         call: &Expr,
         base: &Expr,

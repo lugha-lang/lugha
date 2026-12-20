@@ -60,7 +60,7 @@ pub fn needs_system(program: &Program) -> Option<String> {
             return Some(format!("`main` taking a `{bare}`"));
         }
     }
-    program.iter().find_map(|body| {
+    let call = program.iter().find_map(|body| {
         body.blocks
             .iter()
             .find_map(|block| match &block.terminator {
@@ -74,7 +74,35 @@ pub fn needs_system(program: &Program) -> Option<String> {
                 } => Some(format!("a call of C's `{key}` in `{}`", body.name)),
                 _ => None,
             })
-    })
+    });
+    if call.is_some() {
+        return call;
+    }
+    // C's memory, a union's shared bytes and C's NULL are C's to give:
+    // the interpreter holds none of them.
+    let of_c = |ty: &Ty| matches!(ty, Ty::Handle(_) | Ty::View(..));
+    if let Some(body) = program
+        .iter()
+        .find(|b| b.locals.iter().any(|l| of_c(&l.ty)))
+    {
+        return Some(format!("C's memory or pointers in `{}`", body.name));
+    }
+    if let Some(body) = program.iter().find(|b| {
+        (b.blocks.iter()).any(|block| {
+            (block.statements.iter()).any(|s| {
+                matches!(
+                    s,
+                    super::Statement::Assign(
+                        _,
+                        super::Rvalue::Aggregate(super::Aggregate::Union { .. }, _)
+                    )
+                )
+            })
+        })
+    }) {
+        return Some(format!("an `extern union` in `{}`", body.name));
+    }
+    None
 }
 
 #[cfg(test)]

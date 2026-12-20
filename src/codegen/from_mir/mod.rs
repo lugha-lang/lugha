@@ -22,6 +22,7 @@ mod types;
 mod unwind;
 mod upcasts;
 mod values;
+mod views;
 
 #[cfg(test)]
 mod tests;

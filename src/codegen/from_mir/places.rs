@@ -60,6 +60,11 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 at = self.lugha_form(at, &ty);
             }
             (at, ty) = match step {
+                // A union's field is its bytes, from the start.
+                Projection::Field { index, .. } if self.l.is_union(&ty) => (
+                    at,
+                    self.l.structs[&ty.to_string()][*index as usize].1.clone(),
+                ),
                 Projection::Field { index, .. } => {
                     let named = self.struct_type(&ty);
                     let field = self.l.structs[&ty.to_string()][*index as usize].1.clone();
@@ -115,6 +120,11 @@ impl<'ctx> Emitter<'_, 'ctx> {
                     let (_, boxed) = self.l.parts(pair);
                     let inside = self.types.check(inside);
                     (boxed, inside.expect("the gap check found every type"))
+                }
+                // An element of C's memory, which nothing shares.
+                Projection::Index(i, open) if matches!(ty, Type::View(..)) => {
+                    let index = self.index(*i);
+                    self.view_element(at, &ty, index, *open)
                 }
                 Projection::Index(i, open) if ty == Type::String => {
                     // A string's byte, the last step: strings are never
@@ -191,6 +201,14 @@ impl<'ctx> Emitter<'_, 'ctx> {
     /// writer's own first.
     pub(super) fn store(&mut self, place: &Place, value: BasicValueEnum<'ctx>) {
         let (at, ty, inside) = self.address_for(place, Mode::Write);
+        // An element of C's memory one C's integer can't hold panics.
+        let value = match (&ty, place.projection.last()) {
+            (Type::CInt(_), Some(Projection::Index(_, open))) => {
+                self.l
+                    .c_int_out(value, &ty, crate::span::Span::new(*open, *open))
+            }
+            _ => value,
+        };
         if inside {
             self.l.store_element(at, &ty, value);
         } else {
@@ -215,6 +233,9 @@ impl<'ctx> Emitter<'_, 'ctx> {
                     self.l.variant(&ty, variant).1[*index as usize].clone()
                 }
                 Projection::Index(..) if ty == Type::String => Type::U8,
+                Projection::Index(..) if let Type::View(_, element) = &ty => {
+                    crate::codegen::c_ints::lugha_view(element)
+                }
                 Projection::Index(..) => element_of(&ty),
             };
         }

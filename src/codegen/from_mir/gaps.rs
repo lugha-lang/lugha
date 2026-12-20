@@ -50,9 +50,10 @@ fn in_rvalue(rvalue: &Rvalue, types: &Types) -> Option<String> {
         Rvalue::Use(a) | Rvalue::Unary(_, _, a, _) | Rvalue::Cast(a, _) => in_operand(a),
         Rvalue::Binary(_, _, a, b, _) => in_operand(a).or_else(|| in_operand(b)),
         Rvalue::Aggregate(Aggregate::Struct { .. }, parts) => parts.iter().find_map(in_operand),
-        Rvalue::Aggregate(Aggregate::Variant { .. } | Aggregate::Array, parts) => {
-            parts.iter().find_map(in_operand)
-        }
+        Rvalue::Aggregate(
+            Aggregate::Variant { .. } | Aggregate::Array | Aggregate::Union { .. },
+            parts,
+        ) => parts.iter().find_map(in_operand),
         Rvalue::Global(_) => None,
         Rvalue::Box(a, _) | Rvalue::Holds(a, _) => in_operand(a),
         Rvalue::Number(_, _, args, _) => args.iter().find_map(in_operand),
@@ -77,7 +78,11 @@ fn in_rvalue(rvalue: &Rvalue, types: &Types) -> Option<String> {
         | Rvalue::FromBytes(a)
         | Rvalue::CharOf(a)
         | Rvalue::Address(a)
+        | Rvalue::ViewArray(a)
         | Rvalue::ToFloat(a, _) => in_operand(a),
+        Rvalue::ViewOf(a, b, _) | Rvalue::CopyFrom(a, b, ..) => {
+            in_operand(a).or_else(|| in_operand(b))
+        }
         Rvalue::HashKey(_) => None,
         // Two channel ends, actors' handles or `Ref`s.
         Rvalue::Same(a, b) => in_operand(a).or_else(|| in_operand(b)),
@@ -212,7 +217,7 @@ fn shown(ty: &Ty, shapes: &Shapes, types: &Types, seen: &mut Vec<String>) -> Opt
     match ty {
         Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char | Ty::Str | Ty::Unit | Ty::Fun(..) => None,
         Ty::Actor(_) | Ty::Resource | Ty::Task(_) | Ty::Sender(_) | Ty::Receiver(_) => None,
-        Ty::Weak(_) | Ty::Handle(_) => None,
+        Ty::Weak(_) | Ty::Handle(_) | Ty::View(..) => None,
         Ty::Option(inner) | Ty::Array(inner) | Ty::Ref(inner) => shown(inner, shapes, types, seen),
         Ty::Struct(name) | Ty::Enum(name) if seen.contains(name) => None,
         Ty::Struct(name) | Ty::Enum(name) => {

@@ -56,6 +56,7 @@ mod lower_shields;
 mod lower_tasks;
 mod lower_text;
 mod lower_types;
+mod lower_views;
 mod lower_wrappers;
 mod ops;
 mod print;

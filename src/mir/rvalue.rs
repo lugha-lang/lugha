@@ -87,6 +87,17 @@ pub enum Rvalue {
     CharOf(Operand),
     /// `derive.address(h)`: a C handle's address, a `u64`.
     Address(Operand),
+    /// `p.view(n, …)`'s view of `n` elements at C's pointer `p`; panics,
+    /// at the offset given, for a length too large, a null `p` with
+    /// elements, or a `p` not aligned for them.
+    ViewOf(Operand, Operand, usize),
+    /// `v.to_array()`: a new array of a view's elements.
+    ViewArray(Operand),
+    /// `m.copy_from(xs)`: the array's elements written into C's memory;
+    /// panics at the first offset given unless the lengths are the same,
+    /// and at the second (the array's) for an element C's integer can't
+    /// hold.
+    CopyFrom(Operand, Operand, usize, usize),
     /// `x as f64` (or `f32`) from an integer or a float: lossless, as the
     /// checker allows only casts a float holds exactly.
     ToFloat(Operand, FloatTy),
@@ -173,6 +184,12 @@ pub enum Aggregate {
         boxed: Vec<bool>,
     },
     Array,
+    /// An `extern union` of type `name` with its one field `field`
+    /// written, its other bytes zero.
+    Union {
+        name: String,
+        field: String,
+    },
     /// Closure `name`'s environment: a counted object of its captures.
     Env(String, Vec<(String, Ty)>),
 }
@@ -207,6 +224,8 @@ pub enum Const {
     Str(String),
     /// A function as a value, by its body's name: no captures.
     Fn(String),
+    /// `CPtr.null`: C's NULL.
+    Null,
 }
 
 /// The binary operations.
