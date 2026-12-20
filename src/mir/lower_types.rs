@@ -102,6 +102,9 @@ pub(super) fn convert(ty: &Type, span: Span) -> Result<Option<Ty>, Unsupported> 
         Type::Char => Ok(Some(Ty::Char)),
         Type::Unit => Ok(Some(Ty::Unit)),
         Type::Never => Ok(None),
+        // C's own integer, in a struct's field or an extern's parameter,
+        // is the `i64` or `u64` Lugha code sees.
+        Type::CInt(c) => convert(&c.kind.lugha(), span),
         Type::Struct(key, _) | Type::Interface(key, _) if key == CONSOLE => Ok(Some(Ty::Console)),
         // The real console, whose `read_line` is lowered, is `main`'s.
         Type::Struct(key, _) if key == REAL_CONSOLE => Ok(Some(Ty::Console)),

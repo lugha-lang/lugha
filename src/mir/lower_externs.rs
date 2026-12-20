@@ -1,16 +1,18 @@
-//! Calls of C functions: an `extern fun` taking and giving plain values
-//! (numbers, `bool`, strings, handles and `Option`s of them, C's own
-//! integers) is a call the MIR names by the extern's key. Compiled code
-//! converts each value as the default build does; the interpreter runs
-//! no C, so a program calling C needs the system.
+//! Calls of C functions: a call the MIR names by the extern's key, its
+//! written arguments by the checker's plan. An `out` or `mut` argument,
+//! and a `mut` array, lends its place, which compiled code writes C's
+//! slot back into; every other argument is a value. Compiled code
+//! converts each value, lays out callbacks and passes structs as the
+//! default build does; the interpreter runs no C, so a program calling C
+//! needs the system.
 
 use std::collections::HashMap;
 
-use super::lower::{Lowerer, unsupported};
+use super::lower::Lowerer;
 use super::lower_expr::Value;
 use super::{BinOp, Callee, Operand, Rvalue, Ty, UnOp};
-use crate::ast::{Expr, ExternDecl, Item};
-use crate::check::{Type, Unit, qualify};
+use crate::ast::{Expr, ExprKind, ExternDecl, Item, PassMode};
+use crate::check::{CParam, Unit, qualify};
 
 /// Every module's `extern fun`, by key.
 pub(super) fn externs<'a>(units: &'a [Unit]) -> HashMap<String, &'a ExternDecl> {
@@ -25,30 +27,44 @@ pub(super) fn externs<'a>(units: &'a [Unit]) -> HashMap<String, &'a ExternDecl> 
     found
 }
 
+/// The kinds of an extern's written parameters, by its `plan`: `data` and
+/// `release` are lughac's, never written.
+pub fn written_kinds(plan: Option<&Vec<CParam>>, written: usize) -> Vec<CParam> {
+    match plan {
+        Some(plan) => (plan.iter())
+            .filter(|c| !matches!(c, CParam::Data | CParam::Release))
+            .cloned()
+            .collect(),
+        None => vec![CParam::Value; written],
+    }
+}
+
 impl Lowerer<'_> {
-    /// A call of the C function `key` with `args`.
+    /// A call of the C function `key` with `args`, as written.
     pub(super) fn extern_call(&mut self, call: &Expr, key: String, args: &[Expr]) -> Value {
-        let decl = self.externs[&key];
-        let what = |how: &str| unsupported(&format!("a C function {how}"), call.span);
-        if decl.blocking.is_some() {
-            return Err(what("run on a helper thread (`blocking`)"));
-        }
-        if self.checked.c_params.contains_key(&key) {
-            return Err(what("taking callbacks, pointers or arrays"));
-        }
-        // An `extern struct` crosses by C's own rules for the target.
-        let call_ty = self.checked_ty(call);
-        let arg_tys: Vec<Type> = args.iter().map(|a| self.checked_ty(a)).collect();
-        if arg_tys
-            .iter()
-            .chain([&call_ty])
-            .any(|t| matches!(t, Type::Struct(..)))
-        {
-            return Err(what("taking or giving a struct"));
-        }
         let all: Vec<&Expr> = args.iter().collect();
         let mut operands: Vec<Operand> = Vec::new();
-        for (i, arg) in args.iter().enumerate() {
+        let mut mutable = Vec::new();
+        // An `out` or `mut` parameter lends its place, which C's slot
+        // is written back into.
+        let kinds = written_kinds(self.checked.c_params.get(&key), args.len());
+        for (i, (arg, kind)) in args.iter().zip(&kinds).enumerate() {
+            let lends = matches!(
+                kind,
+                CParam::Pointer(PassMode::Out | PassMode::Mut) | CParam::Elements { mutable: true }
+            );
+            let arg = match &arg.kind {
+                ExprKind::Pass(_, inner) => &**inner,
+                _ => arg,
+            };
+            if lends {
+                let Some(place) = self.place_of(arg)? else {
+                    return Ok(None);
+                };
+                mutable.push(i as u32);
+                operands.push(Operand::Place(place));
+                continue;
+            }
             let ty = self.value_ty(arg)?;
             let Some(value) = self.expr(arg)? else {
                 return Ok(None);
@@ -56,7 +72,7 @@ impl Lowerer<'_> {
             operands.push(self.settle(value, &all[i + 1..], ty));
         }
         let at = args.iter().map(|a| a.span.start).collect();
-        self.finish_call(call, Callee::Extern { key, at }, operands, Vec::new())
+        self.finish_call(call, Callee::Extern { key, at }, operands, mutable)
     }
 
     /// `a == b` or `a != b` on C handles: whether both are one pointer.

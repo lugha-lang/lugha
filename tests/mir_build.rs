@@ -291,11 +291,11 @@ fn a_panic_from_the_mir_names_its_place() {
 
 #[test]
 fn what_isnt_compiled_yet_stops_the_build() {
-    let source = "extern blocking fun sleep(s: u32): u32;\nfun main(console: Console) {\n    console.println(sleep(0));\n}\n";
+    let source = "extern \"malloc\" fun c_malloc(n: u64): CPtr;\nfun main(console: Console) {\n    let p = c_malloc(8);\n    console.println(p.view(8, fun(v: View<u8>) = v.to_array()).len);\n}\n";
     let dir = TempDir::with(&[("words.la", source.as_bytes())]);
     let out = lughac(&dir.0, &["build", "--via=mir", "words.la", "-o", "words"]);
     assert!(
-        text(&out.stderr).contains("unsupported in MIR: a C function run on a helper thread"),
+        text(&out.stderr).contains("unsupported in MIR: a call of `$CPtr.view`"),
         "{}",
         text(&out.stderr)
     );

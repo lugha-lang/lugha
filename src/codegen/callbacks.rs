@@ -107,6 +107,16 @@ impl<'ctx> Lowerer<'ctx> {
                 _ => value,
             });
         }
+        Ok(self.planned_arguments(written, plan))
+    }
+
+    /// The C call's arguments by `plan`, from the `written` ones already
+    /// converted for C: callbacks as entries, the pinned closure as `data`.
+    pub(super) fn planned_arguments(
+        &mut self,
+        written: Vec<BasicValueEnum<'ctx>>,
+        plan: &[CParam],
+    ) -> Vec<BasicValueEnum<'ctx>> {
         let mut written = written.into_iter();
         let (mut pinned, mut values) = (None, Vec::new());
         // `data` may come before its callback, so it is filled in afterwards.
@@ -156,7 +166,7 @@ impl<'ctx> Lowerer<'ctx> {
         if let (Some(at), Some(pinned)) = (data_at, pinned) {
             values[at] = pinned.into();
         }
-        Ok(values)
+        values
     }
 
     /// `lugha_rt_cb_pin(code, env)`: the closure, kept alive for C.

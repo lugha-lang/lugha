@@ -38,31 +38,71 @@ fn a_program_calling_c_needs_the_system() {
 }
 
 #[test]
-fn the_rest_of_c_is_unsupported_at_its_call() {
+fn out_and_mut_lend_their_places_and_ptr_is_a_value() {
+    let src = "extern fun fill(out n: i64, ptr p: f64, mut b: bool, mut xs: u8[], ys: u8[]);\n\
+               fun main() { let mut n = 0; let mut b = true; let mut xs: u8[] = [1];\n\
+               fill(out n, ptr 2.5, mut b, mut xs, [2]); }";
+    let printed = print(&bodies(src));
+    assert!(
+        printed.contains("call c.fill(mut _1, const 2.5, mut _2, mut _4, _5)"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn callbacks_blocking_externs_and_structs_lower_as_calls() {
+    let src = "extern struct P { x: i64 }\nextern fun f(p: P): P;\n\
+               extern blocking fun sleep(s: u32): u32;\n\
+               extern fun sort(n: i64, cmp: direct fun(i64, i64): i32);\n\
+               fun by(a: i64, b: i64): i32 = 0;\n\
+               fun main() { f(P { x: 1 }); sleep(0); sort(1, by); }";
+    let printed = print(&bodies(src));
+    for pin in [
+        "call c.f(",
+        "call c.sleep(const 0)",
+        "call c.sort(const 1, ",
+    ] {
+        assert!(printed.contains(pin), "{pin} in\n{printed}");
+    }
+}
+
+#[test]
+fn a_c_types_method_takes_its_handle() {
+    let src = "extern type W;\nextern fun make(): W;\n\
+               impl W { fun twice(self, n: i64): i64 = n * 2; }\n\
+               fun main() { let w = make(); w.twice(2); }";
+    let printed = print(&bodies(src));
+    assert!(
+        printed.contains("fun W.twice(_1: W, _2: i64): i64"),
+        "{printed}"
+    );
+    assert!(printed.contains("call W.twice(_"), "{printed}");
+}
+
+#[test]
+fn a_c_integer_field_reads_as_lughas_integer() {
+    let src = "extern struct L { n: c_long }\n\
+               fun main(console: Console) { let l = L { n: -1 }; console.println(l.n + 1); }";
+    let printed = print(&bodies(src));
+    assert!(printed.contains("L { n: const -1 }"), "{printed}");
+    assert!(printed.contains("add _"), "{printed}");
+}
+
+#[test]
+fn views_and_unions_are_unsupported_at_their_place() {
     let cases = [
         (
-            "extern blocking fun sleep(s: u32): u32;\nfun main() { sleep(0); }",
-            "sleep(0)",
-            "a C function run on a helper thread (`blocking`)",
+            "extern \"malloc\" fun c_malloc(n: u64): CPtr;\n\
+             fun main() { let p = c_malloc(8); p.view(8, fun(v: View<u8>) = v.to_array()); }",
+            "a call of `$CPtr.view`",
         ),
         (
-            "extern fun sort(n: i64, cmp: direct fun(i64, i64): i32);\n\
-             fun by(a: i64, b: i64): i32 = 0;\nfun main() { sort(1, by); }",
-            "sort(1, by)",
-            "a C function taking callbacks, pointers or arrays",
-        ),
-        (
-            "extern struct P { x: i64 }\nextern fun f(p: P);\n\
-             fun main() { f(P { x: 1 }); }",
-            "f(P { x: 1 })",
-            "a C function taking or giving a struct",
+            "extern union U { a: i32, b: f64 }\nfun main() { let u = U { a: 1 }; }",
+            "a `U` literal leaving out fields",
         ),
     ];
-    for (src, at, what) in cases {
+    for (src, what) in cases {
         let e = lowered(src).unwrap_err();
-        assert_eq!(
-            (&src[e.span.start..e.span.end], e.what.as_str()),
-            (at, what)
-        );
+        assert_eq!(e.what, what, "{src}");
     }
 }

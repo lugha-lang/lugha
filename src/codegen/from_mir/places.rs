@@ -25,7 +25,21 @@ impl<'ctx> Emitter<'_, 'ctx> {
     /// The address `place` names, its type, and whether it is inside a
     /// local (held in memory's form, `bool` as a byte) or a whole one.
     pub(super) fn address(&mut self, place: &Place) -> (PointerValue<'ctx>, Type, bool) {
-        self.address_for(place, Mode::Read)
+        let (at, ty, inside) = self.address_for(place, Mode::Read);
+        // An `Option` of a handle is a nullable pointer in memory: it is
+        // read from a copy in its own form.
+        if inside && crate::codegen::externs::is_option_handle(&ty) {
+            return (self.lugha_form(at, &ty), ty, false);
+        }
+        (at, ty, inside)
+    }
+
+    /// A copy of the `ty` held in memory at `at`, in its own form.
+    fn lugha_form(&mut self, at: PointerValue<'ctx>, ty: &Type) -> PointerValue<'ctx> {
+        let value = self.l.load_element(at, ty);
+        let copy = self.l.entry_alloca(ty, "option");
+        self.l.builder.build_store(copy, value).expect(POSITIONED);
+        copy
     }
 
     /// [`Self::address`], reached for `mode`.
@@ -36,7 +50,15 @@ impl<'ctx> Emitter<'_, 'ctx> {
     ) -> (PointerValue<'ctx>, Type, bool) {
         let local = place.local.0 as usize;
         let (mut at, mut ty) = (self.slots[local], self.tys[local].clone());
-        for step in &place.projection {
+        for (n, step) in place.projection.iter().enumerate() {
+            // An `Option` of a handle is a nullable pointer in memory:
+            // its payload is read from a copy in its own form.
+            if n > 0
+                && matches!(step, Projection::Payload { .. })
+                && crate::codegen::externs::is_option_handle(&ty)
+            {
+                at = self.lugha_form(at, &ty);
+            }
             (at, ty) = match step {
                 Projection::Field { index, .. } => {
                     let named = self.struct_type(&ty);
@@ -181,9 +203,10 @@ impl<'ctx> Emitter<'_, 'ctx> {
         let mut ty = self.tys[place.local.0 as usize].clone();
         for step in &place.projection {
             ty = match step {
-                Projection::Field { index, .. } => {
-                    self.l.structs[&ty.to_string()][*index as usize].1.clone()
-                }
+                // C's own integer reads as the `i64`/`u64` Lugha sees.
+                Projection::Field { index, .. } => crate::codegen::c_ints::lugha_view(
+                    &self.l.structs[&ty.to_string()][*index as usize].1,
+                ),
                 Projection::Capture { index, .. } => self.captures[*index as usize].clone(),
                 Projection::Inside(inside) => {
                     (self.types.check(inside)).expect("the gap check found every type")

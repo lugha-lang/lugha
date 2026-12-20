@@ -39,11 +39,13 @@ pub(super) struct Callable<'a> {
 /// `impl` blocks, by key: `geometry.dist`, `Circle.new`,
 /// `Circle.area@Shape`, `Label@f64.label`, `$prelude.$option.unwrap`.
 pub(super) fn callables<'a>(units: &'a [Unit], checked: &Checked) -> HashMap<String, Callable<'a>> {
-    let mut enums = Vec::new();
+    let (mut enums, mut handles) = (Vec::new(), Vec::new());
     for unit in units {
         for item in &unit.program.items {
-            if let Item::Enum(e) = item {
-                enums.push(qualify(unit.path, &e.name.name));
+            match item {
+                Item::Enum(e) => enums.push(qualify(unit.path, &e.name.name)),
+                Item::ExternType(t) => handles.push(qualify(unit.path, &t.name.name)),
+                _ => {}
             }
         }
     }
@@ -129,6 +131,8 @@ pub(super) fn callables<'a>(units: &'a [Unit], checked: &Checked) -> HashMap<Str
                     let args = block.iter().map(|p| Type::Param(p.clone())).collect();
                     let ty = if enums.contains(&key) {
                         Type::Enum(key.clone(), args)
+                    } else if handles.contains(&key) {
+                        Type::Handle(key.clone())
                     } else {
                         Type::Struct(key.clone(), args)
                     };
@@ -201,6 +205,11 @@ impl Lowerer<'_> {
             {
                 let chosen = self.impl_method(call, &receiver_ty, &name.name);
                 (format!("{owner}.{chosen}"), Some(receiver), targs.clone())
+            }
+            // A method of a C type's own block.
+            Type::Handle(owner) => {
+                let chosen = self.impl_method(call, &receiver_ty, &name.name);
+                (format!("{owner}.{chosen}"), Some(receiver), Vec::new())
             }
             // `T.f(…)`: the checker names the associated function.
             Type::Unit => (

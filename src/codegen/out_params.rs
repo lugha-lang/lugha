@@ -51,11 +51,8 @@ impl<'ctx> Lowerer<'ctx> {
         let c_type = c_slot_type(ty);
         let slot = self.entry_alloca(&c_type, mode.word());
         let first = match mode {
-            PassMode::Out => llvm_type(self.context, &c_type).const_zero(),
-            PassMode::Ptr => {
-                let value = self.get(inner, ty)?;
-                self.c_slot_value(value, ty, inner.span)
-            }
+            PassMode::Out => None,
+            PassMode::Ptr => Some(self.get(inner, ty)?),
             PassMode::Mut => {
                 let plan = self.place_plan(inner)?;
                 let current = self.place_read(inner, &plan);
@@ -65,7 +62,7 @@ impl<'ctx> Lowerer<'ctx> {
                     slot,
                     ty: ty.clone(),
                 });
-                self.c_slot_value(current, ty, inner.span)
+                Some(current)
             }
         };
         if mode == PassMode::Out {
@@ -77,8 +74,29 @@ impl<'ctx> Lowerer<'ctx> {
                 ty: ty.clone(),
             });
         }
-        self.builder.build_store(slot, first).expect(POSITIONED);
+        self.fill_c_slot(slot, first, ty, inner.span);
         Ok(slot.into())
+    }
+
+    /// A slot of C's type for a pointer parameter's `ty`, for `mode`.
+    pub(super) fn pointer_slot(&self, ty: &Type, mode: PassMode) -> PointerValue<'ctx> {
+        self.entry_alloca(&c_slot_type(ty), mode.word())
+    }
+
+    /// Stores into `slot` what C gets first: `first` as C holds it (a
+    /// value too big for C's integer panics at `at`), or zero.
+    pub(super) fn fill_c_slot(
+        &mut self,
+        slot: PointerValue<'ctx>,
+        first: Option<BasicValueEnum<'ctx>>,
+        ty: &Type,
+        at: crate::span::Span,
+    ) {
+        let first = match first {
+            Some(value) => self.c_slot_value(value, ty, at),
+            None => llvm_type(self.context, &c_slot_type(ty)).const_zero(),
+        };
+        self.builder.build_store(slot, first).expect(POSITIONED);
     }
 
     /// An argument for an extern's `xs: T[]` (or `mut xs: T[]`) parameter:
@@ -100,10 +118,15 @@ impl<'ctx> Lowerer<'ctx> {
         } else {
             self.get(arg, ty)?.into_pointer_value()
         };
+        Ok(self.first_element(array, ty).into())
+    }
+
+    /// The address of the first element of `array`, of type `ty`.
+    pub(super) fn first_element(&self, array: PointerValue<'ctx>, ty: &Type) -> PointerValue<'ctx> {
         let element = element_of(ty);
         let size = self.element_size(&element);
         let first = self.context.i64_type().const_zero();
-        Ok(self.element_address(array, first, size).into())
+        self.element_address(array, first, size)
     }
 
     /// `value` of type `ty` as C holds it: `bool` as a byte, `Option` of a
@@ -131,23 +154,33 @@ impl<'ctx> Lowerer<'ctx> {
     /// place, left to right.
     pub(super) fn write_outs(&mut self) {
         for out in std::mem::take(&mut self.outs) {
-            let c_type = c_slot_type(&out.ty);
-            let raw = self
-                .builder
-                .build_load(llvm_type(self.context, &c_type), out.slot, "out.value")
-                .expect(POSITIONED);
-            let value = match &out.ty {
-                ty if is_nullable_handle(ty) => self.nullable_from_c(raw, ty),
-                Type::Bool => self.load_element(out.slot, &Type::Bool),
-                Type::CInt(_) => self.c_int_in(raw, &out.ty),
-                _ => raw,
-            };
+            let value = self.c_slot_result(out.slot, &out.ty);
             let (address, ty, element) = self.place_commit(&out.place, &out.plan);
             if element {
                 self.store_element(address, &ty, value);
             } else {
                 self.builder.build_store(address, value).expect(POSITIONED);
             }
+        }
+    }
+
+    /// What C left in `slot`, a pointer parameter's of type `ty`, as a
+    /// Lugha value.
+    pub(super) fn c_slot_result(
+        &mut self,
+        slot: PointerValue<'ctx>,
+        ty: &Type,
+    ) -> BasicValueEnum<'ctx> {
+        let c_type = c_slot_type(ty);
+        let raw = self
+            .builder
+            .build_load(llvm_type(self.context, &c_type), slot, "out.value")
+            .expect(POSITIONED);
+        match ty {
+            ty if is_nullable_handle(ty) => self.nullable_from_c(raw, ty),
+            Type::Bool => self.load_element(slot, &Type::Bool),
+            Type::CInt(_) => self.c_int_in(raw, ty),
+            _ => raw,
         }
     }
 }

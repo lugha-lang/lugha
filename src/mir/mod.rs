@@ -70,6 +70,7 @@ mod verify_own;
 pub use interp::{Stop, run};
 pub use interp_input::{Counts, Input};
 pub use lower::lower;
+pub use lower_externs::written_kinds;
 pub use ops::{Arm, Deadline, Op};
 pub use print::print;
 pub use rvalue::{
