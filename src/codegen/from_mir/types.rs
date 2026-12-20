@@ -143,6 +143,7 @@ impl Types {
             },
             // A folder, a socket or a hasher: the runtime's, counted.
             Ty::Resource => Type::Handle(crate::check::RESOURCE.to_string()),
+            Ty::Handle(key) => Type::Handle(key.clone()),
             // A ring's writing end is laid out and counted as a channel's.
             Ty::Sender(t) => Type::Chan(crate::check::End::Send, Box::new(self.check(t)?)),
             Ty::Receiver(t) => Type::Chan(crate::check::End::Recv, Box::new(self.check(t)?)),

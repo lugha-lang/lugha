@@ -164,7 +164,8 @@ struct Counted {
 
 /// Runs `exe` in `workdir` as the suite runs a case (one worker, its
 /// arguments and stdin), with objects counted and freed ones poisoned.
-/// What it printed, its exit code (-1 if a signal ended it), what the
+/// What it printed, its exit code (128 plus the signal's number if a
+/// signal ended it, as `lughac run` reports it), what the
 /// report counted, if it printed one, and its stderr.
 fn run(
     exe: &Path,
@@ -195,8 +196,17 @@ fn run(
         .and_then(|rest| rest.split(',').next()?.parse().ok())
         .unwrap_or(0);
     let counted = (stderr.lines().rev().find_map(counted)).map(|c| Counted { copies, ..c });
-    let code = output.status.code().unwrap_or(-1);
+    let code = exit_code(output.status);
     (output.stdout, code, counted, stderr)
+}
+
+/// `status` as a number, a death by signal as `lughac run` reports it.
+fn exit_code(status: std::process::ExitStatus) -> i32 {
+    #[cfg(unix)]
+    if let Some(signal) = std::os::unix::process::ExitStatusExt::signal(&status) {
+        return 128 + signal;
+    }
+    status.code().unwrap_or(-1)
 }
 
 /// `rc: 15 allocated, 15 freed, 0 live` read.
@@ -281,11 +291,11 @@ fn a_panic_from_the_mir_names_its_place() {
 
 #[test]
 fn what_isnt_compiled_yet_stops_the_build() {
-    let source = "extern fun labs(n: i64): i64;\nfun main(console: Console) {\n    console.println(labs(-3));\n}\n";
+    let source = "extern blocking fun sleep(s: u32): u32;\nfun main(console: Console) {\n    console.println(sleep(0));\n}\n";
     let dir = TempDir::with(&[("words.la", source.as_bytes())]);
     let out = lughac(&dir.0, &["build", "--via=mir", "words.la", "-o", "words"]);
     assert!(
-        text(&out.stderr).contains("unsupported in MIR: a call of `labs`"),
+        text(&out.stderr).contains("unsupported in MIR: a C function run on a helper thread"),
         "{}",
         text(&out.stderr)
     );

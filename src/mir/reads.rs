@@ -51,6 +51,7 @@ pub(super) fn rvalue_reads(rvalue: &Rvalue) -> Vec<Local> {
         | Rvalue::Bytes(a)
         | Rvalue::FromBytes(a)
         | Rvalue::CharOf(a)
+        | Rvalue::Address(a)
         | Rvalue::ToFloat(a, _)
         | Rvalue::RefNew(a)
         | Rvalue::RefGet(a)

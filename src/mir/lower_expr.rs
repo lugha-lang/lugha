@@ -301,6 +301,9 @@ impl Lowerer<'_> {
         match self.funs.get(key.as_str()) {
             Some(f) if f.owner.is_none() && f.decl.type_params.len() == targs.len() => {}
             Some(_) => return Err(unsupported("a call of a generic function", call.span)),
+            None if self.externs.contains_key(key.as_str()) => {
+                return self.extern_call(call, key, args);
+            }
             None => {
                 return Err(unsupported(
                     &format!("a call of `{}`", key.trim_start_matches("$prelude.")),

@@ -25,6 +25,7 @@ pub fn lower(
     sources: &[crate::modules::Module],
 ) -> Result<super::Program, Unsupported> {
     let funs = super::lower_calls::callables(units, checked);
+    let externs = super::lower_externs::externs(units);
     if !funs.contains_key("main") {
         return Err(Unsupported {
             what: "a program without `main`".to_string(),
@@ -33,7 +34,7 @@ pub fn lower(
     }
     // Constants first, in the order they are computed.
     let (mut bodies, called, mut tables) =
-        super::lower_consts::const_bodies(units, checked, &funs, sources)?;
+        super::lower_consts::const_bodies(units, checked, (&funs, &externs), sources)?;
     // Instances to lower: a function's key and its type arguments.
     // An owning instance (`f.$own`) is marked `true`.
     let mut queue: Vec<(String, Vec<Type>, bool)> = vec![("main".to_string(), Vec::new(), false)];
@@ -48,7 +49,7 @@ pub fn lower(
     while let Some((key, args, own)) = queue.pop() {
         let callable = &funs[&key];
         let decl = callable.decl;
-        let mut lowerer = Lowerer::new(checked, &funs, sources);
+        let mut lowerer = Lowerer::new(checked, (&funs, &externs), sources);
         // A method's block's parameters come first, then its own.
         let params = callable.block.iter().cloned();
         let params = params.chain(decl.type_params.iter().map(|p| p.name.name.clone()));
@@ -115,6 +116,8 @@ pub fn lower(
 pub(super) struct Lowerer<'a> {
     pub checked: &'a Checked,
     pub funs: &'a HashMap<String, super::lower_calls::Callable<'a>>,
+    /// Every module's `extern fun`, by key.
+    pub externs: &'a HashMap<String, &'a crate::ast::ExternDecl>,
     /// Every module's file and text, for the places panics report.
     pub sources: &'a [crate::modules::Module],
     /// In a `@caller_location` function, its hidden last parameter: the
@@ -199,12 +202,13 @@ pub(super) const PLACE: &str = "$place";
 impl<'a> Lowerer<'a> {
     pub(super) fn new(
         checked: &'a Checked,
-        funs: &'a HashMap<String, super::lower_calls::Callable<'a>>,
+        (funs, externs): super::lower_calls::Known<'a>,
         sources: &'a [crate::modules::Module],
     ) -> Self {
         Lowerer {
             checked,
             funs,
+            externs,
             sources,
             located: None,
             call_place: None,

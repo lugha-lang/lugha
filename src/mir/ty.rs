@@ -49,6 +49,8 @@ pub enum Ty {
     Weak(Box<Ty>),
     /// One of the runtime's counted resources: a folder, a socket's cell.
     Resource,
+    /// An `extern type`'s handle, by its key: C's pointer, never counted.
+    Handle(String),
 }
 
 /// A float type.

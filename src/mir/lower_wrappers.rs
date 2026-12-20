@@ -31,7 +31,7 @@ impl Lowerer<'_> {
         let Ty::Fun(params, ret) = self.convert_value(ty, at)? else {
             unreachable!("a function type is a function value")
         };
-        let mut inner = Lowerer::new(self.checked, self.funs, self.sources);
+        let mut inner = Lowerer::new(self.checked, (self.funs, self.externs), self.sources);
         inner.local(*ret.clone(), None);
         let f = inner.local(Ty::Fun(params.clone(), ret), None);
         let args = (params.into_iter())
@@ -60,7 +60,7 @@ impl Lowerer<'_> {
         }
         let handle = self.convert_value(ty, at)?;
         let ret = super::lower_types::convert(&self.concrete(&m.ret), at)?.unwrap_or(Ty::Unit);
-        let mut inner = Lowerer::new(self.checked, self.funs, self.sources);
+        let mut inner = Lowerer::new(self.checked, (self.funs, self.externs), self.sources);
         inner.local(ret.clone(), None);
         let mut args = vec![Operand::local(inner.local(handle, None))];
         for p in &m.params {
@@ -116,7 +116,7 @@ impl Lowerer<'_> {
         };
         let name = format!("{ty} as {to}");
         if !self.closures.iter().any(|b| b.name == name) {
-            let mut inner = Lowerer::new(self.checked, self.funs, self.sources);
+            let mut inner = Lowerer::new(self.checked, (self.funs, self.externs), self.sources);
             inner.local(*ret_ty, None);
             let env = inner.local(Ty::Env(Some(name.clone())), None);
             inner.captured.push(("self".into(), held.clone()));

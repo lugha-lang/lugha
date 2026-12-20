@@ -122,6 +122,7 @@ pub fn emit_ir_with(
 /// As [`emit_ir`], plus [`CodegenError::NotFromMir`] for what isn't
 /// compiled from the MIR yet.
 pub fn emit_ir_from_mir(
+    units: &[Unit],
     checked: &Checked,
     program: &crate::mir::Program,
     sources: &[ModuleSource],
@@ -129,7 +130,7 @@ pub fn emit_ir_from_mir(
 ) -> Result<String, CodegenError> {
     let context = Context::create();
     let opts = (sources, target, costs, false);
-    let module = super::from_mir::lower(&context, checked, program, opts)?;
+    let module = super::from_mir::lower(&context, (units, checked), program, opts)?;
     Ok(ir_text(&context, &module, target))
 }
 
@@ -228,6 +229,7 @@ pub fn emit_object_modules(
 /// As [`emit_object`], plus [`CodegenError::NotFromMir`] for what isn't
 /// compiled from the MIR yet.
 pub fn emit_object_from_mir(
+    units: &[Unit],
     checked: &Checked,
     program: &crate::mir::Program,
     sources: &[ModuleSource],
@@ -237,7 +239,7 @@ pub fn emit_object_from_mir(
 ) -> Result<(), CodegenError> {
     let context = Context::create();
     let opts = (sources, target, costs, opt == OptLevel::O2);
-    let module = super::from_mir::lower(&context, checked, program, opts)?;
+    let module = super::from_mir::lower(&context, (units, checked), program, opts)?;
     // Every MIR local is a slot, temporaries too: kept at -O0, its frames
     // would be twice codegen's, and a recursion that fits there overflow.
     // Splitting struct slots (`sroa`) turns what it can into registers.

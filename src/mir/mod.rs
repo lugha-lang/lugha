@@ -41,6 +41,7 @@ mod lower_derive;
 mod lower_derive_build;
 mod lower_derive_read;
 mod lower_expr;
+mod lower_externs;
 mod lower_interfaces;
 mod lower_iterators;
 mod lower_maps;
@@ -317,6 +318,10 @@ pub enum Callee {
     /// Method `name` of the interface value that is the first argument:
     /// the body its table names, called with the value inside as `self`.
     Dynamic(String),
+    /// A C function, by its `extern fun`'s key, each argument a plain
+    /// value it borrows for the call; `at` is each argument's source
+    /// offset, where a C integer too wide for C's type panics.
+    Extern { key: String, at: Vec<usize> },
 }
 
 /// How a block ends.

@@ -17,6 +17,8 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
         // The checker allows only casts that keep the value.
         // Lossless: a `char` and a byte are held as their code points.
         Rvalue::Use(a) | Rvalue::Cast(a, _) | Rvalue::CharOf(a) => read(frame, heap, a),
+        // Only C makes a handle, and a program calling C is never run.
+        Rvalue::Address(_) => Err(Stop::Bug("a C handle's address interpreted".into())),
         // Exact: the checker allows only what the float holds.
         Rvalue::ToFloat(a, float) => match read(frame, heap, a)? {
             Value::Int(n) => Ok(Value::Float(n as f64, *float)),

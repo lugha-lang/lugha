@@ -50,133 +50,143 @@ impl<'ctx> Lowerer<'ctx> {
     /// `lugha_fn_geometry/origin`.
     pub(super) fn declare_functions(&mut self, unit: &Unit) -> Result<(), CodegenError> {
         for item in &unit.program.items {
-            let (name, params, ret, is_extern, c_symbol) = match item {
-                // Generic functions are declared per instance (`codegen::instances`).
-                Item::Fun(f) if !f.type_params.is_empty() => continue,
-                // The prelude's and std's functions are compiled only when
-                // reached (`monos`).
-                Item::Fun(_) if is_lazy(unit) => continue,
-                // Tests are built only by `lughac test`.
-                Item::Fun(f) if f.test.is_some() && self.tests.is_none() => continue,
-                Item::Fun(f) => (&f.name.name, &f.params, f.ret.as_ref(), false, None),
-                // Constants are globals (`codegen::consts`).
-                Item::Const(_) => continue,
-                Item::Extern(e) => (
-                    &e.name.name,
-                    &e.params,
-                    e.ret.as_ref(),
-                    true,
-                    Some(e.c_symbol()),
-                ),
-                // Methods are declared by `declare_methods`; a handle is only a pointer.
-                Item::Struct(_)
-                | Item::Enum(_)
-                | Item::Impl(_)
-                | Item::Interface(_)
-                | Item::Derive(_)
-                | Item::ExternType(_) => continue,
-            };
-            let key = qualify(unit.path, name);
-            let declared = params;
-            // An extern's `data` and `release` aren't written by callers:
-            // its written parameters are the plan's values and callbacks.
-            let plan = self.c_params.get(&key).cloned();
-            let params: Vec<Type> = match &plan {
-                // The plan has an entry per declared parameter, in order.
-                Some(plan) => params
-                    .iter()
-                    .zip(plan)
-                    .filter(|(_, c)| !matches!(c, CParam::Data | CParam::Release))
-                    .map(|(p, _)| self.boundary_type(&p.ty, is_extern))
-                    .collect(),
-                None => params
-                    .iter()
-                    .map(|p| self.boundary_type(&p.ty, is_extern))
-                    .collect(),
-            };
-            let ret = ret.map(|t| self.boundary_type(t, is_extern));
-            let c_params: Vec<(BasicMetadataTypeEnum, Option<Type>)> = match &plan {
-                Some(plan) => self.c_param_types(plan, &params),
-                None => params
-                    .iter()
-                    .zip(declared)
-                    .map(|(ty, p)| (self.arg_type(p, ty), Some(ty.clone())))
-                    .collect(),
-            };
-            // A `@caller_location` function takes its caller's place too.
-            let param_types: Vec<BasicMetadataTypeEnum> =
-                self.located_types(&key, c_params.iter().map(|(t, _)| *t).collect());
-            // An extern passing structs by value gets clang's lowering.
-            let kinds = self.c_kinds(plan.as_deref(), &params);
-            let void = Type::Unit;
-            let c_sig = (is_extern && has_struct(&kinds, ret.as_ref().unwrap_or(&void)))
-                .then(|| self.c_sig(&kinds, ret.as_ref().unwrap_or(&void)));
-            let fn_type = match &ret {
-                _ if c_sig.is_some() => c_sig.as_ref().expect("checked just above").fn_type,
-                // C returns `Option` of a handle as a nullable pointer.
-                Some(ty) if is_extern => self.c_result_type(ty).fn_type(&param_types, false),
-                Some(ty) => llvm_type(self.context, ty).fn_type(&param_types, false),
-                None => self.context.void_type().fn_type(&param_types, false),
-            };
-            // Externs keep their C name, declared once however many
-            // modules declare them (checked: E0306 makes plain ones agree).
-            let symbol = match c_symbol {
-                Some(c) => c.to_string(),
-                None => format!("lugha_fn_{}", symbol(&key)),
-            };
-            let abi: Vec<Option<Type>> = c_params.into_iter().map(|(_, t)| t).collect();
-            let (function, c_type) = match self.module.get_function(&symbol) {
-                // A renamed extern may give one C function another type:
-                // its calls then go through their own declaration's type.
-                Some(existing) if is_extern => {
-                    let other = existing.get_type() != fn_type;
-                    (
-                        existing,
-                        other.then_some((fn_type, abi.clone(), ret.clone())),
-                    )
-                }
-                _ => {
-                    let f = self
-                        .module
-                        .add_function(&symbol, fn_type, Some(Linkage::External));
-                    self.mark_located(&key, f);
-                    match &c_sig {
-                        Some(sig) => self.c_sig_attributes(sig, |at, a| f.add_attribute(at, a)),
-                        None if is_extern => self.c_abi(f, &abi, ret.as_ref()),
-                        None => {}
-                    }
-                    (f, None)
-                }
-            };
-            // The C-stack pass sends a `blocking` extern's calls to a helper,
-            // and pins the task before a call that takes or gives a pinned
-            // handle.
-            if matches!(item, Item::Extern(e) if e.blocking.is_some()) {
-                let mark = self
-                    .context
-                    .create_string_attribute(super::c_stack::BLOCKING, "");
-                function.add_attribute(AttributeLoc::Function, mark);
-            }
-            if is_extern && params.iter().chain(ret.as_ref()).any(|t| self.is_pinned(t)) {
-                let mark = self
-                    .context
-                    .create_string_attribute(super::c_stack::PINNED, "");
-                function.add_attribute(AttributeLoc::Function, mark);
-            }
-            if !is_extern {
-                self.declare_owning(&key, function, &params, false);
-            }
-            let signature = Signature {
-                function,
-                params,
-                ret,
-                is_extern,
-                // A struct-passing extern's calls go through `c_sig` alone.
-                c_type: c_type.filter(|_| c_sig.is_none()),
-                c_sig,
-            };
-            self.functions.insert(key, signature);
+            self.declare_function(unit, item)?;
         }
+        Ok(())
+    }
+
+    /// Declares `item` of `unit`, if it is a function declared up front.
+    pub(super) fn declare_function(
+        &mut self,
+        unit: &Unit,
+        item: &Item,
+    ) -> Result<(), CodegenError> {
+        let (name, params, ret, is_extern, c_symbol) = match item {
+            // Generic functions are declared per instance (`codegen::instances`).
+            Item::Fun(f) if !f.type_params.is_empty() => return Ok(()),
+            // The prelude's and std's functions are compiled only when
+            // reached (`monos`).
+            Item::Fun(_) if is_lazy(unit) => return Ok(()),
+            // Tests are built only by `lughac test`.
+            Item::Fun(f) if f.test.is_some() && self.tests.is_none() => return Ok(()),
+            Item::Fun(f) => (&f.name.name, &f.params, f.ret.as_ref(), false, None),
+            // Constants are globals (`codegen::consts`).
+            Item::Const(_) => return Ok(()),
+            Item::Extern(e) => (
+                &e.name.name,
+                &e.params,
+                e.ret.as_ref(),
+                true,
+                Some(e.c_symbol()),
+            ),
+            // Methods are declared by `declare_methods`; a handle is only a pointer.
+            Item::Struct(_)
+            | Item::Enum(_)
+            | Item::Impl(_)
+            | Item::Interface(_)
+            | Item::Derive(_)
+            | Item::ExternType(_) => return Ok(()),
+        };
+        let key = qualify(unit.path, name);
+        let declared = params;
+        // An extern's `data` and `release` aren't written by callers:
+        // its written parameters are the plan's values and callbacks.
+        let plan = self.c_params.get(&key).cloned();
+        let params: Vec<Type> = match &plan {
+            // The plan has an entry per declared parameter, in order.
+            Some(plan) => params
+                .iter()
+                .zip(plan)
+                .filter(|(_, c)| !matches!(c, CParam::Data | CParam::Release))
+                .map(|(p, _)| self.boundary_type(&p.ty, is_extern))
+                .collect(),
+            None => params
+                .iter()
+                .map(|p| self.boundary_type(&p.ty, is_extern))
+                .collect(),
+        };
+        let ret = ret.map(|t| self.boundary_type(t, is_extern));
+        let c_params: Vec<(BasicMetadataTypeEnum, Option<Type>)> = match &plan {
+            Some(plan) => self.c_param_types(plan, &params),
+            None => params
+                .iter()
+                .zip(declared)
+                .map(|(ty, p)| (self.arg_type(p, ty), Some(ty.clone())))
+                .collect(),
+        };
+        // A `@caller_location` function takes its caller's place too.
+        let param_types: Vec<BasicMetadataTypeEnum> =
+            self.located_types(&key, c_params.iter().map(|(t, _)| *t).collect());
+        // An extern passing structs by value gets clang's lowering.
+        let kinds = self.c_kinds(plan.as_deref(), &params);
+        let void = Type::Unit;
+        let c_sig = (is_extern && has_struct(&kinds, ret.as_ref().unwrap_or(&void)))
+            .then(|| self.c_sig(&kinds, ret.as_ref().unwrap_or(&void)));
+        let fn_type = match &ret {
+            _ if c_sig.is_some() => c_sig.as_ref().expect("checked just above").fn_type,
+            // C returns `Option` of a handle as a nullable pointer.
+            Some(ty) if is_extern => self.c_result_type(ty).fn_type(&param_types, false),
+            Some(ty) => llvm_type(self.context, ty).fn_type(&param_types, false),
+            None => self.context.void_type().fn_type(&param_types, false),
+        };
+        // Externs keep their C name, declared once however many
+        // modules declare them (checked: E0306 makes plain ones agree).
+        let symbol = match c_symbol {
+            Some(c) => c.to_string(),
+            None => format!("lugha_fn_{}", symbol(&key)),
+        };
+        let abi: Vec<Option<Type>> = c_params.into_iter().map(|(_, t)| t).collect();
+        let (function, c_type) = match self.module.get_function(&symbol) {
+            // A renamed extern may give one C function another type:
+            // its calls then go through their own declaration's type.
+            Some(existing) if is_extern => {
+                let other = existing.get_type() != fn_type;
+                (
+                    existing,
+                    other.then_some((fn_type, abi.clone(), ret.clone())),
+                )
+            }
+            _ => {
+                let f = self
+                    .module
+                    .add_function(&symbol, fn_type, Some(Linkage::External));
+                self.mark_located(&key, f);
+                match &c_sig {
+                    Some(sig) => self.c_sig_attributes(sig, |at, a| f.add_attribute(at, a)),
+                    None if is_extern => self.c_abi(f, &abi, ret.as_ref()),
+                    None => {}
+                }
+                (f, None)
+            }
+        };
+        // The C-stack pass sends a `blocking` extern's calls to a helper,
+        // and pins the task before a call that takes or gives a pinned
+        // handle.
+        if matches!(item, Item::Extern(e) if e.blocking.is_some()) {
+            let mark = self
+                .context
+                .create_string_attribute(super::c_stack::BLOCKING, "");
+            function.add_attribute(AttributeLoc::Function, mark);
+        }
+        if is_extern && params.iter().chain(ret.as_ref()).any(|t| self.is_pinned(t)) {
+            let mark = self
+                .context
+                .create_string_attribute(super::c_stack::PINNED, "");
+            function.add_attribute(AttributeLoc::Function, mark);
+        }
+        if !is_extern {
+            self.declare_owning(&key, function, &params, false);
+        }
+        let signature = Signature {
+            function,
+            params,
+            ret,
+            is_extern,
+            // A struct-passing extern's calls go through `c_sig` alone.
+            c_type: c_type.filter(|_| c_sig.is_none()),
+            c_sig,
+        };
+        self.functions.insert(key, signature);
         Ok(())
     }
 

@@ -30,6 +30,23 @@ pub(super) fn converts_from_c(ty: &Type) -> bool {
 }
 
 impl<'ctx> Lowerer<'ctx> {
+    /// Argument `value` of extern parameter type `ty` as C takes it, if
+    /// it needs converting: a string's bytes, a nullable pointer, or C's
+    /// own integer, narrowed (panicking at `at`) where C's is narrower.
+    pub(super) fn argument_to_c(
+        &mut self,
+        value: BasicValueEnum<'ctx>,
+        ty: &Type,
+        at: crate::span::Span,
+    ) -> Option<BasicValueEnum<'ctx>> {
+        match ty {
+            Type::String => Some(self.c_string(value)),
+            ty if is_nullable_handle(ty) => Some(self.nullable_to_c(value, ty)),
+            Type::CInt(_) => Some(self.c_int_out(value, ty, at)),
+            _ => None,
+        }
+    }
+
     /// The LLVM type C uses for an extern result of type `ty`.
     pub(super) fn c_result_type(&self, ty: &Type) -> BasicTypeEnum<'ctx> {
         if is_nullable_handle(ty) {

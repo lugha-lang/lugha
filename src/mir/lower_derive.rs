@@ -54,6 +54,7 @@ impl Lowerer<'_> {
             "fields" | "fold" | "variant" | "index" | "name" | "options" => {
                 return self.derive_read(call, op, args);
             }
+            "address" => return self.derive_address(call, &args[0]),
             _ => return Err(unsupported(&format!("`derive.{op}`"), call.span)),
         };
         let me = self.concrete(&Type::Param(SELF.to_string()));

@@ -3,10 +3,12 @@
 //! Every signature is declared before any body is lowered, so calls may name
 //! functions defined later in the file, including mutual recursion.
 
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue, ValueKind};
+use inkwell::values::{
+    BasicMetadataValueEnum, BasicValueEnum, CallSiteValue, FunctionValue, ValueKind,
+};
 
 use super::CodegenError;
-use super::externs::{converts_from_c, is_nullable_handle};
+use super::externs::converts_from_c;
 use super::lower::{Lowerer, POSITIONED};
 use super::scope::{Local, Scopes};
 use super::value::{Value, is_aggregate};
@@ -283,22 +285,7 @@ impl<'ctx> Lowerer<'ctx> {
         };
         // A `@caller_location` function takes this call's place.
         let values = self.with_place(signature.function, values, call.span.start);
-        let site = match &signature.c_type {
-            // A renamed extern with its own type for a shared C function.
-            Some((fn_type, abi, ret)) => {
-                let code = signature.function.as_global_value().as_pointer_value();
-                let site = self
-                    .builder
-                    .build_indirect_call(*fn_type, code, &values, "call")
-                    .expect(POSITIONED);
-                self.call_site_abi(site, abi, ret.as_ref());
-                site
-            }
-            None => self
-                .builder
-                .build_call(signature.function, &values, "call")
-                .expect(POSITIONED),
-        };
+        let site = self.call_signature(&signature, &values);
         let instruction = match site.try_as_basic_value() {
             ValueKind::Basic(v) => inkwell::values::BasicValue::as_instruction_value(&v)
                 .expect("a call is an instruction"),
@@ -315,6 +302,31 @@ impl<'ctx> Lowerer<'ctx> {
             (ValueKind::Basic(result), _) => Value::Val(result),
             (ValueKind::Instruction(_), _) => Value::Void,
         })
+    }
+
+    /// A call of `signature`'s function with `values`: through its own C
+    /// type when a renamed extern gives a shared C function another.
+    pub(super) fn call_signature(
+        &mut self,
+        signature: &Signature<'ctx>,
+        values: &[BasicMetadataValueEnum<'ctx>],
+    ) -> CallSiteValue<'ctx> {
+        match &signature.c_type {
+            // A renamed extern with its own type for a shared C function.
+            Some((fn_type, abi, ret)) => {
+                let code = signature.function.as_global_value().as_pointer_value();
+                let site = self
+                    .builder
+                    .build_indirect_call(*fn_type, code, values, "call")
+                    .expect(POSITIONED);
+                self.call_site_abi(site, abi, ret.as_ref());
+                site
+            }
+            None => self
+                .builder
+                .build_call(signature.function, values, "call")
+                .expect(POSITIONED),
+        }
     }
 
     /// C's extensions on a call's arguments and result, for a call that
@@ -358,13 +370,8 @@ impl<'ctx> Lowerer<'ctx> {
                 Some(_) => self.rc_claim(arg.id, value, ty),
                 None => None,
             };
-            let value = if is_extern && *ty == Type::String {
-                self.c_string(value)
-            } else if is_extern && is_nullable_handle(ty) {
-                self.nullable_to_c(value, ty)
-            } else if is_extern && matches!(ty, Type::CInt(_)) {
-                // C's own integer: narrowed where C's is narrower.
-                self.c_int_out(value, ty, arg.span)
+            let value = if is_extern && let Some(c) = self.argument_to_c(value, ty, arg.span) {
+                c
             } else if is_aggregate(ty) {
                 // Passed as a pointer to caller storage, never copied.
                 let slot = self.entry_alloca(ty, "arg");

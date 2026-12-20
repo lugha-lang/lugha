@@ -85,6 +85,8 @@ pub enum Rvalue {
     FromBytes(Operand),
     /// `b as char`: the character of a byte's code point.
     CharOf(Operand),
+    /// `derive.address(h)`: a C handle's address, a `u64`.
+    Address(Operand),
     /// `x as f64` (or `f32`) from an integer or a float: lossless, as the
     /// checker allows only casts a float holds exactly.
     ToFloat(Operand, FloatTy),

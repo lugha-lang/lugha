@@ -9,6 +9,7 @@
 
 mod actors;
 mod channels;
+mod externs;
 mod heap;
 mod places;
 mod runtime;
@@ -23,6 +24,11 @@ use crate::{check, lexer, parser};
 /// `src`, with the prelude, lowered to MIR and compiled from it: its IR,
 /// or why it isn't compiled.
 pub(super) fn compiled(src: &str) -> Result<String, CodegenError> {
+    compiled_for(src, Target::default())
+}
+
+/// [`compiled`] for `target`.
+pub(super) fn compiled_for(src: &str, target: Target) -> Result<String, CodegenError> {
     let (tokens, _) = lexer::lex(src).expect("test source lexes");
     let (mut program, _) = parser::parse(&tokens).expect("test source parses");
     crate::modules::impls::name_impls(&mut program, "");
@@ -65,10 +71,11 @@ pub(super) fn compiled(src: &str) -> Result<String, CodegenError> {
         })
         .collect();
     emit_ir_from_mir(
+        &units,
         &checked,
         &program,
         &sources,
-        (Target::default(), Default::default()),
+        (target, Default::default()),
     )
 }
 

@@ -9,6 +9,7 @@ mod actors;
 mod body;
 mod channels;
 mod debug;
+mod externs;
 mod gaps;
 mod heap;
 mod interfaces;
@@ -49,7 +50,7 @@ pub fn gap(checked: &Checked, program: &Program) -> Option<String> {
 /// `program`, lowered from `checked`, as one verified LLVM module.
 pub(super) fn lower<'ctx>(
     context: &'ctx Context,
-    checked: &Checked,
+    (units, checked): (&[crate::check::Unit], &Checked),
     program: &Program,
     opts: (&[ModuleSource], super::Target, super::Instruments, bool),
 ) -> Result<Module<'ctx>, CodegenError> {
@@ -62,6 +63,14 @@ pub(super) fn lower<'ctx>(
     l.declare_enums();
     l.declare_structs();
     l.declare_consts(&checked.consts);
+    // C's functions, as the default build declares them.
+    for unit in units {
+        for item in &unit.program.items {
+            if let crate::ast::Item::Extern(_) = item {
+                l.declare_function(unit, item)?;
+            }
+        }
+    }
     let functions: HashMap<String, FunctionValue> = (program.iter())
         .map(|b| (b.name.clone(), declare(&l, &types, b)))
         .collect();

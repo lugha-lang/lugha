@@ -76,6 +76,7 @@ fn in_rvalue(rvalue: &Rvalue, types: &Types) -> Option<String> {
         | Rvalue::Bytes(a)
         | Rvalue::FromBytes(a)
         | Rvalue::CharOf(a)
+        | Rvalue::Address(a)
         | Rvalue::ToFloat(a, _) => in_operand(a),
         Rvalue::HashKey(_) => None,
         // Two channel ends, actors' handles or `Ref`s.
@@ -152,6 +153,7 @@ fn in_terminator(terminator: &Terminator) -> Option<String> {
         } => {
             let gap = match callee {
                 Callee::Fn(_) | Callee::Own { .. } | Callee::Print { .. } => None,
+                Callee::Extern { .. } => None,
                 Callee::Value(place) => in_place(place),
                 Callee::Runtime(op, _) => in_op(op),
                 Callee::Dynamic(_) => None,
@@ -210,7 +212,7 @@ fn shown(ty: &Ty, shapes: &Shapes, types: &Types, seen: &mut Vec<String>) -> Opt
     match ty {
         Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char | Ty::Str | Ty::Unit | Ty::Fun(..) => None,
         Ty::Actor(_) | Ty::Resource | Ty::Task(_) | Ty::Sender(_) | Ty::Receiver(_) => None,
-        Ty::Weak(_) => None,
+        Ty::Weak(_) | Ty::Handle(_) => None,
         Ty::Option(inner) | Ty::Array(inner) | Ty::Ref(inner) => shown(inner, shapes, types, seen),
         Ty::Struct(name) | Ty::Enum(name) if seen.contains(name) => None,
         Ty::Struct(name) | Ty::Enum(name) => {

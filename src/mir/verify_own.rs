@@ -263,6 +263,7 @@ impl Rule<'_, '_> {
             | Rvalue::Bytes(a)
             | Rvalue::FromBytes(a)
             | Rvalue::CharOf(a)
+            | Rvalue::Address(a)
             | Rvalue::ToFloat(a, _)
             | Rvalue::RefNew(a)
             | Rvalue::RefGet(a)

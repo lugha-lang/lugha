@@ -263,6 +263,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
             Callee::Value(place) => return self.call_value(place, args, mutable, dest),
             Callee::Dynamic(method) => return self.call_dynamic(method, args, mutable, dest),
             Callee::Runtime(op, at) => return self.runtime_op(op, args, dest, *at),
+            Callee::Extern { key, at } => return self.call_extern(key, at, args, dest),
         };
         let function = self.functions[name];
         let values = self.arguments(args, mutable);

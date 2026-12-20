@@ -51,6 +51,11 @@ impl Forms<'_> {
             Ty::Sender(_) | Ty::Receiver(_) => l.string_literal("<chan>").into(),
             // A `Weak` never shows its box: it may be gone.
             Ty::Weak(_) => l.string_literal("Weak(…)").into(),
+            // A C handle shows its type, never its address.
+            Ty::Handle(key) => {
+                let shown = format!("<{}>", key.rsplit('.').next().unwrap_or(key));
+                l.string_literal(&shown).into()
+            }
             // A resource shows only what it is.
             Ty::Resource => {
                 let shown = format!("<{}>", crate::check::RESOURCE);

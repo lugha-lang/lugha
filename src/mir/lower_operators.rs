@@ -26,6 +26,9 @@ impl Lowerer<'_> {
         let program = matches!(ty, Type::Struct(..) | Type::Enum(..));
         match op {
             BinOp::Eq | BinOp::Ne if ty == Type::Unit => Some(self.unit_equal(op, lhs, rhs)),
+            BinOp::Eq | BinOp::Ne if matches!(ty, Type::Handle(_)) => {
+                Some(self.same_handle(op, lhs, rhs))
+            }
             BinOp::Eq | BinOp::Ne if program || matches!(ty, Type::Option(_) | Type::Array(_)) => {
                 Some(self.equality(expr, op == BinOp::Ne, &ty, lhs, rhs))
             }

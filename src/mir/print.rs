@@ -89,6 +89,7 @@ fn ty(ty: &Ty) -> String {
         Ty::Receiver(inner) => format!("Receiver<{}>", self::ty(inner)),
         Ty::Scope => "Scope".into(),
         Ty::Resource => "$Resource".into(),
+        Ty::Handle(key) => key.clone(),
         Ty::Interface(name) => name.clone(),
         Ty::Fun(params, ret) => {
             let params: Vec<String> = params.iter().map(self::ty).collect();
@@ -190,6 +191,7 @@ fn statement(statement: &Statement) -> String {
         Rvalue::WeakGet(a) => format!("weak_get {}", operand(a)),
         Rvalue::HashChunk(s, i) => format!("hash_chunk {}, {}", operand(s), operand(i)),
         Rvalue::CharOf(a) => format!("char {}", operand(a)),
+        Rvalue::Address(a) => format!("address {}", operand(a)),
         Rvalue::ToFloat(a, float) => format!("cast {} as {}", operand(a), float.name()),
         Rvalue::Same(a, b) => format!("same {}, {}", operand(a), operand(b)),
         Rvalue::Repeat(value, count, _) => format!("[{}; {}]", operand(value), operand(count)),
@@ -311,6 +313,7 @@ fn terminator(terminator: &Terminator) -> String {
                 }
                 Callee::Value(at) => place(at),
                 Callee::Runtime(op, _) => op.name(),
+                Callee::Extern { key, .. } => format!("c.{key}"),
                 Callee::Dynamic(method) => {
                     // The receiver before the method, as it was written.
                     let lent = if mutable.contains(&0) { "mut " } else { "" };

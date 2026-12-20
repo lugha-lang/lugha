@@ -15,6 +15,12 @@ use crate::check::{Checked, Type, Unit, qualify};
 use crate::modules::impls::item_name;
 
 /// A function or method the lowering can call.
+/// The functions a body may call: Lugha's, then C's, by key.
+pub(super) type Known<'a> = (
+    &'a HashMap<String, Callable<'a>>,
+    &'a HashMap<String, &'a crate::ast::ExternDecl>,
+);
+
 pub(super) struct Callable<'a> {
     pub decl: &'a FunDecl,
     /// A method's `impl` block's type parameters, which its instances'

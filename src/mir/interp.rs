@@ -305,6 +305,10 @@ impl<'a> Run<'a, '_> {
                         self.stack.push(frame(callee, args));
                     }
                     Callee::Runtime(op, _) => return self.runtime(op, args, *dest, *next, false),
+                    // A program calling C needs the system: never run.
+                    Callee::Extern { key, .. } => {
+                        return Err(Stop::Bug(format!("a call of C's `{key}` interpreted")));
+                    }
                     Callee::Print { newline, stderr } => {
                         let value = args.last().expect("a print call has its value");
                         // Stderr isn't compared, as a compiled program's isn't.

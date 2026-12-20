@@ -68,6 +68,10 @@ pub fn needs_system(program: &Program) -> Option<String> {
                     callee: Callee::Runtime(Op::Os(name), _),
                     ..
                 } => Some(format!("`$os.{name}` in `{}`", body.name)),
+                Terminator::Call {
+                    callee: Callee::Extern { key, .. },
+                    ..
+                } => Some(format!("a call of C's `{key}` in `{}`", body.name)),
                 _ => None,
             })
     })

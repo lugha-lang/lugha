@@ -122,6 +122,7 @@ pub(super) fn convert(ty: &Type, span: Span) -> Result<Option<Ty>, Unsupported> 
         }
         Type::Interface(..) => Ok(Some(super::lower_interfaces::interface_ty(ty))),
         Type::Handle(key) if key == crate::check::RESOURCE => Ok(Some(Ty::Resource)),
+        Type::Handle(key) => Ok(Some(Ty::Handle(key.clone()))),
         Type::Struct(..) => Ok(Some(Ty::Struct(ty.to_string()))),
         Type::Enum(..) => Ok(Some(Ty::Enum(ty.to_string()))),
         Type::Option(inner) => Ok(Some(Ty::Option(Box::new(value(inner, span)?)))),

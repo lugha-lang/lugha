@@ -330,7 +330,13 @@ pub(super) fn ir(front: &Front, (target, costs): (Target, Instruments)) -> Resul
     let units = units(&front.modules);
     let ir = if costs.mir {
         let program = mir_program(front)?;
-        codegen::emit_ir_from_mir(checked(front), &program, &sources(front), (target, costs))
+        codegen::emit_ir_from_mir(
+            &units,
+            checked(front),
+            &program,
+            &sources(front),
+            (target, costs),
+        )
     } else {
         codegen::emit_ir_with(&units, checked(front), &sources(front), (target, costs))
     };

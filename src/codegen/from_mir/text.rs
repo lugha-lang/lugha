@@ -45,6 +45,11 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 let value = self.operand(value);
                 self.l.formatted(value, &ty, spec)
             }
+            Rvalue::Address(handle) => {
+                let ty = self.operand_type(handle);
+                let value = self.operand(handle);
+                self.l.index_or_address(value, &ty, "address").into()
+            }
             Rvalue::CharOf(byte) | Rvalue::ToFloat(byte, _) => {
                 let from = self.operand_type(byte);
                 let value = self.operand(byte);

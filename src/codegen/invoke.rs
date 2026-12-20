@@ -29,10 +29,15 @@ impl<'ctx> Lowerer<'ctx> {
             function.add_attribute(AttributeLoc::Function, uwtable);
             let mut calls = Vec::new();
             for block in function.get_basic_block_iter() {
-                // The passes rebuilding definitions don't carry it over.
+                // The passes rebuilding definitions don't carry it over. A
+                // `resume` needs it too, even in a cleanup no call reaches
+                // (a C call that can't panic on this target), which LLVM
+                // then drops.
                 if block
                     .get_first_instruction()
                     .is_some_and(|i| i.get_opcode() == InstructionOpcode::LandingPad)
+                    || (block.get_terminator())
+                        .is_some_and(|i| i.get_opcode() == InstructionOpcode::Resume)
                 {
                     function.set_personality_function(self.personality());
                 }

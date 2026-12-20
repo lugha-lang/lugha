@@ -44,7 +44,7 @@ type Called = Vec<(String, Vec<crate::check::Type>)>;
 pub(super) fn const_bodies(
     units: &[Unit],
     checked: &crate::check::Checked,
-    funs: &std::collections::HashMap<String, super::lower_calls::Callable>,
+    known: super::lower_calls::Known,
     sources: &[crate::modules::Module],
 ) -> Result<(Vec<Body>, Called, Vec<super::Table>), Unsupported> {
     let mut decls = std::collections::HashMap::new();
@@ -63,7 +63,7 @@ pub(super) fn const_bodies(
                 crate::span::Span { start: 0, end: 0 },
             ));
         };
-        let mut lowerer = Lowerer::new(checked, funs, sources);
+        let mut lowerer = Lowerer::new(checked, known, sources);
         bodies.push(lowerer.const_body(key, &decl.value)?);
         bodies.append(&mut lowerer.closures);
         called.append(&mut lowerer.called);

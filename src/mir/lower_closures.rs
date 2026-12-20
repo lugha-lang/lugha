@@ -109,7 +109,7 @@ impl Lowerer<'_> {
             self.called.push(instance);
         }
         let wrapper = format!("$ref.{name}");
-        let mut inner = Lowerer::new(self.checked, self.funs, self.sources);
+        let mut inner = Lowerer::new(self.checked, (self.funs, self.externs), self.sources);
         let ret = super::lower_types::convert(&self.concrete(&ret), expr.span)?.unwrap_or(Ty::Unit);
         inner.local(ret, None);
         inner.local(Ty::Env(None), None);
@@ -143,7 +143,7 @@ impl Lowerer<'_> {
         let index = (variants.iter().position(|(v, _)| *v == variant))
             .ok_or_else(|| unsupported("a variant of another type", expr.span))?;
         let wrapper = format!("$variant.{ty}.{variant}");
-        let mut inner = Lowerer::new(self.checked, self.funs, self.sources);
+        let mut inner = Lowerer::new(self.checked, (self.funs, self.externs), self.sources);
         inner.local(self.convert_value(&ty, expr.span)?, None);
         inner.local(Ty::Env(None), None);
         let mut payloads = Vec::new();
@@ -183,7 +183,7 @@ impl Lowerer<'_> {
         };
         let name = format!("{}.{}", self.name, self.closure_count);
         self.closure_count += 1;
-        let mut inner = Lowerer::new(self.checked, self.funs, self.sources);
+        let mut inner = Lowerer::new(self.checked, (self.funs, self.externs), self.sources);
         inner.subst = self.subst.clone();
         inner.presets = self.presets.clone();
         inner.name = name.clone();

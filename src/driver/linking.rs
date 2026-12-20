@@ -222,6 +222,7 @@ fn build_with(
         let program = super::pipeline::mir_program(front)?;
         let code = (cpu, target, costs);
         codegen::emit_object_from_mir(
+            &units(&front.modules),
             checked(front),
             &program,
             &sources(front),
