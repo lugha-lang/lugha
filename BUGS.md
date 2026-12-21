@@ -4,6 +4,42 @@ Known bugs that are understood but not fixed: what happens, why, and the ways to
 
 ---
 
+## At -O2, `popover_depth`'s recursion overflows the stack in the default build
+
+**Status:** open, found 2026-12-22, while comparing `--via=mir` builds with the default build. Default build at `-O2` only: at `-O0`, and from the MIR at either level, the program prints `600`.
+
+### What happens
+
+`tests/programs/runtime/slot_sharing/popover_depth.la` walks a 600-level tree, two recursive results built one after the other in one block:
+
+```
+$ lughac build -O2 popover_depth.la -o p && ./p
+panic: stack overflow
+```
+
+It exits 101 after making 601 of its 1,203 objects. The suite runs its cases at `-O0`, so it never sees this.
+
+### Why
+
+`walk`'s frame on x86-64 Linux, read from each binary's prologue:
+
+| build | `-O0` | `-O2` |
+|---|---|---|
+| default | 12.1 KB | 16.7 KB |
+| `--via=mir` | (not read) | 10.1 KB |
+
+600 frames of 16.7 KB are about 10 MB, past a task's 8 MiB stack; 12.1 KB fits. Why `-O2` makes the frame bigger than `-O0` isn't known yet: perhaps LLVM inlines into `walk` and the inlined bodies' `Big`/`T` temporaries no longer share slots, as codegen's own slot sharing does at `-O0`.
+
+### Ways to fix it
+
+Not yet weighed: first read the `-O2` IR of `walk` to see which slots grow, then compare with the MIR's build, whose frame is smaller at `-O2`.
+
+### Tests a fix needs
+
+`popover_depth` built at `-O2` printing `600`, in the default build and from the MIR.
+
+---
+
 ## A panic in a shield's last expression skips its `defer`s and leaks
 
 **Status:** open, found 2026-12-19, while compiling shields from the MIR. Codegen only: a `--via=mir` build runs the `defer`s and frees all.
