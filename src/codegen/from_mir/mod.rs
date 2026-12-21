@@ -188,8 +188,11 @@ fn declare<'ctx>(
     };
     let symbol = format!("lugha_fn_{}", crate::check::symbol(&body.name));
     // A library's door is its C entries: its own functions stay inside,
-    // where no linker reads their names.
-    let linkage = match library {
+    // where no linker reads their names. The prelude's and std's are
+    // called only from this module, so inside they can be inlined, and
+    // those left unused dropped; a program's own keep their names, as in
+    // the default build.
+    let linkage = match library || crate::check::lazy_key(&body.name) {
         true => Linkage::Internal,
         false => Linkage::External,
     };
