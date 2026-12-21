@@ -26,6 +26,12 @@ pub enum Op {
     TryRecv,
     /// `tx.close()`: `(tx)`.
     Close,
+    /// `$os.held_put(v)`: `(v)`, giving the word of a handle C holds;
+    /// the runtime's table keeps `v`.
+    HeldPut,
+    /// `$os.held_get(h)`: `(h)`, giving the value the table holds under
+    /// `h`'s word; a released, made-up or other type's word panics.
+    HeldGet,
     /// `s.spawn(call)`: `(scope, closure)`, giving the `Task`. `name` is
     /// the task's until `name` renames it; `fails` when the call returns a
     /// `Result`, whose `Err` is the task's failure; `error`, the table
@@ -219,6 +225,8 @@ impl Op {
             Op::ShieldEnd => "shield_end",
             Op::ReadLine => "read_line",
             Op::ReadBytes => "read_bytes",
+            Op::HeldPut => "held_put",
+            Op::HeldGet => "held_get",
             Op::ScopeEnd => "scope_end",
             Op::ScopeLeave => "scope_leave",
             Op::ScopeExit => "scope_exit",

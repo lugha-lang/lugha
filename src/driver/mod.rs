@@ -178,10 +178,10 @@ where
                 } else if jni.is_some() && target.is_wasm() {
                     Some("`--jni` makes a library Java loads, which a WebAssembly module isn't")
                 } else if options.via == cli::Via::Mir
-                    && (*shared || matches!(emit, Some(Emit::Tokens | Emit::Ast | Emit::Mir)))
+                    && matches!(emit, Some(Emit::Tokens | Emit::Ast | Emit::Mir))
                 {
                     Some(
-                        "`--via=mir` builds an executable or prints its IR: not with `--shared` or `--emit=tokens|ast|mir`",
+                        "`--via=mir` builds a program or prints its IR: not with `--emit=tokens|ast|mir`",
                     )
                 } else {
                     None

@@ -6,10 +6,11 @@
 //! in `channels.rs`; actors in `actors.rs`; the system's calls in
 //! `system.rs`; shields, handlers and pinning in `shields.rs`; the
 //! places panics name in `places.rs`; views of C's memory and unions in
-//! `views.rs`.
+//! `views.rs`; functions C calls and held values in `exports.rs`.
 
 mod actors;
 mod channels;
+mod exports;
 mod externs;
 mod heap;
 mod places;
@@ -31,6 +32,17 @@ pub(super) fn compiled(src: &str) -> Result<String, CodegenError> {
 
 /// [`compiled`] for `target`.
 pub(super) fn compiled_for(src: &str, target: Target) -> Result<String, CodegenError> {
+    compiled_as(src, (target, false))
+}
+
+/// `src` as a shared library, which has no `main`: its IR, which must
+/// compile.
+pub(super) fn library_ir(src: &str) -> String {
+    compiled_as(src, (Target::default(), true)).unwrap_or_else(|e| panic!("{src:?}: {e}"))
+}
+
+/// [`compiled_for`], checked as a shared library's when `shared`.
+fn compiled_as(src: &str, (target, shared): (Target, bool)) -> Result<String, CodegenError> {
     let (tokens, _) = lexer::lex(src).expect("test source lexes");
     let (mut program, _) = parser::parse(&tokens).expect("test source parses");
     crate::modules::impls::name_impls(&mut program, "");
@@ -59,7 +71,12 @@ pub(super) fn compiled_for(src: &str, target: Target) -> Result<String, CodegenE
             origin: check::Origin::of(m),
         })
         .collect();
-    let (checked, _) = check::check_modules(&units).unwrap_or_else(|e| panic!("{src:?}: {e:?}"));
+    let checking = if shared {
+        check::check_shared
+    } else {
+        check::check_modules
+    };
+    let (checked, _) = checking(&units).unwrap_or_else(|e| panic!("{src:?}: {e:?}"));
     let program = crate::mir::lower(&units, &checked, &modules)
         .unwrap_or_else(|e| panic!("{src:?}: unsupported {e:?}"));
     let names: Vec<String> = (modules.iter())

@@ -28,7 +28,7 @@ impl Lowerer<'_> {
             let real = key.replacen("$prelude.", "$prelude.$", 1);
             if !self.checked.structs.contains_key(&real) {
                 return Err(unsupported(
-                    &format!("`main` taking a `{key}`"),
+                    &format!("`{}` taking a `{key}`", decl.name.name),
                     param.name.span,
                 ));
             }
@@ -68,6 +68,10 @@ pub fn needs_system(program: &Program) -> Option<String> {
                     callee: Callee::Runtime(Op::Os(name), _),
                     ..
                 } => Some(format!("`$os.{name}` in `{}`", body.name)),
+                Terminator::Call {
+                    callee: Callee::Runtime(Op::HeldPut | Op::HeldGet, _),
+                    ..
+                } => Some(format!("a value held for C in `{}`", body.name)),
                 Terminator::Call {
                     callee: Callee::Extern { key, .. },
                     ..

@@ -26,19 +26,17 @@ pub fn lower(
 ) -> Result<super::Program, Unsupported> {
     let funs = super::lower_calls::callables(units, checked);
     let externs = super::lower_externs::externs(units);
-    if !funs.contains_key("main") {
-        return Err(Unsupported {
-            what: "a program without `main`".to_string(),
-            span: Span { start: 0, end: 0 },
-        });
-    }
+    let roots = super::lower_roots::roots(units, &funs)?;
     // Constants first, in the order they are computed.
     let (mut bodies, called, mut tables) =
         super::lower_consts::const_bodies(units, checked, (&funs, &externs), sources)?;
     // Instances to lower: a function's key and its type arguments.
     // An owning instance (`f.$own`) is marked `true`.
-    let mut queue: Vec<(String, Vec<Type>, bool)> = vec![("main".to_string(), Vec::new(), false)];
-    let mut seen = vec!["main".to_string()];
+    // `main` is popped first, so it is the first body.
+    let mut queue: Vec<_> = (roots.iter().rev())
+        .map(|k| (k.clone(), Vec::new(), false))
+        .collect();
+    let mut seen = roots.clone();
     for (key, args) in called {
         let name = super::lower_calls::body_name(&key, &funs[&key], &args);
         if !seen.contains(&name) {
@@ -82,8 +80,8 @@ pub fn lower(
                 decl.params[p].name.span,
             ));
         }
-        if key == "main" {
-            lowerer.real_capabilities(decl, &body)?;
+        if roots.contains(&key) {
+            lowerer.root_needs(decl, &body, key == "main")?;
         }
         let owning = lowerer.owning.into_iter().map(|i| (i, true));
         for ((key, args), own) in lowerer.called.into_iter().map(|i| (i, false)).chain(owning) {

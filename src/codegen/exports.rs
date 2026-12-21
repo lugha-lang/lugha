@@ -23,6 +23,21 @@ use crate::check::{Type, Unit, export_bytes, export_capability, qualify};
 impl<'ctx> Lowerer<'ctx> {
     /// A C entry for every exported function in `units`.
     pub(super) fn c_exports(&mut self, units: &[Unit]) -> Result<(), CodegenError> {
+        let targets: std::collections::HashMap<String, FunctionValue<'ctx>> = (self.functions)
+            .iter()
+            .map(|(k, s)| (k.clone(), s.function))
+            .collect();
+        self.c_exports_calling(units, &targets);
+        Ok(())
+    }
+
+    /// A C entry for every exported function in `units`, each calling the
+    /// Lugha function `targets` holds under its key.
+    pub(super) fn c_exports_calling(
+        &mut self,
+        units: &[Unit],
+        targets: &std::collections::HashMap<String, FunctionValue<'ctx>>,
+    ) {
         for unit in units {
             if super::declare::is_lazy(unit) {
                 continue;
@@ -32,7 +47,7 @@ impl<'ctx> Lowerer<'ctx> {
                 let Some(export) = &f.export else { continue };
                 let key = qualify(unit.path, &f.name.name);
                 let symbol = export.symbol.as_ref().unwrap_or(&f.name).name.clone();
-                let target = self.functions[&key].function;
+                let target = targets[&key];
                 // C's side as written: C's own integers at their widths.
                 let params: Vec<Type> = f
                     .params
@@ -46,7 +61,6 @@ impl<'ctx> Lowerer<'ctx> {
                 self.export_entry(&symbol, target, &params, &ret);
             }
         }
-        Ok(())
     }
 
     /// The C function `symbol`, calling Lugha's `target`. C passes the

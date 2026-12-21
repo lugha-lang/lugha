@@ -6,6 +6,17 @@ use crate::{check, lexer, parser};
 /// `src` lexed, parsed and checked with the prelude, then lowered; `src`
 /// must type-check.
 pub fn lowered(src: &str) -> Result<Program, Unsupported> {
+    lowered_as(src, false)
+}
+
+/// `src` as a shared library, which has no `main`, lowered; it must
+/// type-check.
+pub fn library(src: &str) -> Program {
+    lowered_as(src, true).unwrap_or_else(|e| panic!("{src:?}: unsupported {e:?}"))
+}
+
+/// [`lowered`], checked as a shared library's when `shared`.
+fn lowered_as(src: &str, shared: bool) -> Result<Program, Unsupported> {
     let (tokens, _) = lexer::lex(src).expect("test source lexes");
     let (mut program, _) = parser::parse(&tokens).expect("test source parses");
     crate::modules::impls::name_impls(&mut program, "");
@@ -35,7 +46,12 @@ pub fn lowered(src: &str) -> Result<Program, Unsupported> {
             origin: check::Origin::of(m),
         })
         .collect();
-    let (checked, _) = check::check_modules(&units).unwrap_or_else(|e| panic!("{src:?}: {e:?}"));
+    let checking = if shared {
+        check::check_shared
+    } else {
+        check::check_modules
+    };
+    let (checked, _) = checking(&units).unwrap_or_else(|e| panic!("{src:?}: {e:?}"));
     super::lower(&units, &checked, &modules)
 }
 

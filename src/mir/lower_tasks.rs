@@ -356,6 +356,8 @@ impl Lowerer<'_> {
                     let op = match name.name.as_str() {
                         "shield_enter" => Op::ShieldEnter,
                         "shield_exit" => Op::ShieldExit,
+                        "held_put" => Op::HeldPut,
+                        "held_get" => Op::HeldGet,
                         // The real capabilities' calls, lowered but never
                         // run by the interpreter.
                         os if crate::check::os_signature(os).is_some() => Op::Os(os.to_string()),

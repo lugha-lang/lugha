@@ -304,11 +304,11 @@ fn what_isnt_compiled_yet_stops_the_build() {
 }
 
 #[test]
-fn via_mir_is_refused_with_shared_and_other_stages() {
+fn via_mir_is_refused_with_other_stages() {
     let dir = TempDir::with(&[("a.la", cli::ARITH.as_bytes())]);
     for args in [
-        &["build", "--via=mir", "--shared", "a.la"][..],
         &["build", "--via=mir", "--emit=mir", "a.la"][..],
+        &["build", "--via=mir", "--emit=ast", "a.la"][..],
     ] {
         let out = lughac(&dir.0, args);
         assert!(

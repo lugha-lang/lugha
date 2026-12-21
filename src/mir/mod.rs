@@ -52,6 +52,7 @@ mod lower_numbers;
 mod lower_operators;
 mod lower_own;
 mod lower_refs;
+mod lower_roots;
 mod lower_shields;
 mod lower_tasks;
 mod lower_text;

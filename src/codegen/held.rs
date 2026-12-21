@@ -22,42 +22,63 @@ impl<'ctx> Lowerer<'ctx> {
         let arg_ty = self.ty(&args[0]);
         if op == "held_put" {
             let value = self.value_for_store(&args[0], &arg_ty)?;
-            let size = self
-                .context
-                .i64_type()
-                .const_int(self.box_size(&arg_ty), false);
-            let drop = self.rc_ref_box_drop(&arg_ty);
-            let box_ptr = if self.cycle_prone(&arg_ty) {
-                self.new_cell(size, drop, args[0].span.start)
-            } else {
-                self.new_object(size, drop, "held")
-            };
-            self.store_element(box_ptr, &arg_ty, value);
-            // Any thread C calls in on may read it from now on.
-            self.rc_pointer_op(box_ptr, super::rc::RcOp::Mark);
-            let kind = self.held_kind(&arg_ty);
-            let word = self.rt(
-                "lugha_rt_held_put",
-                &[Type::String, Type::String],
-                Some(Type::U64),
-                &[box_ptr.into(), kind.into()],
-            );
-            return Ok(word.expect("lugha_rt_held_put returns the handle"));
+            return Ok(self.held_put_value(value, &arg_ty, args[0].span.start));
         }
         let Type::Struct(_, kept) = &arg_ty else {
             unreachable!("checked: `held_get` takes a `Held`")
         };
-        let inner = kept[0].clone();
-        let held = self.get(&args[0], &arg_ty)?.into_struct_value();
+        let held = self.get(&args[0], &arg_ty)?;
+        Ok(self.held_get_value(held, &kept[0]))
+    }
+
+    /// The word of a handle to `value`, of type `arg_ty`, which the
+    /// table now holds: `value` is given, its count the table's. A box
+    /// the cycle collector watches is made at `at`.
+    pub(super) fn held_put_value(
+        &mut self,
+        value: BasicValueEnum<'ctx>,
+        arg_ty: &Type,
+        at: usize,
+    ) -> BasicValueEnum<'ctx> {
+        let size = self
+            .context
+            .i64_type()
+            .const_int(self.box_size(arg_ty), false);
+        let drop = self.rc_ref_box_drop(arg_ty);
+        let box_ptr = if self.cycle_prone(arg_ty) {
+            self.new_cell(size, drop, at)
+        } else {
+            self.new_object(size, drop, "held")
+        };
+        self.store_element(box_ptr, arg_ty, value);
+        // Any thread C calls in on may read it from now on.
+        self.rc_pointer_op(box_ptr, super::rc::RcOp::Mark);
+        let kind = self.held_kind(arg_ty);
+        self.rt(
+            "lugha_rt_held_put",
+            &[Type::String, Type::String],
+            Some(Type::U64),
+            &[box_ptr.into(), kind.into()],
+        )
+        .expect("lugha_rt_held_put returns the handle")
+    }
+
+    /// The value of type `inner` that `held`, a `Held<inner>`, names: a
+    /// new count of it, the caller's.
+    pub(super) fn held_get_value(
+        &mut self,
+        held: BasicValueEnum<'ctx>,
+        inner: &Type,
+    ) -> BasicValueEnum<'ctx> {
         let word = self
             .builder
-            .build_extract_value(held, 0, "held.word")
+            .build_extract_value(held.into_struct_value(), 0, "held.word")
             .expect("a Held is one word");
-        let box_ptr = self.held_box(word, &inner);
-        let value = self.ref_contents(box_ptr, &inner);
+        let box_ptr = self.held_box(word, inner);
+        let value = self.ref_contents(box_ptr, inner);
         // The table's answer was held for this read alone.
-        self.rc_release(box_ptr.into(), &Type::Ref(Box::new(inner)));
-        Ok(value)
+        self.rc_release(box_ptr.into(), &Type::Ref(Box::new(inner.clone())));
+        value
     }
 
     /// The box the table holds under `word`, retained for the caller;

@@ -73,7 +73,7 @@ pub(super) fn lower<'ctx>(
         }
     }
     let functions: HashMap<String, FunctionValue> = (program.iter())
-        .map(|b| (b.name.clone(), declare(&l, &types, b)))
+        .map(|b| (b.name.clone(), declare(&l, &types, (b, checked.library))))
         .collect();
     failure_reports(&mut l, &functions);
     interfaces::tables(&mut l, &types, &functions, program);
@@ -82,14 +82,25 @@ pub(super) fn lower<'ctx>(
     }
     upcasts::finish(&mut l, &types, &functions, program);
     l.const_init = const_init(&mut l, &functions, &checked.consts);
-    let main = program
-        .iter()
-        .find(|b| b.name == "main")
-        .expect("the MIR lowers `main` first or not at all");
-    let params: Vec<Type> = (main.locals[1..=main.params as usize].iter())
-        .map(|d| types.check(&d.ty).expect("the gap check found every type"))
-        .collect();
-    c_main(&mut l, &functions, &params);
+    // Functions C calls by name: each a C entry under its C name, given
+    // fresh capabilities by the makers the MIR lowered.
+    for (_, make) in crate::check::ENTRY_CAPABILITIES {
+        if let Some(&function) = functions.get(make) {
+            l.monos.insert(make.to_string(), plain_method(function));
+        }
+    }
+    l.c_exports_calling(units, &functions);
+    // A shared library has no `main`: its exports are its entries.
+    if !checked.library {
+        let main = program
+            .iter()
+            .find(|b| b.name == "main")
+            .expect("the MIR lowers `main` first or not at all");
+        let params: Vec<Type> = (main.locals[1..=main.params as usize].iter())
+            .map(|d| types.check(&d.ty).expect("the gap check found every type"))
+            .collect();
+        c_main(&mut l, &functions, &params);
+    }
     l.finish_module()
 }
 
@@ -98,32 +109,24 @@ const CONSOLE: &str = "$prelude.Console";
 
 /// What codegen's task entries call when a task fails: the prelude's
 /// `$report_failure`, compiled from the MIR, which lowering lists in a
-/// program that spawns; and for a scope C opened, which a program built
-/// from the MIR never has, a function that traps.
+/// program that spawns; and for a scope C opened, the prelude's
+/// `$keep_c_failure`, which lowering lists when a function C calls takes
+/// a scope, else a function that traps, never reached.
 fn failure_reports<'ctx>(l: &mut Lowerer<'ctx>, functions: &HashMap<String, FunctionValue<'ctx>>) {
     let report = format!("{}.$report_failure", crate::modules::PRELUDE_PATH);
     let Some(&function) = functions.get(&report) else {
         return;
     };
-    let ptr = l.context.ptr_type(Default::default());
-    let keep = l.module.add_function(
-        "lugha_mir_keep_c_failure",
-        l.context.void_type().fn_type(&[ptr.into()], false),
-        Some(Linkage::Internal),
-    );
-    let block = l.builder.get_insert_block();
-    l.builder
-        .position_at_end(l.context.append_basic_block(keep, "entry"));
-    l.builder.build_unreachable().expect(POSITIONED);
-    if let Some(block) = block {
-        l.builder.position_at_end(block);
-    }
+    let key = format!("{}.$keep_c_failure", crate::modules::PRELUDE_PATH);
+    let keep = functions
+        .get(&key)
+        .copied()
+        .unwrap_or_else(|| trap_keeper(l));
     let plain = super::scope_failures::failure_types(&Type::Interface(
         "$prelude.Error".to_string(),
         Vec::new(),
     ))
     .0;
-    let key = format!("{}.$keep_c_failure", crate::modules::PRELUDE_PATH);
     for (key, function) in [(report, function), (key, keep)] {
         let signature = super::function::Signature {
             function,
@@ -141,9 +144,32 @@ fn failure_reports<'ctx>(l: &mut Lowerer<'ctx>, functions: &HashMap<String, Func
     }
 }
 
+/// A keeper of a failure in a scope C opened, for a program without
+/// one: it traps.
+fn trap_keeper<'ctx>(l: &mut Lowerer<'ctx>) -> FunctionValue<'ctx> {
+    let ptr = l.context.ptr_type(Default::default());
+    let keep = l.module.add_function(
+        "lugha_mir_keep_c_failure",
+        l.context.void_type().fn_type(&[ptr.into()], false),
+        Some(Linkage::Internal),
+    );
+    let block = l.builder.get_insert_block();
+    l.builder
+        .position_at_end(l.context.append_basic_block(keep, "entry"));
+    l.builder.build_unreachable().expect(POSITIONED);
+    if let Some(block) = block {
+        l.builder.position_at_end(block);
+    }
+    keep
+}
+
 /// `body`'s function, declared: `lugha_fn_<symbol>`, taking its parameters
 /// and returning `_0`, nothing for `()`.
-fn declare<'ctx>(l: &Lowerer<'ctx>, types: &types::Types, body: &Body) -> FunctionValue<'ctx> {
+fn declare<'ctx>(
+    l: &Lowerer<'ctx>,
+    types: &types::Types,
+    (body, library): (&Body, bool),
+) -> FunctionValue<'ctx> {
     let ty = |i: usize| {
         let ty = types.check(&body.locals[i].ty);
         ty.expect("the gap check found every type")
@@ -164,8 +190,30 @@ fn declare<'ctx>(l: &Lowerer<'ctx>, types: &types::Types, body: &Body) -> Functi
         ret => llvm_type(l.context, &ret).fn_type(&params, false),
     };
     let symbol = format!("lugha_fn_{}", crate::check::symbol(&body.name));
-    l.module
-        .add_function(&symbol, fn_type, Some(Linkage::External))
+    // A library's door is its C entries: its own functions stay inside,
+    // where no linker reads their names.
+    let linkage = match library {
+        true => Linkage::Internal,
+        false => Linkage::External,
+    };
+    l.module.add_function(&symbol, fn_type, Some(linkage))
+}
+
+/// A capability's maker as codegen's table lists it, for the C entries
+/// that call it: only its function is read.
+fn plain_method(function: FunctionValue<'_>) -> super::methods::Method<'_> {
+    let signature = super::function::Signature {
+        function,
+        params: Vec::new(),
+        ret: None,
+        is_extern: false,
+        c_type: None,
+        c_sig: None,
+    };
+    super::methods::Method {
+        signature,
+        receiver: None,
+    }
 }
 
 /// `lugha_const_init()`, as codegen's: each constant's body run in the

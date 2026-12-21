@@ -459,6 +459,9 @@ impl<'a> Run<'a, '_> {
             }
             // A program reaching the system is refused before it runs.
             Op::Os(name) => Err(Stop::Bug(format!("`$os.{name}` reached the interpreter"))),
+            Op::HeldPut | Op::HeldGet => Err(Stop::Bug(
+                "a value held for C reached the interpreter".into(),
+            )),
             _ => self.chan_op(op, args, dest, next, again),
         }
     }

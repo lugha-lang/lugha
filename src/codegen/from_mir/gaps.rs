@@ -189,6 +189,8 @@ fn in_op(op: &Op) -> Option<String> {
         | Op::ActorStop { .. }
         | Op::ReadLine
         | Op::ReadBytes
+        | Op::HeldPut
+        | Op::HeldGet
         | Op::Os(_) => return None,
         op if super::channels::is_chan_op(op) => return None,
         Op::ShieldEnter | Op::ShieldExit | Op::ShieldCaught | Op::ShieldLost | Op::ShieldEnd => {
