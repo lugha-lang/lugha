@@ -123,13 +123,25 @@ pub(super) fn callables<'a>(units: &'a [Unit], checked: &Checked) -> HashMap<Str
                         found.insert(format!("{key}.{}", f.name.name), callable);
                     }
                 }
-                // Another module's type's block isn't lowered yet. An
-                // actor's methods are its state's.
-                Item::Impl(i) if i.module.is_none() => {
-                    let key = qualify(unit.path, &i.ty.name);
+                // An actor's methods are its state's. A block for another
+                // module's type (`impl shapes.Shape for geo.Square`) is
+                // keyed by that type, as the checker found it.
+                Item::Impl(i) => {
+                    let owned = checked.impl_owners.get(&i.span);
+                    let key = match owned {
+                        Some(Type::Struct(k, _) | Type::Enum(k, _)) => k.clone(),
+                        Some(number) => number.to_string(),
+                        None => qualify(unit.path, &i.ty.name),
+                    };
                     let block: Vec<String> = i.params.iter().map(|p| p.name.name.clone()).collect();
                     let args = block.iter().map(|p| Type::Param(p.clone())).collect();
-                    let ty = if enums.contains(&key) {
+                    let ty = if let Some(Type::Struct(k, _)) = owned {
+                        Type::Struct(k.clone(), args)
+                    } else if let Some(Type::Enum(k, _)) = owned {
+                        Type::Enum(k.clone(), args)
+                    } else if let Some(number) = owned {
+                        number.clone()
+                    } else if enums.contains(&key) {
                         Type::Enum(key.clone(), args)
                     } else if handles.contains(&key) {
                         Type::Handle(key.clone())

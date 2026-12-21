@@ -458,20 +458,12 @@ mod tests {
     }
 
     #[test]
-    fn comparing_units_is_unsupported_at_its_span() {
-        let cases = [(
-            "fun main(console: Console) { console.println(() < ()); }",
-            "() < ()",
-            "an operator on this type",
-        )];
-        for (src, at, what) in cases {
-            let e = lowered(src).unwrap_err();
-            assert_eq!(
-                (&src[e.span.start..e.span.end], e.what.as_str()),
-                (at, what),
-                "{src}"
-            );
-        }
+    fn a_hand_written_debug_inside_a_ref_is_unsupported_at_its_span() {
+        let src = "struct P { x: i64 }\nimpl Debug for P { fun debug(self): string = \"p\"; }\n\
+                   fun main(console: Console) { console.println(Ref.new(P { x: 1 }).debug()); }";
+        let e = lowered(src).unwrap_err();
+        assert_eq!(e.what, "a hand-written `impl Debug`");
+        assert_eq!(&src[e.span.start..e.span.end], "Ref.new(P { x: 1 })");
     }
 
     #[test]

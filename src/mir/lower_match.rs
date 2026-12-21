@@ -417,17 +417,23 @@ impl Lowerer<'_> {
             // `== e`: the value equals `e`'s, a constant's or a literal's.
             PatternKind::Const(e) => {
                 let at = super::lower_types::value(ty, span)?;
-                if !matches!(
+                let built_in = matches!(
                     at,
                     Ty::Int(_) | Ty::Bool | Ty::Char | Ty::Float(_) | Ty::Str
-                ) {
-                    return Err(unsupported("a constant pattern of this type", span));
-                }
+                );
+                // Any other type compares through its `eq`, as `==` does.
+                let eq = match built_in {
+                    true => None,
+                    false => Some(self.derived_item(ty, crate::check::EQ, "eq", e)?),
+                };
                 let Some(value) = self.expr(e)? else {
                     return Ok(bindings);
                 };
                 let read = Operand::Place(place.clone());
-                let holds = self.temp(Ty::Bool, Rvalue::Binary(BinOp::Eq, at, read, value, 0));
+                let holds = match eq {
+                    None => self.temp(Ty::Bool, Rvalue::Binary(BinOp::Eq, at, read, value, 0)),
+                    Some((key, targs)) => self.call_body(key, targs, vec![read, value], Ty::Bool),
+                };
                 let on = self.block();
                 self.terminate(Terminator::Branch {
                     cond: holds,

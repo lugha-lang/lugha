@@ -3,7 +3,8 @@
 //! and `<` on a struct, enum or tuple its `cmp`, each its own `impl` block's
 //! or the covering derive block's; an arithmetic operator on a program
 //! type, or on a built-in type whose block the checker chose, calls that
-//! block's method; `+` on arrays joins them; `()` equals `()`.
+//! block's method; `+` on arrays joins them; `()` equals `()`, and is neither less nor
+//! greater.
 
 use super::lower::{Lowerer, unsupported};
 use super::lower_calls::body_name;
@@ -25,7 +26,11 @@ impl Lowerer<'_> {
         let ty = self.checked_ty(lhs);
         let program = matches!(ty, Type::Struct(..) | Type::Enum(..));
         match op {
-            BinOp::Eq | BinOp::Ne if ty == Type::Unit => Some(self.unit_equal(op, lhs, rhs)),
+            BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
+                if ty == Type::Unit =>
+            {
+                Some(self.unit_equal(op, lhs, rhs))
+            }
             BinOp::Eq | BinOp::Ne if matches!(ty, Type::Handle(_)) => {
                 Some(self.same_handle(op, lhs, rhs))
             }
@@ -146,7 +151,7 @@ impl Lowerer<'_> {
 
     /// `ty`'s method `name` of interface `interface`: its own block's, else
     /// the covering derive block's instance.
-    fn derived_item(
+    pub(super) fn derived_item(
         &self,
         ty: &Type,
         interface: &str,
@@ -171,12 +176,14 @@ impl Lowerer<'_> {
         }
     }
 
-    /// `() == ()`: both sides run, and the answer is known.
+    /// `() == ()` and `() < ()`: both sides run, and the answer is known,
+    /// `()` being equal to itself.
     fn unit_equal(&mut self, op: BinOp, lhs: &Expr, rhs: &Expr) -> Value {
         if self.expr(lhs)?.is_none() || self.expr(rhs)?.is_none() {
             return Ok(None);
         }
-        Ok(Some(Operand::Const(Const::Bool(op == BinOp::Eq))))
+        let holds = matches!(op, BinOp::Eq | BinOp::Le | BinOp::Ge);
+        Ok(Some(Operand::Const(Const::Bool(holds))))
     }
 
     /// `xs + ys`: a new array of both arrays' items.

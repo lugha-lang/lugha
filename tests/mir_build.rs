@@ -260,6 +260,37 @@ fn a_program_runs_the_same_from_the_mir() {
 }
 
 #[test]
+fn blocks_for_another_modules_types_run_the_same_from_the_mir() {
+    let geo = "import shapes;\nstruct Square { s: f64 }\nstruct Circle { r: f64 }\n\
+               impl shapes.Shape for Circle { fun area(self): f64 = 3.0 * self.r * self.r; }\n";
+    let shapes = "import geo;\npublic struct W { public k: f64 }\n\
+                  interface Shape { fun area(self): f64; fun name(self): string = \"shape\"; }\n\
+                  impl Shape for geo.Square { fun area(self): f64 = self.s * self.s; }\n";
+    let main = "import geo;\nimport shapes;\nstruct V { x: f64 }\n\
+                impl Mul<V> for shapes.W { fun mul(self, v: V): V = V { x: self.k * v.x }; }\n\
+                fun main(console: Console) {\n\
+                let sq = geo.Square { s: 2.0 };\n\
+                let all: shapes.Shape[] = [sq, geo.Circle { r: 1.0 }];\n\
+                console.println(\"{all[0].area()} {all[1].area()} {sq.name()}\");\n\
+                console.println(shapes.Shape.area(sq));\n\
+                console.println((shapes.W { k: 4.0 } * V { x: 0.5 }).x);\n}\n";
+    let dir = TempDir::with(&[
+        ("geo.la", geo.as_bytes()),
+        ("shapes.la", shapes.as_bytes()),
+        ("main.la", main.as_bytes()),
+    ]);
+    let ast = lughac(&dir.0, &["run", "main.la"]);
+    let mir = lughac(&dir.0, &["run", "--via=mir", "main.la"]);
+    assert_eq!(
+        text(&mir.stdout),
+        "4.0 3.0 shape\n4.0\n2.0\n",
+        "{}",
+        text(&mir.stderr)
+    );
+    assert_eq!((mir.stdout, mir.status.code()), (ast.stdout, Some(0)));
+}
+
+#[test]
 fn an_overflow_from_the_mir_panics() {
     let source = "fun grow(x: i32): i32 = x * 1000;\n\
                   fun main(console: Console) {\n    let mut v: i32 = 1;\n    \
@@ -291,11 +322,11 @@ fn a_panic_from_the_mir_names_its_place() {
 
 #[test]
 fn what_isnt_compiled_yet_stops_the_build() {
-    let source = "fun main(console: Console) {\n    console.println(() < ());\n}\n";
+    let source = "struct P { x: i64 }\nimpl Debug for P { fun debug(self): string = \"p\"; }\nfun main(console: Console) {\n    console.println(Ref.new(P { x: 1 }).debug());\n}\n";
     let dir = TempDir::with(&[("words.la", source.as_bytes())]);
     let out = lughac(&dir.0, &["build", "--via=mir", "words.la", "-o", "words"]);
     assert!(
-        text(&out.stderr).contains("unsupported in MIR: an operator on this type"),
+        text(&out.stderr).contains("unsupported in MIR: a hand-written `impl Debug`"),
         "{}",
         text(&out.stderr)
     );

@@ -64,3 +64,34 @@ fn operators_constants_and_variant_values_print_as_written() {
         assert!(text.contains(line), "{line} in {text}");
     }
 }
+
+#[test]
+fn units_order_as_equal_and_both_sides_run() {
+    let src = "fun unit(console: Console, s: string) { console.print(s); }\n\
+               fun main(console: Console) {\n\
+               console.println(\" {unit(console, \"a\") < unit(console, \"b\")}\");\n\
+               console.println(\"{() <= ()} {() > ()} {() >= ()}\");\n}\n";
+    assert_eq!(ran(src), ("ab false\ntrue false true\n".into(), 0));
+}
+
+#[test]
+fn a_constant_pattern_on_a_struct_or_enum_calls_its_eq() {
+    let src = "struct Point { x: i64, y: i64 } with Eq\n\
+               enum Light { Red, Green(i64) } with Eq\n\
+               struct Loose { a: i64, b: i64 }\n\
+               impl Eq for Loose { fun eq(self, o: Loose): bool = self.a == o.a; }\n\
+               const ORIGIN: Point = Point { x: 0, y: 0 };\n\
+               const GO: Light = Light.Green(1);\n\
+               const ONE: Loose = Loose { a: 1, b: 0 };\n\
+               fun place(p: Point): string = match p { == ORIGIN => \"origin\", _ => \"elsewhere\" };\n\
+               fun light(l: Light): string = match l { == GO => \"go\", _ => \"wait\" };\n\
+               fun loose(l: Loose): string = match l { == ONE => \"one\", _ => \"other\" };\n\
+               fun main(console: Console) {\n\
+               console.println(\"{place(Point { x: 0, y: 0 })} {place(Point { x: 1, y: 0 })}\");\n\
+               console.println(\"{light(Light.Green(1))} {light(Light.Green(2))} {light(Light.Red)}\");\n\
+               console.println(\"{loose(Loose { a: 1, b: 9 })} {loose(Loose { a: 2, b: 0 })}\");\n}\n";
+    assert_eq!(
+        ran(src),
+        ("origin elsewhere\ngo wait wait\none other\n".into(), 0)
+    );
+}
