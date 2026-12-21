@@ -10,9 +10,6 @@ use crate::mir::{FloatTy, IntTy, Ty};
 /// How the prelude's scope handles print, before their error type.
 const SCOPE: &str = "$prelude.Scope<";
 
-/// The key `main`'s console has as an interface.
-const CONSOLE: &str = "$prelude.Console";
-
 /// Every struct and enum type the program has, by its printed name.
 pub(super) struct Types {
     by_name: HashMap<String, Type>,
@@ -105,7 +102,6 @@ impl Types {
             Ty::Float(FloatTy::F64) => Type::F64,
             Ty::Str => Type::String,
             // Only printing reads it, which calls the runtime directly.
-            Ty::Console => Type::Interface(CONSOLE.to_string(), Vec::new()),
             Ty::Struct(name) | Ty::Enum(name) => self
                 .by_name
                 .get(name)

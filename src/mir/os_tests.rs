@@ -92,7 +92,7 @@ fn a_system_call_anywhere_needs_the_system() {
     // As though `main` took only its `Console`, and a library reached the
     // system on its own.
     let main = program.iter_mut().find(|b| b.name == "main").expect("main");
-    main.locals[2].ty = Ty::Console;
+    main.locals[2].ty = Ty::Interface("$prelude.Console".into());
     let what = needs_system(&program).expect("a system call");
     assert!(what.starts_with("`$os."), "{what}");
 }
@@ -141,7 +141,11 @@ fn main_s_capabilities_are_listed_with_their_makers() {
     let printed = print(&bodies(FILES));
     let make = whole(&printed, "$prelude.$fs");
     assert!(make.contains("as $prelude.Fs via $prelude.$Fs"), "{make}");
-    assert!(!printed.contains("fun $prelude.$console("), "{printed}");
+    let console = whole(&printed, "$prelude.$console");
+    assert!(
+        console.contains("as $prelude.Console via $prelude.$Console"),
+        "{console}"
+    );
 }
 
 #[test]
@@ -151,7 +155,7 @@ fn a_line_is_read_by_the_real_console_s_own_method() {
         }\n";
     let printed = print(&bodies(src));
     assert!(
-        whole(&printed, "main").contains("call $prelude.$Console.read_line@Console(_1)"),
+        whole(&printed, "main").contains("call dyn _1.read_line()"),
         "{printed}"
     );
     let read = whole(&printed, "$prelude.$Console.read_line@Console");

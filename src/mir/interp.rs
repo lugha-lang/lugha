@@ -46,7 +46,6 @@ pub(super) enum Value {
     /// A string constant: never counted, as compiled code's constants are
     /// immortal.
     Str(Rc<str>),
-    Console,
     /// A struct's fields or a tuple's elements, in order, held inline.
     Parts(Vec<Value>),
     /// An enum's variant by index, with its payloads held inline (a slot

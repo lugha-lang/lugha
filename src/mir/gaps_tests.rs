@@ -91,11 +91,11 @@ fn a_mut_loop_lends_the_iterator_where_it_is_to_next() {
     let printed = print(&bodies(GAPS));
     // `c` itself, and `cs[0]` where it is: no copy stepped instead.
     assert!(
-        printed.contains("call Count.next@Iter<i64>(mut _29)"),
+        printed.contains("call Count.next@Iter<i64>(mut _37)"),
         "{printed}"
     );
     assert!(
-        printed.contains("call Count.next@Iter<i64>(mut _36[_39])"),
+        printed.contains("call Count.next@Iter<i64>(mut _45[_48])"),
         "{printed}"
     );
 }

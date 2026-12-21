@@ -49,15 +49,15 @@ fn a_constant_that_panics_ends_the_program_before_main() {
 fn operators_constants_and_variant_values_print_as_written() {
     let text = crate::mir::print(&bodies(OBJECTIVE));
     for line in [
-        "bitand _62, const 2",
-        "bitnot _62",
-        "shl _62, const 2",
+        "bitand _80, const 2",
+        "bitnot _80",
+        "shl _80, const 2",
         "global SQUARES",
         "fun $const.SQUARES(): i64[]",
         "fun $variant.Shape.Circle(_1: env, _2: f64): Shape",
-        "call $prelude.Eq@struct.eq<Point>(_17, _18)",
-        "call $prelude.Ord@struct.cmp<Point>(_22, _17)",
-        "call $prelude.Eq@array.eq<i64>(_38, _39)",
+        "call $prelude.Eq@struct.eq<Point>(_21, _23)",
+        "call $prelude.Ord@struct.cmp<Point>(_27, _21)",
+        "call $prelude.Eq@array.eq<i64>(_47, _48)",
         "call Mul<Vec2>@f64.mul(",
         "call Vec2.add@Add(",
     ] {

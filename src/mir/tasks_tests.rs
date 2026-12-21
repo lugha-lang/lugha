@@ -315,7 +315,7 @@ fn runtime_calls_ticks_and_catches_print_by_name() {
                console.println(r.is_ok());\n}\n";
     let printed = print(&bodies(src));
     for pin in [
-        "fun main(_1: Console)",
+        "fun main(_1: $prelude.Console)",
         "= call rt.chan_new(const 1) -> bb",
         "= call rt.scope_enter<s>() -> bb",
         "= call rt.spawn<square>(_",

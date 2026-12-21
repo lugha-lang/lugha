@@ -4,7 +4,11 @@ const OBJECTIVE: &str = "struct Pair<A, B> { first: A, second: B }\n\nenum Tree<
 
 #[test]
 fn each_instance_is_its_own_body_and_runs_as_compiled_code() {
-    let names: Vec<String> = bodies(OBJECTIVE).into_iter().map(|b| b.name).collect();
+    // The prelude's bodies the console and printing reach aside.
+    let names: Vec<String> = (bodies(OBJECTIVE).into_iter())
+        .map(|b| b.name)
+        .filter(|n| !n.starts_with("$prelude."))
+        .collect();
     assert_eq!(
         names,
         [

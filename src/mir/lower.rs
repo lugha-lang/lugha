@@ -70,7 +70,7 @@ pub fn lower(
         // are interface values, which the interpreter refuses to make.
         let given = |ty: &Ty| match ty {
             Ty::Array(item) => **item == Ty::Str,
-            ty => matches!(ty, Ty::Console | Ty::Scope | Ty::Interface(_)),
+            ty => matches!(ty, Ty::Scope | Ty::Interface(_)),
         };
         if key == "main"
             && let Some(p) = (0..decl.params.len()).find(|&i| !given(&body.locals[i + 1].ty))
@@ -453,7 +453,10 @@ mod tests {
         let b = bodies(
             "fun unused(): string = \"x\";\nfun f(): i64 = 1;\nfun main(console: Console) { console.println(f()); }",
         );
-        let names: Vec<&str> = b.iter().map(|b| b.name.as_str()).collect();
+        // The prelude's bodies the console and printing reach aside.
+        let names: Vec<&str> = (b.iter().map(|b| b.name.as_str()))
+            .filter(|n| !n.starts_with("$prelude."))
+            .collect();
         assert_eq!(names, ["main", "f"]);
     }
 
@@ -481,7 +484,7 @@ mod tests {
             "cast _2 as f64",
             "cast _3 as f64",
             "parse_f64 const \"1\"",
-            "Console.eprintln(_1, _",
+            "call dyn _4.eprintln(_",
         ] {
             assert!(printed.contains(pin), "{pin:?} in\n{printed}");
         }

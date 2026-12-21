@@ -11,8 +11,6 @@ pub enum Ty {
     Char,
     /// `string`: immutable UTF-8 bytes.
     Str,
-    /// `main`'s `Console`.
-    Console,
     /// A struct or tuple, by its type as the checker shows it (`Pair<i64>`).
     Struct(String),
     /// An enum, by its type as the checker shows it.

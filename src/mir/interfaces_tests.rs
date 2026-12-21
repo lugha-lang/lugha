@@ -206,7 +206,7 @@ fn tables_boxes_and_calls_through_values_print_by_name() {
         "table BadInput as $prelude.Error { show: BadInput.show@Display }",
         "= box _2 as Shape via Circle",
         "= call dyn _12.describe() -> bb",
-        "= call dyn mut _16.grow(const 2.0) -> bb",
+        "= call dyn mut _18.grow(const 2.0) -> bb",
         "= upcast _",
         "= holds _",
         " as Circle); release _",

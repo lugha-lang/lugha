@@ -1,7 +1,7 @@
 //! Lowering expressions: literals, names, operators and calls. Each gives
 //! the operand holding its value, or `None` when control left on the way.
 
-use super::lower::{CONSOLE, Lowerer, unsupported};
+use super::lower::{Lowerer, unsupported};
 use super::lower_text::float;
 use super::{BinOp, Callee, Const, Operand, Rvalue, Terminator, Ty, UnOp, Unsupported};
 use crate::ast::{self, Expr, ExprKind};
@@ -281,12 +281,6 @@ impl Lowerer<'_> {
             };
             return Err(unsupported(what, call.span));
         };
-        if let Some((newline, stderr)) = print_newline(&key) {
-            return self.print(call, callee, args, (newline, stderr));
-        }
-        if let Some(value) = self.console_call(call, &key) {
-            return value;
-        }
         // `geo.two()` names a function in a module, not a variant.
         if !self.funs.contains_key(key.as_str())
             && let Some(variant) = self.constructed_variant(callee)
@@ -315,47 +309,6 @@ impl Lowerer<'_> {
             return Err(unsupported("a call of a computed function", call.span));
         }
         self.call_instance(call, key, targs, None, args)
-    }
-
-    /// `console.print(x)` or `console.println(x)` of an integer, a `bool`,
-    /// a float or a string.
-    fn print(&mut self, call: &Expr, callee: &Expr, args: &[Expr], how: (bool, bool)) -> Value {
-        let (newline, stderr) = how;
-        let ExprKind::Field(receiver, _) = &callee.kind else {
-            return Err(unsupported(
-                "a qualified call of `Console.print`",
-                call.span,
-            ));
-        };
-        let [arg] = args else {
-            return Err(unsupported("a print call", call.span));
-        };
-        let Some(console) = self.expr(receiver)? else {
-            return Ok(None);
-        };
-        // The argument prints as its own type: the interpreter prints
-        // these itself, not through `Display`.
-        self.unconverted.insert(arg.id);
-        let printed = self.ty_of(arg);
-        let value = match printed {
-            Ok(Some(Ty::Int(_) | Ty::Bool | Ty::Float(_) | Ty::Str)) => self.expr(arg),
-            // The interpreter prints a value as it is held, and a `char`
-            // is held as its code point: its text is printed instead.
-            // A `char`, held as its code point, and anything printed
-            // through `show`, print their text.
-            Ok(_) => self.display_text(arg, "printing"),
-            Err(e) => Err(e),
-        };
-        self.unconverted.remove(&arg.id);
-        let Some(value) = value? else {
-            return Ok(None);
-        };
-        self.finish_call(
-            call,
-            Callee::Print { newline, stderr },
-            vec![console, value],
-            Vec::new(),
-        )
     }
 
     /// `panic(msg)`: control leaves here, unwinding.
@@ -445,18 +398,6 @@ impl Lowerer<'_> {
     pub fn value_ty(&self, expr: &Expr) -> Result<Ty, Unsupported> {
         self.ty_of(expr)?
             .ok_or_else(|| unsupported("an operand that never has a value", expr.span))
-    }
-}
-
-/// Whether `key` is `Console.println` (`true`) or `Console.print`.
-fn print_newline(key: &str) -> Option<(bool, bool)> {
-    let method = key.strip_prefix(CONSOLE)?.strip_prefix('.')?;
-    match method {
-        "println" => Some((true, false)),
-        "print" => Some((false, false)),
-        "eprintln" => Some((true, true)),
-        "eprint" => Some((false, true)),
-        _ => None,
     }
 }
 

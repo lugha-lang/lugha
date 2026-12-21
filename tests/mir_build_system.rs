@@ -1,7 +1,9 @@
 //! The system's calls compiled from the experimental MIR (`--via=mir`),
 //! run with objects counted and freed ones poisoned, at `-O0` and `-O2`:
 //! `main`'s capabilities, a program started, files and folders in a
-//! scratch folder, and stdin read by line and as bytes.
+//! scratch folder, stdin read by line and as bytes, and a program's own
+//! `Console` and the prelude's one-stream ones, called through their
+//! tables as in the default build.
 
 #[path = "common/cli.rs"]
 mod cli;
@@ -92,6 +94,28 @@ fn a_value_held_for_c_is_kept_and_read_from_the_mir() {
         assert_eq!((out.as_str(), code), ("[1, 2]\n", Some(0)), "{err}");
     }
 }
+
+#[test]
+fn a_programs_own_console_and_one_streams_from_the_mir() {
+    let dir = TempDir::with(&[("consoles.la", CONSOLES.as_bytes())]);
+    let runs = counted_run(&dir.0, "consoles.la", b"typed\n", || {});
+    let default = Command::new(env!("CARGO_BIN_EXE_lughac"))
+        .args(["run", "consoles.la"])
+        .current_dir(&dir.0)
+        .stdin(Stdio::null())
+        .output()
+        .expect("lughac starts");
+    for (out, err, code) in runs {
+        let want = "[fake hello] [fake ok]\nout only\ngot typed\n";
+        assert_eq!((out.as_str(), code), (want, Some(0)), "{err}");
+        assert_eq!(out, text(&default.stdout).replace("got \n", "got typed\n"));
+        assert!(err.contains("err only"), "{err}");
+        assert!(!err.contains("hidden"), "{err}");
+        assert!(err.contains(" 0 live"), "{err}");
+    }
+}
+
+const CONSOLES: &str = "actor Lines {\n    all: string[],\n    fun add(mut self, line: string) { self.all.push(line); }\n    fun get(self): string[] = self.all;\n}\n\nstruct Fake { lines: Lines }\n\nimpl Console for Fake {\n    fun print(self, x: Display) { self.lines.add(x.show()); }\n    fun println(self, x: Display) { self.lines.add(\"[fake {x.show()}]\"); }\n    fun eprint(self, x: Display) {}\n    fun eprintln(self, x: Display) {}\n    fun read_line(self): Result<Option<string>, string> = Ok(Some(\"ok\"));\n    fun read_bytes(self): Result<u8[], string> = Ok([]);\n    fun flush(self) {}\n}\n\nfun greet(console: Console) {\n    console.println(\"hello\");\n    let line = console.read_line().unwrap().unwrap_or(\"\");\n    console.println(line);\n}\n\nfun main(console: Console, root: Scope) {\n    let lines = root.spawn(Lines { all: [] });\n    greet(Fake { lines: lines });\n    console.println(lines.get().join(\" \"));\n    lines.stop();\n    let out = console.stdout_only();\n    out.println(\"out only\");\n    out.eprintln(\"hidden\");\n    let err = console.stderr_only();\n    err.println(\"hidden\");\n    err.eprintln(\"err only\");\n    console.println(\"got {console.read_line().unwrap().unwrap_or(\"\")}\");\n}\n";
 
 const OBJECTIVE: &str = "// The objective: a clock, the environment, a program run, randomness.\nimport std.random;\n\nfun main(console: Console, clock: Clock, env: Env, proc: Proc, entropy: Entropy): i32 {\n    let start = clock.monotonic_ms();\n    console.println(clock.now_ms() > 0);\n    console.println(env.get(\"HOME\").is_some());\n    match proc.run(\"echo\", [\"hi\"]) {\n        .Ok(out) => console.print(out.stdout),\n        .Err(e) => console.eprintln(e),\n    }\n    console.println(entropy.bytes(16).len);\n    let mut rng = random.from_entropy(entropy);\n    console.println(rng.below(6) < 6);\n    console.println(clock.monotonic_ms() >= start);\n    0\n}\n";
 

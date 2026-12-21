@@ -60,8 +60,15 @@ impl Lowerer<'_> {
                 Some(self.call_instance(call, key, Vec::new(), None, args))
             }
             ("debug", [x]) => Some(self.debug_print(call, x)),
-            // The prelude's own `eprintln(text)`: a string to stderr.
-            ("eprint" | "eprintln", [x]) => Some(self.stderr_print(x, name == "eprintln")),
+            // The prelude's own `println(text)` and kin, which the real
+            // console's methods call: a string to stdout or stderr.
+            ("eprint" | "eprintln", [x]) => Some(self.text_print(x, name == "eprintln", true)),
+            ("print" | "println", [x]) => Some(self.text_print(x, name == "println", false)),
+            ("read_stdin_bytes", []) => Some(
+                self.value_ty(call)
+                    .map(|ty| Some(self.rt(super::Op::ReadBytes, Vec::new(), ty, call.span.start))),
+            ),
+            ("flush", []) => Some(Ok(Some(super::lower::unit()))),
             ("include_bytes", [_]) => {
                 let included = self.checked.includes.get(&call.id)?;
                 let byte = super::IntTy {
@@ -138,8 +145,9 @@ impl Lowerer<'_> {
     }
 
     /// `debug(x)`: `[file:line] x = <x's debug form>` on stderr, then `x`.
-    /// `eprint(text)` or `eprintln(text)` (`newline`), a string.
-    fn stderr_print(&mut self, x: &Expr, newline: bool) -> Value {
+    /// `print(text)` and kin: a string, then a newline if `newline`, to
+    /// stderr if `stderr`, else stdout.
+    fn text_print(&mut self, x: &Expr, newline: bool, stderr: bool) -> Value {
         let Some(text) = self.expr(x)? else {
             return Ok(None);
         };
@@ -148,10 +156,7 @@ impl Lowerer<'_> {
         self.fixed.insert(dest);
         let next = self.block();
         self.terminate(super::Terminator::Call {
-            callee: super::Callee::Print {
-                newline,
-                stderr: true,
-            },
+            callee: super::Callee::Print { newline, stderr },
             args: vec![text],
             dest,
             next,
@@ -254,34 +259,6 @@ impl Lowerer<'_> {
 }
 
 impl Lowerer<'_> {
-    /// A `Console`'s reads, and `flush`, which writes nothing more here:
-    /// what is printed goes out as it is printed. A line is read by the
-    /// real console's own method, which checks it is UTF-8.
-    pub(super) fn console_call(&mut self, call: &Expr, key: &str) -> Option<Value> {
-        let op = match key {
-            "$prelude.Console.read_line" => {
-                let ExprKind::Call(callee, _) = &call.kind else {
-                    return None;
-                };
-                let ExprKind::Field(console, _) = &callee.kind else {
-                    return None;
-                };
-                let real = format!(
-                    "{}.$Console.read_line@Console",
-                    crate::modules::PRELUDE_PATH
-                );
-                return Some(self.call_instance(call, real, Vec::new(), Some(console), &[]));
-            }
-            "$prelude.Console.read_bytes" => super::Op::ReadBytes,
-            "$prelude.Console.flush" => return Some(Ok(Some(super::lower::unit()))),
-            _ => return None,
-        };
-        Some(
-            self.value_ty(call)
-                .map(|ty| Some(self.rt(op, Vec::new(), ty, call.span.start))),
-        )
-    }
-
     /// The prelude's `read_line()`: the next line's number and bytes.
     fn raw_line(&mut self, call: &Expr) -> Value {
         let ty = self.value_ty(call)?;

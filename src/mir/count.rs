@@ -58,8 +58,8 @@ fn type_counts(ty: &Type, checked: &Checked, visiting: &mut Vec<String>) -> bool
         // A folder or a socket's cell, as compiled code counts it.
         Type::Handle(key) => key == crate::check::RESOURCE,
         Type::Option(inner) => type_counts(inner, checked, visiting),
-        // An interface value's box; `Console` is no object.
-        Type::Interface(key, _) => key != super::lower::CONSOLE,
+        // An interface value's box.
+        Type::Interface(..) => true,
         Type::Struct(..) | Type::Enum(..) => named_counts(&ty.to_string(), checked, visiting),
         _ => false,
     }

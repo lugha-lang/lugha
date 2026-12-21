@@ -1,7 +1,7 @@
 //! `release … except`: a part's `retain` fused with the release of the
 //! value it is in, counting nothing for a cell held by nothing else.
 
-use crate::mir::test_util::{bodies, ran};
+use crate::mir::test_util::{bodies, own, ran};
 use crate::mir::{Counts, Input, Program, print, run, verify};
 
 /// `src` lowered, every body verified.
@@ -100,7 +100,7 @@ fn a_result_payload_taken_out_counts_no_retain() {
             let r = parse(\"x\");\n\
             if let .Err(e) = r { console.println(e); }\n\
         }\n";
-    let printed = print(&checked(src));
+    let printed = own(checked(src));
     assert!(!printed.contains("retain"), "{printed}");
     assert_eq!(ran(src), ("abc!\nx?\n".into(), 0));
 }
@@ -115,7 +115,7 @@ fn an_index_a_call_or_an_element_between_stops_the_fusion() {
             console.println(c);\n\
             console.println(rows[i].name);\n\
         }\n";
-    let printed = print(&checked(src));
+    let printed = own(checked(src));
     assert!(!printed.contains("except"), "{printed}");
     assert_eq!(ran(src), ("a\nr\n".into(), 0));
 }

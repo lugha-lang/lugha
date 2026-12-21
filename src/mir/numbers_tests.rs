@@ -102,7 +102,10 @@ fn a_generic_block_for_a_built_in_type_runs_at_each_instance() {
                fun main(console: Console) { console.println([1, 2].show()); \
                console.println([\"a\" + \"\"].show()); }";
     assert_eq!(ran(src), ("2 items\n1 items\n".into(), 0));
-    let names: Vec<String> = bodies(src).into_iter().map(|b| b.name).collect();
+    let names: Vec<String> = (bodies(src).into_iter())
+        .map(|b| b.name)
+        .filter(|n| !n.starts_with("$prelude."))
+        .collect();
     assert_eq!(names.len(), 3, "{names:?}");
 }
 

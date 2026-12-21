@@ -48,11 +48,11 @@ fn closures_values_and_swaps_print_as_written() {
         "closure main.0(move _5)",
         "fun main.0(_1: env main.0, _2: i64): string",
         "_3 = _1.tag; _4 = mul _2, _1.rate",
-        "_61 = env main.3 {}",
+        "_84 = env main.3 {}",
         "const $ref.double",
         "fun $ref.double(_1: env, _2: i64): i64",
         "call _7(const 5)",
-        "swap _48, _50",
+        "swap _68, _70",
     ] {
         assert!(text.contains(line), "{line} in {text}");
     }

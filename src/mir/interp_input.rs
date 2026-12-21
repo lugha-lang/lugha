@@ -51,7 +51,7 @@ const OK: u32 = 0;
 const NONE: u32 = 0;
 const SOME: u32 = 1;
 
-/// What `main` is handed, by its parameters' types: a `Console`, the root
+/// What `main` is handed, by its parameters' types: the real `Console`, the root
 /// scope (scope 0), or the arguments, kept for the run as a constant's
 /// value is, and let go of at its end.
 pub(super) fn main_args(heap: &mut Heap, main: &Body, args: Vec<String>) -> Vec<Value> {
@@ -68,7 +68,20 @@ pub(super) fn main_args(heap: &mut Heap, main: &Body, args: Vec<String>) -> Vec<
                 heap.globals.insert("$args".into(), array.clone());
                 array
             }
-            _ => Value::Console,
+            // The real console, as the prelude's `$console()` makes it.
+            Ty::Interface(key) if key == "$prelude.Console" => {
+                let real = crate::check::Type::Struct("$prelude.$Console".into(), Vec::new());
+                let to = crate::check::Type::Interface(key.clone(), Vec::new());
+                let table = super::lower_interfaces::table_name(&real, &to);
+                let console =
+                    super::interp_interfaces::boxed(heap, &table, Value::Parts(Vec::new()))
+                        .expect("`main` taking a `Console` lowers its table");
+                heap.globals.insert("$console".into(), console.clone());
+                console
+            }
+            // Any other capability needs the system, so the run never
+            // starts.
+            _ => Value::Unit,
         })
         .collect()
 }

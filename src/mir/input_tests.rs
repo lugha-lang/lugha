@@ -79,7 +79,7 @@ fn flush_writes_nothing_more_as_printing_goes_out_at_once() {
 }
 
 #[test]
-fn a_programs_own_console_is_unsupported() {
+fn a_programs_own_console_is_called_through_its_table() {
     let src = "struct Quiet { n: i64 }\n\
                impl Console for Quiet {\n\
                fun print(self, x: Display) {}\n\
@@ -90,7 +90,20 @@ fn a_programs_own_console_is_unsupported() {
                fun read_bytes(self): Result<u8[], string> = Ok([]);\n\
                fun flush(self) {}\n}\n\
                fun greet(console: Console) { console.println(\"hi\"); }\n\
-               fun main(console: Console) { greet(Quiet { n: 1 }); }\n";
-    let what = crate::mir::test_util::lowered(src).err().map(|e| e.what);
-    assert_eq!(what.as_deref(), Some("a program's own `Console`"));
+               fun main(console: Console) { greet(Quiet { n: 1 }); greet(console); }\n";
+    assert_eq!(crate::mir::test_util::ran(src), ("hi\n".into(), 0));
+}
+
+#[test]
+fn a_one_stream_console_writes_its_own_stream_only() {
+    let src = "fun main(console: Console) {\n\
+               let out = console.stdout_only();\n\
+               out.println(\"out\");\n\
+               let err = console.stderr_only();\n\
+               err.println(\"hidden\");\n\
+               console.println(err.read_line().debug());\n}\n";
+    assert_eq!(
+        crate::mir::test_util::ran(src),
+        ("out\nOk(None)\n".into(), 0)
+    );
 }

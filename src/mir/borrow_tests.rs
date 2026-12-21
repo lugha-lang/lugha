@@ -130,14 +130,14 @@ fn a_source_changed_only_after_the_copy_is_done_lends_it() {
     let src = "fun main(console: Console) {\n\
             let mut xs = [\"abc\" + \"\", \"de\" + \"\"];\n\
             let w = xs[0];\n\
-            console.println(w);\n\
+            let n = w.len;\n\
             xs[0] = \"new\" + \"\";\n\
-            console.println(xs.debug());\n\
+            console.println(\"{n} {xs.debug()}\");\n\
         }\n";
     let printed = print(&checked(src));
     let main = body_of(&printed, "main");
     assert!(!main.contains("retain"), "{main}");
-    assert_eq!(ran(src), ("abc\n[\"new\", \"de\"]\n".into(), 0));
+    assert_eq!(ran(src), ("3 [\"new\", \"de\"]\n".into(), 0));
 }
 
 #[test]
@@ -155,9 +155,10 @@ fn a_copy_never_keeps_its_source_alive_longer() {
 
 #[test]
 fn the_run_counts_only_the_words_kept() {
-    // `w` is read three times and kept twice: only keeping retains. What
-    // is released is the word `best` lets go of, the words, and the
-    // answer once printed: a constant string is no object.
+    // `w` is read three times and kept twice: only keeping retains, and
+    // the answer's `show` gives it back as itself, a third. What is
+    // released is the word `best` lets go of, the words, the answer and
+    // the `Display` box printing it: a constant string is no object.
     let src = format!(
         "{LONGEST}fun main(console: Console) {{\n\
             let l = Line {{ words: [\"a\" + \"\", \"abc\" + \"\", \"ab\" + \"\"] }};\n\
@@ -176,8 +177,8 @@ fn the_run_counts_only_the_words_kept() {
     assert_eq!(
         tally.get(),
         Counts {
-            retains: 2,
-            releases: 3
+            retains: 3,
+            releases: 4
         }
     );
 }

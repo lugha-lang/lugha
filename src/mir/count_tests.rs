@@ -70,9 +70,11 @@ fn a_callee_storing_a_borrowed_argument_retains_it() {
 fn the_last_use_of_a_local_moves_instead_of_retaining() {
     let src = "fun main(console: Console) { let xs = [\"a\" + \"\"]; let ys = xs; \
                console.println(ys[0]); }";
-    let text = print(&bodies(src));
-    assert!(text.contains("= move _"), "{text}");
-    assert!(!text.contains("retain"), "{text}");
+    let text = crate::mir::test_util::printed(src);
+    assert!(text.contains("_5 = move _4;"), "{text}");
+    // The one retain is the element printing boxes as a `Display`.
+    assert_eq!(text.matches("retain").count(), 1, "{text}");
+    assert!(text.contains("retain _5[_6]; _7 = box _5[_6]"), "{text}");
 }
 
 fn string() -> LocalDecl {
@@ -389,7 +391,7 @@ fn a_weak_reference_is_counted_and_let_go() {
     let src = "fun main(console: Console) { let r = Ref.new(1); let w = Weak.new(r); \
                let v = w; console.println(v.get().is_some()); }";
     let printed = print(&bodies(src));
-    for pin in ["let _6: Weak<i64>  // v", "_7 = weak_get _6; release _6;"] {
+    for pin in ["let _6: Weak<i64>  // v", "_8 = weak_get _6; release _6;"] {
         assert!(printed.contains(pin), "{pin} in\n{printed}");
     }
     // `r`'s last use made `w`, so its box is gone.

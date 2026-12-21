@@ -157,16 +157,28 @@ fn a_match_switches_on_the_tag() {
 }
 
 #[test]
-fn printing_calls_the_runtime_as_codegen_does() {
+fn printing_calls_through_the_console_whose_real_one_calls_the_runtime() {
     let ir = ir("fun main(console: Console) { console.println(3); }");
     let main = function(&ir, "main");
+    // The console's `println`, through its table, with a `Display` box.
+    assert!(main.contains("getelementptr inbounds nuw { ptr,"), "{main}");
+    assert!(main.contains("@lugha_rt_rc_alloc("), "{main}");
+    assert!(!main.contains("@lugha_rt_print_"), "{main}");
+    // `main`'s console is the one the prelude's `$console()` makes.
+    assert!(
+        ir.contains("call void @\"lugha_fn_$prelude/$console\"(ptr sret"),
+        "{ir}"
+    );
+    let head = "define void @\"lugha_fn_$prelude/$Console/println@Console\"(";
+    let real = &ir[ir.find(head).unwrap_or_else(|| panic!("{ir}"))..];
+    let real = &real[..real.find("\n}").expect("its end")];
     for call in [
         "@lugha_rt_print_begin",
-        "@lugha_rt_print_i64",
+        "@lugha_rt_print_str",
         "@lugha_rt_print_newline",
         "@lugha_rt_print_end",
     ] {
-        assert!(main.contains(call), "{call}: {main}");
+        assert!(real.contains(call), "{call}: {real}");
     }
 }
 

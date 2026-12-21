@@ -75,3 +75,19 @@ pub fn ran(src: &str) -> (String, i32) {
     };
     (String::from_utf8(out).expect("printed text is UTF-8"), code)
 }
+
+/// `src` lowered and printed without what every program taking a
+/// `Console` lowers with it: the prelude's bodies and its consoles'
+/// tables.
+pub fn printed(src: &str) -> String {
+    own(bodies(src))
+}
+
+/// [`printed`] for a program already lowered.
+pub fn own(mut program: Program) -> String {
+    program.bodies.retain(|b| !b.name.starts_with("$prelude."));
+    program
+        .tables
+        .retain(|t| !t.name.ends_with(" as $prelude.Console"));
+    super::print(&program)
+}

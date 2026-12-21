@@ -54,9 +54,10 @@ fn joining_arrays_makes_a_new_array_holding_each_element() {
     let src = "fun main(console: Console) { let xs = [\"a\"] + [\"b\"]; console.println(xs[1]); }";
     let ir = ir(src);
     let main = function(&ir, "main");
+    // Two arrays, the joined one, and the `Display` box printing takes.
     assert_eq!(
         main.matches("call ptr @lugha_rt_rc_alloc").count(),
-        3,
+        4,
         "{main}"
     );
     assert!(main.contains("joined.len"), "{main}");
@@ -116,7 +117,8 @@ fn a_closure_holds_its_captures_in_one_object_and_capturing_nothing_holds_none()
                console.println(f(\"a\"));\n    console.println(g(1));\n}";
     let ir = ir(src);
     let main = function(&ir, "main");
-    assert_eq!(main.matches("@lugha_rt_rc_alloc(").count(), 1, "{main}");
+    // One environment, and a `Display` box for each thing printed.
+    assert_eq!(main.matches("@lugha_rt_rc_alloc(").count(), 3, "{main}");
     assert!(main.contains("@lugha_rc_drop_env."), "{main}");
 }
 
@@ -135,7 +137,8 @@ fn a_conversion_boxes_the_value_with_its_table_and_a_call_goes_through_a_slot() 
     let table = "@lugha_vt_Sq.Shape = internal constant { ptr, ptr, ptr, ptr } { ptr @lugha_type_Sq, ptr @lugha_copy_2Sq_box";
     assert!(ir.contains(table), "{ir}");
     let main = function(&ir, "main");
-    assert_eq!(main.matches("@lugha_rt_rc_alloc(").count(), 2, "{main}");
+    // Two `Shape` boxes, and the `Display` box printing takes.
+    assert_eq!(main.matches("@lugha_rt_rc_alloc(").count(), 3, "{main}");
     // The slot after identity and copy, called with the box.
     let slot = "getelementptr inbounds nuw { ptr, ptr, ptr }";
     assert!(

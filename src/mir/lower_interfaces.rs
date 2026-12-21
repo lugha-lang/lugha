@@ -54,11 +54,6 @@ impl Lowerer<'_> {
         let Type::Interface(key, args) = to else {
             unreachable!("checked: a table is of an interface")
         };
-        // Calls on a `Console` lower to the built-in printing and reading,
-        // so a program's own would be passed over.
-        if key == super::lower::CONSOLE {
-            return Err(unsupported("a program's own `Console`", at));
-        }
         let mut methods = Vec::new();
         for m in self.checked.interfaces[key].methods_at(args) {
             let owner_args: Vec<Type> = m.owner_args.iter().map(|a| self.concrete(a)).collect();
@@ -226,7 +221,7 @@ impl Lowerer<'_> {
 
     /// Whether `ty` is an interface value's type the MIR calls through.
     pub(super) fn is_interface_value(ty: &Type) -> bool {
-        matches!(ty, Type::Interface(key, _) if key != super::lower::CONSOLE)
+        matches!(ty, Type::Interface(..))
     }
 
     /// `p.describe()` where `p`'s type takes `describe` from its

@@ -18,7 +18,7 @@ fn calls_print_their_lent_places_and_bodies_their_mut_parameters() {
         "{text}"
     );
     assert!(text.contains("call Counter.add(mut _1, _2)"), "{text}");
-    assert!(text.contains("call Counter.reset(mut _14[_17])"), "{text}");
+    assert!(text.contains("call Counter.reset(mut _17[_20])"), "{text}");
 }
 
 #[test]

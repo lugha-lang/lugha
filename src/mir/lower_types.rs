@@ -1,7 +1,7 @@
 //! The checker's types as the MIR's: a function instance's types with
 //! its type parameters replaced, and the MIR type each converts to.
 
-use super::lower::{CONSOLE, Lowerer, unsupported};
+use super::lower::{Lowerer, unsupported};
 use super::{IntTy, Ty, Unsupported};
 use crate::ast::Expr;
 use crate::check::Type;
@@ -80,9 +80,6 @@ impl Lowerer<'_> {
     }
 }
 
-/// The prelude's real console, the one `main` is given.
-const REAL_CONSOLE: &str = "$prelude.$Console";
-
 /// `ty` as a MIR type: `None` for `Never`.
 pub(super) fn convert(ty: &Type, span: Span) -> Result<Option<Ty>, Unsupported> {
     let int = |bits, signed| Ok(Some(Ty::Int(IntTy { bits, signed })));
@@ -105,9 +102,7 @@ pub(super) fn convert(ty: &Type, span: Span) -> Result<Option<Ty>, Unsupported> 
         // C's own integer, in a struct's field or an extern's parameter,
         // is the `i64` or `u64` Lugha code sees.
         Type::CInt(c) => convert(&c.kind.lugha(), span),
-        Type::Struct(key, _) | Type::Interface(key, _) if key == CONSOLE => Ok(Some(Ty::Console)),
         // The real console, whose `read_line` is lowered, is `main`'s.
-        Type::Struct(key, _) if key == REAL_CONSOLE => Ok(Some(Ty::Console)),
         Type::Struct(key, _) if key == SCOPE => Ok(Some(Ty::Scope)),
         // By its state's type, so two instances of a generic actor differ.
         Type::Actor(key, args) => Ok(Some(Ty::Actor(

@@ -33,8 +33,7 @@ impl Lowerer<'_> {
             Ty::Bool => 1,
             Ty::Unit => 0,
             Ty::Str => 16,
-            Ty::Console
-            | Ty::Array(_)
+            Ty::Array(_)
             | Ty::Env(_)
             | Ty::Task(_)
             | Ty::Actor(_)

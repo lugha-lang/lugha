@@ -74,7 +74,6 @@ fn ty(ty: &Ty) -> String {
         Ty::Unit => "()".into(),
         Ty::Float(float) => float.name().into(),
         Ty::Str => "string".into(),
-        Ty::Console => "Console".into(),
         Ty::Struct(name) | Ty::Enum(name) => name.clone(),
         Ty::Option(inner) => format!("Option<{}>", self::ty(inner)),
         Ty::Ref(inner) => format!("Ref<{}>", self::ty(inner)),

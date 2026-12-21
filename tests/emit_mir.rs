@@ -41,7 +41,7 @@ fn a_program_taking_a_capability_prints_its_system_calls() {
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     let printed = text(&out.stdout);
     assert!(
-        printed.contains("fun main(_1: Console, _2: $prelude.Clock)"),
+        printed.contains("fun main(_1: $prelude.Console, _2: $prelude.Clock)"),
         "{printed}"
     );
     assert!(printed.contains("call os.wall_ms()"), "{printed}");

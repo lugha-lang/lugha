@@ -104,9 +104,6 @@ pub(super) fn lower<'ctx>(
     l.finish_module()
 }
 
-/// The key of `main`'s console, which it is given as nothing.
-const CONSOLE: &str = "$prelude.Console";
-
 /// What codegen's task entries call when a task fails: the prelude's
 /// `$report_failure`, compiled from the MIR, which lowering lists in a
 /// program that spawns; and for a scope C opened, the prelude's
@@ -275,10 +272,9 @@ fn c_main<'ctx>(
     l.call_const_init();
     l.lock_down(params);
     // The program's arguments for `string[]`; the root scope's handle for
-    // a `Scope`, passed as a struct is, through a slot; a console is only
-    // read by printing and the real console's reads, which call the
-    // runtime themselves, so it is passed as nothing; any other capability
-    // is what the prelude's maker for it gives, as codegen's start makes it.
+    // a `Scope`, passed as a struct is, through a slot; a capability, the
+    // console included, is what the prelude's maker for it gives, as
+    // codegen's start makes it.
     let args: Vec<BasicMetadataValueEnum> = (params.iter())
         .map(|p| match p {
             Type::Array(_) => l.call_runtime_value("lugha_rt_args", &[], &[]).into(),
@@ -290,7 +286,7 @@ fn c_main<'ctx>(
                     .expect(POSITIONED);
                 l.entry_passed(p, handle.into_struct_value().into())
             }
-            Type::Interface(key, _) if key != CONSOLE => {
+            Type::Interface(key, _) => {
                 let make = crate::check::maker(key, crate::check::Entry::Main)
                     .expect("checked: `main` takes only capabilities it can be given");
                 let site = (l.builder)
