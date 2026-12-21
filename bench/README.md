@@ -6,6 +6,7 @@ Six small programs, each written in Lugha, C, Rust, Go, JavaScript (Node) and Py
 python3 bench/run.py                      # every benchmark; Lugha (-O2 and -O0), C, Rust, Go, Node
 python3 bench/run.py nbody fib            # only these
 python3 bench/run.py --lang lugha,c,go    # only these languages (add python to include it)
+python3 bench/run.py --lang lugha,lugha-mir  # lughac's two builds: from the syntax tree and from the MIR (--via=mir)
 python3 bench/run.py --runs 10            # timed runs per cell (default 5)
 python3 bench/run.py --check              # small sizes against check.txt, every language, no timing
 python3 bench/run.py --save               # also append the tables to bench/RESULTS.md

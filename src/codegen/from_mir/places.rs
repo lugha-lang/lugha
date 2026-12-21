@@ -1,7 +1,8 @@
 //! A MIR body's places in LLVM: addresses in the locals' slots, through
 //! fields, payloads (a boxed one through its box) and array elements
 //! (bounds checked). A place written through makes each array on its way
-//! the writer's own first, as the MIR means: copy-on-write.
+//! the writer's own first, as the MIR means: copy-on-write, unless a loop
+//! it is in made the array unique beforehand.
 
 use inkwell::values::{BasicValueEnum, PointerValue};
 
@@ -10,7 +11,7 @@ use crate::check::Type;
 use crate::codegen::heap::element_of;
 use crate::codegen::lower::POSITIONED;
 use crate::codegen::value::llvm_type;
-use crate::mir::{Place, Projection};
+use crate::mir::{BlockId, Hoist, Place, Projection};
 
 /// Where a place's code reaches it from.
 #[derive(Clone, Copy, PartialEq)]
@@ -143,7 +144,20 @@ impl<'ctx> Emitter<'_, 'ctx> {
                     let element = element_of(&ty);
                     let array = match mode {
                         // A copy's place, for the copy report, is the `[`.
-                        Mode::Write => self.l.own(at, &ty, *open),
+                        Mode::Write
+                            if !(self.owned.iter()).any(|p| {
+                                p.local == place.local && p.projection[..] == place.projection[..n]
+                            }) =>
+                        {
+                            self.l.own(at, &ty, *open)
+                        }
+                        Mode::Write => {
+                            let ptr = self.l.context.ptr_type(Default::default());
+                            (self.l.builder)
+                                .build_load(ptr, at, "array")
+                                .expect(POSITIONED)
+                                .into_pointer_value()
+                        }
                         Mode::Read => {
                             let ptr = self.l.context.ptr_type(Default::default());
                             (self.l.builder)
@@ -240,5 +254,24 @@ impl<'ctx> Emitter<'_, 'ctx> {
             };
         }
         ty
+    }
+
+    /// Enters block `here`: writes through each array a loop it is in
+    /// made unique beforehand skip the test.
+    pub(super) fn enter_hoists(&mut self, hoists: &[Hoist], here: BlockId) {
+        self.owned = (hoists.iter())
+            .filter(|h| h.blocks.contains(&here))
+            .map(|h| h.place.clone())
+            .collect();
+    }
+
+    /// At the end of block `here`, makes unique each array of the loop it
+    /// enters, once: a one-level copy of a shared one.
+    pub(super) fn own_before(&mut self, hoists: &[Hoist], here: BlockId) {
+        for hoist in hoists.iter().filter(|h| h.before == here) {
+            // Reached by fields alone, so no array is on its way.
+            let (slot, ty, _) = self.address_for(&hoist.place, Mode::Read);
+            self.l.own_labelled(slot, &ty, ("hoist", hoist.at));
+        }
     }
 }

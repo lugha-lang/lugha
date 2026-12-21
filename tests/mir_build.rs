@@ -382,3 +382,44 @@ fn a_box_whose_contents_print_in_lugha_prints_the_same_from_the_mir() {
         assert!(err.contains(" 0 live"), "{err}");
     }
 }
+
+#[test]
+fn arrays_owned_once_per_loop_copy_as_the_default_build_does() {
+    // `xs` is shared before the first loop and copied once before it; the
+    // second loop shares it partway, so each of its writes is tested.
+    let src = "struct Grid { cells: i64[] }\n\
+               fun fill(mut g: Grid, by: i64) { for i in 0..g.cells.len { g.cells[i] += by; } }\n\
+               fun main(console: Console) {\n\
+               let mut xs = [1, 2, 3];\n\
+               let before = xs;\n\
+               for i in 0..3 { xs[i] = xs[i] * 10; }\n\
+               let mut kept: i64[][] = [];\n\
+               for i in 0..3 { xs[i] += 1; kept.push(xs); }\n\
+               let mut g = Grid { cells: xs };\n\
+               fill(mut g, 5);\n\
+               console.println(\"{before.debug()} {xs.debug()} {kept.debug()} {g.cells.debug()}\");\n}\n";
+    let dir = TempDir::with(&[("owned.la", src.as_bytes())]);
+    let report = |via: &[&str], level: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_lughac"))
+            .args(["run", level, "owned.la"])
+            .args(via)
+            .current_dir(&dir.0)
+            .env("LUGHA_RC_REPORT", "1")
+            .env("LUGHA_RC_POISON", "1")
+            .env("LUGHA_COPY_REPORT", "1")
+            .output()
+            .expect("lughac starts");
+        let err = text(&out.stderr);
+        let copies = (err.lines())
+            .find(|l| l.starts_with("lugha: copies made by writes"))
+            .map(str::to_string);
+        (text(&out.stdout), out.status.code(), copies, err)
+    };
+    for level in ["-O0", "-O2"] {
+        let (out, code, copies, _) = report(&[], level);
+        let (mir_out, mir_code, mir_copies, err) = report(&["--via=mir"], level);
+        assert_eq!((mir_out, mir_code), (out, code), "{err}");
+        assert_eq!(mir_copies, copies, "{err}");
+        assert!(err.contains(" 0 live"), "{err}");
+    }
+}

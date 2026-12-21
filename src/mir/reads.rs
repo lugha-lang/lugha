@@ -128,3 +128,45 @@ pub(super) fn terminator_reads(terminator: &Terminator) -> Box<dyn Iterator<Item
         | Terminator::Tick { .. } => Box::new(std::iter::empty()),
     }
 }
+
+/// The operands an rvalue reads, in order; `Len` and `Pop` read a place
+/// instead and give none.
+pub(super) fn rvalue_operands(rvalue: &Rvalue) -> Vec<&Operand> {
+    match rvalue {
+        Rvalue::Use(a)
+        | Rvalue::Unary(_, _, a, _)
+        | Rvalue::Cast(a, _)
+        | Rvalue::Text(a, _)
+        | Rvalue::Debug(a, ..)
+        | Rvalue::ParseInt(a)
+        | Rvalue::ParseFloat(a)
+        | Rvalue::FromUtf8(a)
+        | Rvalue::Box(a, _)
+        | Rvalue::Upcast(a, _)
+        | Rvalue::Holds(a, _)
+        | Rvalue::Bytes(a)
+        | Rvalue::FromBytes(a)
+        | Rvalue::CharOf(a)
+        | Rvalue::Address(a)
+        | Rvalue::ViewArray(a)
+        | Rvalue::ToFloat(a, _)
+        | Rvalue::RefNew(a)
+        | Rvalue::RefGet(a)
+        | Rvalue::Format(a, ..)
+        | Rvalue::WeakNew(a)
+        | Rvalue::WeakGet(a)
+        | Rvalue::Closure(_, a) => vec![a],
+        Rvalue::Slice(a, b, c, _) => vec![a, b, c],
+        Rvalue::Binary(_, _, a, b, _)
+        | Rvalue::Repeat(a, b, _)
+        | Rvalue::Concat(a, b)
+        | Rvalue::HashChunk(a, b)
+        | Rvalue::ViewOf(a, b, _)
+        | Rvalue::CopyFrom(a, b, ..)
+        | Rvalue::Same(a, b) => vec![a, b],
+        Rvalue::Aggregate(_, operands) | Rvalue::Number(_, _, operands, _) => {
+            operands.iter().collect()
+        }
+        Rvalue::Pop(..) | Rvalue::Len(_) | Rvalue::Global(_) | Rvalue::HashKey(_) => Vec::new(),
+    }
+}

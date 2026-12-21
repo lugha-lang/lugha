@@ -34,6 +34,9 @@ pub(super) struct Emitter<'a, 'ctx> {
     pub(super) captures: Vec<Type>,
     /// The slot holding the case table of the `select` that ran last.
     pub(super) selection: Option<PointerValue<'ctx>>,
+    /// The arrays made unique before the loop the block being emitted is
+    /// in: writes through them skip the copy-on-write test.
+    pub(super) owned: Vec<crate::mir::Place>,
 }
 
 /// Fills `function` with `body`'s code.
@@ -105,9 +108,13 @@ pub(super) fn define<'ctx>(
             .map(|(_, ty)| types.check(ty).expect("the gap check found every type"))
             .collect(),
         selection: None,
+        owned: Vec::new(),
     };
+    let hoists = crate::mir::hoists(body, |p| matches!(emitter.place_type(p), Type::Array(_)));
     for (i, block) in body.blocks.iter().enumerate() {
         emitter.l.builder.position_at_end(emitter.blocks[i]);
+        let here = crate::mir::BlockId(i as u32);
+        emitter.enter_hoists(&hoists, here);
         // Only where the MIR says a panic may start does it unwind to the
         // cleanup block, which lets go of what is held there and nowhere
         // else: a call to make a string, before the string is held, gets
@@ -121,6 +128,7 @@ pub(super) fn define<'ctx>(
                 calls.extend(calls_since(emitter.l, &at));
             }
         }
+        emitter.own_before(&hoists, here);
         let at = (covered && terminator_may_panic(&block.terminator)).then(|| mark(emitter.l));
         emitter.terminator(&block.terminator);
         if let Some(at) = at {

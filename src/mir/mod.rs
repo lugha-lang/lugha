@@ -9,6 +9,7 @@
 mod borrow;
 mod count;
 mod except;
+mod hoist;
 mod interp;
 mod interp_actors;
 mod interp_chans;
@@ -70,6 +71,7 @@ mod unwind;
 mod verify;
 mod verify_own;
 
+pub use hoist::{Hoist, hoists};
 pub use interp::{Stop, run};
 pub use interp_input::{Counts, Input};
 pub use lower::lower;

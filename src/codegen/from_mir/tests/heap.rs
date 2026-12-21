@@ -184,3 +184,36 @@ fn a_weak_reference_is_made_and_read_through_the_runtime() {
     );
     assert!(ir.contains(r#"c"Weak(\E2\80\A6)\00""#), "{ir}");
 }
+
+#[test]
+fn a_loops_array_is_owned_before_it_and_its_writes_skip_the_test() {
+    let src = "struct Grid { cells: i64[] }\n\
+               fun fill(mut g: Grid) { for i in 0..g.cells.len { g.cells[i] = i; } }\n\
+               fun main(console: Console) {\n\
+               let mut xs = [1, 2, 3];\n\
+               for i in 0..3 { xs[i] = xs[i] * 2; }\n\
+               let mut g = Grid { cells: [0, 0] };\n\
+               fill(mut g);\n\
+               console.println(xs[2] + g.cells[1]);\n}";
+    let ir = ir(src);
+    for name in ["main", "fill"] {
+        let body = function(&ir, name);
+        assert!(body.contains("hoist.clone"), "{name}: {body}");
+        // The write after the loop, in `main`, is tested; none inside is.
+        let tests = body.matches("cow.clone:").count();
+        assert!(tests <= usize::from(name == "main"), "{name}: {body}");
+    }
+}
+
+#[test]
+fn an_array_copied_in_its_loop_keeps_the_test_at_each_write() {
+    let src = "fun main(console: Console) {\n\
+               let mut xs = [1, 2, 3];\n\
+               let mut all: i64[][] = [];\n\
+               for i in 0..3 { xs[i] = 0; all.push(xs); }\n\
+               console.println(all.len);\n}";
+    let ir = ir(src);
+    let main = function(&ir, "main");
+    assert!(main.contains("cow.clone"), "{main}");
+    assert!(!main.contains("hoist.clone"), "{main}");
+}
