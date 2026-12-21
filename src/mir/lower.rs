@@ -461,12 +461,10 @@ mod tests {
     }
 
     #[test]
-    fn a_hand_written_debug_inside_a_ref_is_unsupported_at_its_span() {
+    fn a_hand_written_debug_inside_a_ref_prints_through_lugha() {
         let src = "struct P { x: i64 }\nimpl Debug for P { fun debug(self): string = \"p\"; }\n\
                    fun main(console: Console) { console.println(Ref.new(P { x: 1 }).debug()); }";
-        let e = lowered(src).unwrap_err();
-        assert_eq!(e.what, "a hand-written `impl Debug`");
-        assert_eq!(&src[e.span.start..e.span.end], "Ref.new(P { x: 1 })");
+        assert_eq!(crate::mir::test_util::ran(src), ("Ref(p)\n".into(), 0));
     }
 
     #[test]

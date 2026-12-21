@@ -169,8 +169,8 @@ impl Lowerer<'_> {
     fn debug_print(&mut self, call: &Expr, x: &Expr) -> Value {
         let ty = self.checked_ty(x);
         let mut shapes = super::Shapes::default();
-        let item = self.debug_item(&ty);
-        if item.is_none() {
+        let through_lugha = self.debug_item(&ty).is_some() || self.ref_reaching_own_debug(&ty);
+        if !through_lugha {
             self.shape(&ty, x.span, &mut shapes)?;
         }
         let of = self.value_ty(x)?;
@@ -178,8 +178,8 @@ impl Lowerer<'_> {
             return Ok(None);
         };
         let value = self.temp(of.clone(), Rvalue::Use(value));
-        let form = if let Some(item) = item {
-            let Some(form) = self.call_value_item(value.clone(), item)? else {
+        let form = if through_lugha {
+            let Some(form) = self.debug_value(value.clone(), &ty, x.span.start)? else {
                 return Ok(None);
             };
             form

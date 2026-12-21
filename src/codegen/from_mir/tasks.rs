@@ -33,7 +33,13 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 let ty = self.tys[dest.0 as usize].clone();
                 self.actor_op(op, args, &ty, at)
             }
-            Op::Os(_) | Op::ReadLine | Op::ReadBytes | Op::HeldPut | Op::HeldGet => {
+            Op::Os(_)
+            | Op::ReadLine
+            | Op::ReadBytes
+            | Op::HeldPut
+            | Op::HeldGet
+            | Op::ShowEnter
+            | Op::ShowLeave => {
                 let ty = self.tys[dest.0 as usize].clone();
                 self.system_op(op, args, (&ty, at))
             }

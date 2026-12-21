@@ -132,3 +132,59 @@ fn a_closure_called_while_a_constant_is_computed_gets_its_arguments() {
                fun main(console: Console) { console.println(\"{D} {DOUBLED.debug()}\"); }\n";
     assert_eq!(ran(src), ("4 [2, 4, 6]\n".into(), 0));
 }
+
+/// A box holding itself through a struct whose part has a hand-written
+/// `Debug`: its debug form is written in Lugha, the cycle cut short.
+const OWN_FORM: &str = "struct P { x: i64 }\n\
+    impl Debug for P { fun debug(self): string = \"p{self.x}\"; }\n\
+    struct N { p: P, me: Option<Ref<N>> }\n\
+    fun cycle(x: i64): Ref<N> {\n\
+    let r = Ref.new(N { p: P { x: x }, me: None });\n\
+    let mut n = r.get(); n.me = Some(r); r.set(n); r\n}\n\
+    fun cut(r: Ref<N>) { let mut n = r.get(); n.me = None; r.set(n); }\n";
+
+#[test]
+fn a_box_whose_contents_print_in_lugha_cuts_its_cycle() {
+    let src = format!(
+        "{OWN_FORM}fun main(console: Console) {{\n\
+         let r = cycle(1);\n\
+         console.println(r.debug());\n\
+         console.println(\"{{Ref.new(P {{ x: 2 }}).debug()}}\");\n\
+         debug(Ref.new(P {{ x: 3 }}));\n\
+         cut(r);\n}}\n"
+    );
+    let (out, code) = ran(&src);
+    assert_eq!(code, 0);
+    assert_eq!(out, "Ref(N { p: p1, me: Some(Ref(…)) })\nRef(p2)\n");
+    let printed = crate::mir::test_util::printed(&src);
+    for pin in [
+        "= call rt.show_enter(_",
+        "= const \"Ref(…)\"; goto bb",
+        "concat const \"Ref(\", _",
+        "= call rt.show_leave() -> bb",
+    ] {
+        assert!(printed.contains(pin), "{pin} in\n{printed}");
+    }
+}
+
+#[test]
+fn tasks_printing_their_own_cycles_side_by_side_each_keep_their_own_stack() {
+    // Each task's print is long enough to be switched away from partway.
+    let src = format!(
+        "{OWN_FORM}fun long(x: i64): i64 {{\n\
+         let r = cycle(x);\n\
+         let mut all: Ref<N>[] = [];\n\
+         for _ in 0..200 {{ all.push(r); }}\n\
+         let n = all.debug().len;\n\
+         cut(r); n\n}}\n\
+         fun main(console: Console) {{\n\
+         let alone = long(1);\n\
+         let both = scope s {{\n\
+         let a = s.spawn(long(1));\n\
+         let b = s.spawn(long(2));\n\
+         [a.join().unwrap(), b.join().unwrap()]\n\
+         }}.unwrap();\n\
+         console.println(\"{{both[0] == alone}} {{both[1] == alone}}\");\n}}\n"
+    );
+    assert_eq!(ran(&src), ("true true\n".into(), 0));
+}

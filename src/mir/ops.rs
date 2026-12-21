@@ -32,6 +32,12 @@ pub enum Op {
     /// `$os.held_get(h)`: `(h)`, giving the value the table holds under
     /// `h`'s word; a released, made-up or other type's word panics.
     HeldGet,
+    /// `(box)`, giving `false` when this task is already printing the box
+    /// further out (a cycle), else `true`, the box then held as being
+    /// printed: a `Ref`'s debug form, its contents printed in Lugha.
+    ShowEnter,
+    /// `()`: the box `ShowEnter` held last is printed.
+    ShowLeave,
     /// `s.spawn(call)`: `(scope, closure)`, giving the `Task`. `name` is
     /// the task's until `name` renames it; `fails` when the call returns a
     /// `Result`, whose `Err` is the task's failure; `error`, the table
@@ -227,6 +233,8 @@ impl Op {
             Op::ReadBytes => "read_bytes",
             Op::HeldPut => "held_put",
             Op::HeldGet => "held_get",
+            Op::ShowEnter => "show_enter",
+            Op::ShowLeave => "show_leave",
             Op::ScopeEnd => "scope_end",
             Op::ScopeLeave => "scope_leave",
             Op::ScopeExit => "scope_exit",

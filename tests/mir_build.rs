@@ -321,20 +321,6 @@ fn a_panic_from_the_mir_names_its_place() {
 }
 
 #[test]
-fn what_isnt_compiled_yet_stops_the_build() {
-    let source = "struct P { x: i64 }\nimpl Debug for P { fun debug(self): string = \"p\"; }\nfun main(console: Console) {\n    console.println(Ref.new(P { x: 1 }).debug());\n}\n";
-    let dir = TempDir::with(&[("words.la", source.as_bytes())]);
-    let out = lughac(&dir.0, &["build", "--via=mir", "words.la", "-o", "words"]);
-    assert!(
-        text(&out.stderr).contains("unsupported in MIR: a hand-written `impl Debug`"),
-        "{}",
-        text(&out.stderr)
-    );
-    assert_eq!(out.status.code(), Some(2));
-    assert!(!dir.0.join("words").exists(), "nothing is built");
-}
-
-#[test]
 fn via_mir_is_refused_with_other_stages() {
     let dir = TempDir::with(&[("a.la", cli::ARITH.as_bytes())]);
     for args in [
@@ -360,4 +346,39 @@ fn emit_ir_via_mir_prints_the_mirs_ir() {
     assert!(ir.contains("llvm.smul.with.overflow.i32"), "{ir}");
     let run = lughac(&dir.0, &["run", "--via=mir", "a.la"]);
     assert_eq!(run.status.code(), Some(14));
+}
+
+#[test]
+fn a_box_whose_contents_print_in_lugha_prints_the_same_from_the_mir() {
+    let src = "struct P { x: i64 }\n\
+               impl Debug for P { fun debug(self): string = \"p{self.x}\"; }\n\
+               struct N { p: P, me: Option<Ref<N>> }\n\
+               fun main(console: Console) {\n\
+               let r = Ref.new(N { p: P { x: 1 }, me: None });\n\
+               let mut n = r.get(); n.me = Some(r); r.set(n);\n\
+               console.println(r.debug());\n\
+               console.println([Ref.new(P { x: 2 })].debug());\n\
+               let mut c = r.get(); c.me = None; r.set(c);\n}\n";
+    let dir = TempDir::with(&[("cycle.la", src.as_bytes())]);
+    let ast = lughac(&dir.0, &["run", "cycle.la"]);
+    assert_eq!(
+        text(&ast.stdout),
+        "Ref(N { p: p1, me: Some(Ref(…)) })\n[Ref(p2)]\n"
+    );
+    for level in ["-O0", "-O2"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_lughac"))
+            .args(["run", "--via=mir", level, "cycle.la"])
+            .current_dir(&dir.0)
+            .env("LUGHA_RC_REPORT", "1")
+            .env("LUGHA_RC_POISON", "1")
+            .output()
+            .expect("lughac starts");
+        let err = text(&out.stderr);
+        assert_eq!(
+            (&out.stdout, out.status.code()),
+            (&ast.stdout, Some(0)),
+            "{err}"
+        );
+        assert!(err.contains(" 0 live"), "{err}");
+    }
 }

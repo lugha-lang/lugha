@@ -84,3 +84,19 @@ fn a_byte_becomes_a_char_and_an_integer_a_float() {
     let main = function(&ir, "main");
     assert!(main.contains("sitofp i32"), "{main}");
 }
+
+#[test]
+fn a_box_whose_contents_print_in_lugha_is_held_on_the_runtimes_stack() {
+    let ir = ir("struct P { x: i64 }\n\
+                 impl Debug for P { fun debug(self): string = \"p\"; }\n\
+                 fun main(console: Console) { console.println(Ref.new(P { x: 1 }).debug()); }");
+    let main = function(&ir, "main");
+    let enter = main.find("@lugha_rt_show_enter(").expect("the box held");
+    let own = main
+        .find("@\"lugha_fn_P/debug@Debug\"(")
+        .expect("P's own form");
+    let leave = main
+        .find("@lugha_rt_show_leave(")
+        .expect("the box let go of");
+    assert!(enter < own && own < leave, "{main}");
+}

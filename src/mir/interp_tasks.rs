@@ -94,6 +94,9 @@ pub(super) struct Task<'a> {
     /// How it ended, while its scope's `independent(f)` handler runs,
     /// and what the handler's frame was lent.
     pub handled: Option<(Outcome, Vec<Value>)>,
+    /// The boxes whose debug form it is writing in Lugha, outermost
+    /// first: a task can switch away partway.
+    pub showing: Vec<ObjRef>,
 }
 
 impl<'a> Task<'a> {
@@ -119,6 +122,7 @@ impl<'a> Task<'a> {
             shield: Default::default(),
             actor: None,
             handled: None,
+            showing: Vec::new(),
         }
     }
 }
@@ -452,6 +456,20 @@ impl<'a> Run<'a, '_> {
             | Op::ShieldEnd => self.shield_op(op, &args, dest, next),
             Op::ActorSpawn { .. } | Op::Message { .. } | Op::ActorStop { .. } => {
                 self.actor_op(op, &args, dest, next)
+            }
+            Op::ShowEnter => {
+                let Value::Obj(r) = args[0] else {
+                    return Err(Stop::Bug("printing a box that isn't one".into()));
+                };
+                let fresh = !self.cur().showing.contains(&r);
+                if fresh {
+                    self.cur().showing.push(r);
+                }
+                self.complete(dest, next, Value::Bool(fresh))
+            }
+            Op::ShowLeave => {
+                self.cur().showing.pop();
+                self.complete(dest, next, Value::Unit)
             }
             Op::ReadLine | Op::ReadBytes => {
                 let value = self.read_stdin(*op == Op::ReadLine);

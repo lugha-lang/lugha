@@ -18,21 +18,6 @@ fn a_program_it_lowers_prints_as_blocks() {
 }
 
 #[test]
-fn a_construct_it_cant_lower_yet_is_named_with_its_place() {
-    let src = "struct P { x: i64 }\nimpl Debug for P { fun debug(self): string = \"p\"; }\nfun main() {\n    let s = Ref.new(P { x: 1 }).debug();\n}\n";
-    let dir = TempDir::with(&[("p.la", src.as_bytes())]);
-    let out = lughac(&dir.0, &["build", "--emit=mir", "p.la"]);
-    assert_eq!(out.status.code(), Some(2));
-    let err = text(&out.stderr);
-    assert!(
-        err.contains("unsupported in MIR: a hand-written `impl Debug`"),
-        "{err}"
-    );
-    assert!(err.contains("p.la:4:13"), "{err}");
-    assert!(out.stdout.is_empty());
-}
-
-#[test]
 fn a_program_taking_a_capability_prints_its_system_calls() {
     let src =
         "fun main(console: Console, clock: Clock) {\n    console.println(clock.now_ms());\n}\n";

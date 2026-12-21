@@ -4,7 +4,7 @@
 
 use super::lower::{Lowerer, unsupported};
 use super::lower_expr::Value;
-use super::{BinOp, Callee, Const, FloatTy, Operand, Rvalue, Terminator, Ty};
+use super::{BinOp, Callee, Const, FloatTy, Op, Operand, Rvalue, Terminator, Ty};
 use crate::ast::{Expr, Part};
 use crate::check::{DEBUG, DISPLAY, Type};
 
@@ -122,8 +122,71 @@ impl Lowerer<'_> {
     /// Lugha partway through.
     pub(super) fn own_debug(&mut self, e: &Expr) -> Option<Value> {
         let ty = self.checked_ty(e);
-        let item = self.debug_item(&ty)?;
-        Some(self.call_text_item(e, item))
+        if let Some(item) = self.debug_item(&ty) {
+            return Some(self.call_text_item(e, item));
+        }
+        if !self.ref_reaching_own_debug(&ty) {
+            return None;
+        }
+        let lowered = (|| {
+            let Some(value) = self.expr(e)? else {
+                return Ok(None);
+            };
+            let of = self.value_ty(e)?;
+            let value = self.settle(value, &[], of);
+            self.debug_value(value, &ty, e.span.start)
+        })();
+        Some(lowered)
+    }
+
+    /// Whether `ty` is a `Ref` whose contents' debug form reaches a
+    /// hand-written `impl Debug`.
+    pub(super) fn ref_reaching_own_debug(&self, ty: &Type) -> bool {
+        matches!(ty, Type::Ref(inner)
+            if self.own_debug_of(inner) || self.reaches_own_debug(inner, &mut Vec::new()))
+    }
+
+    /// The debug form of `value`, of type `ty`, whose form reaches a
+    /// hand-written `impl Debug`: its item called, or for a `Ref`,
+    /// `Ref(<contents>)`, as compiled code writes it, or `Ref(…)` for a
+    /// box this task is already printing further out (a cycle), so
+    /// printing always ends. `at` is the source offset it was written at.
+    pub(super) fn debug_value(&mut self, value: Operand, ty: &Type, at: usize) -> Value {
+        if let Some(item) = self.debug_item(ty) {
+            return self.call_value_item(value, item);
+        }
+        let Type::Ref(inner) = ty else {
+            unreachable!("only a `Ref` reaching a hand-written `impl Debug` comes here")
+        };
+        let span = crate::span::Span { start: at, end: at };
+        let Some(inner_ty) = super::lower_types::convert(inner, span)? else {
+            return Ok(None);
+        };
+        let fresh = self.rt(Op::ShowEnter, vec![value.clone()], Ty::Bool, at);
+        let (show, cut, done) = (self.block(), self.block(), self.block());
+        let out = self.local(Ty::Str, None);
+        self.terminate(Terminator::Branch {
+            cond: fresh,
+            then: show,
+            else_: cut,
+        });
+        self.enter(show);
+        let contents = self.temp(inner_ty, Rvalue::RefGet(value));
+        let Some(part) = self.debug_value(contents, inner, at)? else {
+            return Ok(None);
+        };
+        let open = Operand::Const(Const::Str("Ref(".into()));
+        let text = self.temp(Ty::Str, Rvalue::Concat(open, part));
+        let close = Operand::Const(Const::Str(")".into()));
+        self.assign_local(out, Rvalue::Concat(text, close));
+        self.rt(Op::ShowLeave, Vec::new(), Ty::Unit, at);
+        self.goto(done);
+        self.enter(cut);
+        let short = Operand::Const(Const::Str("Ref(…)".into()));
+        self.assign_local(out, Rvalue::Use(short));
+        self.goto(done);
+        self.enter(done);
+        Ok(Some(Operand::local(out)))
     }
 
     /// The item giving `ty`'s debug form in Lugha, if its form reaches a

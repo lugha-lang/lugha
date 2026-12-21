@@ -347,15 +347,8 @@ pub(super) fn ir(front: &Front, (target, costs): (Target, Instruments)) -> Resul
 /// verifier; a construct it can't lower yet is a limitation of lughac.
 pub(super) fn mir_program(front: &Front) -> Result<crate::mir::Program, Failure> {
     let units = units(&front.modules);
-    let bodies = crate::mir::lower(&units, checked(front), &front.modules).map_err(|e| {
-        Failure::Internal(
-            front.source.clone(),
-            Box::new(super::render::Report::internal(
-                format!("unsupported in MIR: {}", e.what),
-                Some(e.span),
-            )),
-        )
-    })?;
+    let bodies = crate::mir::lower(&units, checked(front), &front.modules)
+        .map_err(|e| Failure::Internal(front.source.clone(), Box::new(mir_gap(&e))))?;
     for body in bodies.iter() {
         // Lowering keeps the MIR's rules: a broken one is a bug in lughac.
         if let Err(invalid) = crate::mir::verify(body) {
@@ -364,6 +357,12 @@ pub(super) fn mir_program(front: &Front) -> Result<crate::mir::Program, Failure>
         }
     }
     Ok(bodies)
+}
+
+/// The report for a construct the MIR can't lower yet: a limitation of
+/// lughac, so the build stops with exit 2, at the construct's place.
+fn mir_gap(gap: &crate::mir::Unsupported) -> super::render::Report {
+    super::render::Report::internal(format!("unsupported in MIR: {}", gap.what), Some(gap.span))
 }
 
 /// The source name and text codegen needs for panic locations.
@@ -418,4 +417,22 @@ pub(super) fn internal(source: &Source, message: String) -> Failure {
 
 pub(super) fn temp_error(error: io::Error) -> String {
     format!("cannot create a temporary directory: {error}")
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::mir::Unsupported;
+    use crate::span::Span;
+
+    #[test]
+    fn a_mir_gap_is_named_at_its_place() {
+        let span = Span { start: 4, end: 9 };
+        let gap = Unsupported {
+            what: "a new construct".into(),
+            span,
+        };
+        let report = super::mir_gap(&gap);
+        assert_eq!(report.message, "unsupported in MIR: a new construct");
+        assert_eq!(report.span, Some(span));
+    }
 }

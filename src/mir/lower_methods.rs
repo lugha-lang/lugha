@@ -96,9 +96,6 @@ impl Lowerer<'_> {
         if shapes.0.contains_key(&name) {
             return Ok(());
         }
-        if key == super::lower::CONSOLE {
-            return Err(unsupported("the debug form of a `Console`", span));
-        }
         let own = self.checked.impls.get(key);
         if own.is_some_and(|blocks| blocks.iter().any(|b| b.key == crate::check::DEBUG)) {
             return Err(unsupported("a hand-written `impl Debug`", span));

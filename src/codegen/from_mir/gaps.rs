@@ -191,6 +191,8 @@ fn in_op(op: &Op) -> Option<String> {
         | Op::ReadBytes
         | Op::HeldPut
         | Op::HeldGet
+        | Op::ShowEnter
+        | Op::ShowLeave
         | Op::Os(_) => return None,
         op if super::channels::is_chan_op(op) => return None,
         Op::ShieldEnter | Op::ShieldExit | Op::ShieldCaught | Op::ShieldLost | Op::ShieldEnd => {

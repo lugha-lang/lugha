@@ -212,9 +212,7 @@ impl Lowerer<'_> {
             return Some(self.call_instance(call, target.key, target.args, receiver, rest));
         }
         let (key, receiver, targs) = match &receiver_ty {
-            Type::Struct(owner, targs) | Type::Enum(owner, targs)
-                if owner != super::lower::CONSOLE =>
-            {
+            Type::Struct(owner, targs) | Type::Enum(owner, targs) => {
                 let chosen = self.impl_method(call, &receiver_ty, &name.name);
                 (format!("{owner}.{chosen}"), Some(receiver), targs.clone())
             }
