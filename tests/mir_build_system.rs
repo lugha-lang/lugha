@@ -85,11 +85,11 @@ fn stdin_by_line_and_as_bytes_from_the_mir() {
 }
 
 #[test]
-fn a_value_held_for_c_still_stops_the_mir_build() {
-    let src = "fun main(console: Console) {\n    let h = Held.new(3);\n    console.println(h.value());\n}\n";
+fn a_value_held_for_c_is_kept_and_read_from_the_mir() {
+    let src = "fun main(console: Console) {\n    let h = Held.new([1, 2]);\n    console.println(h.value().debug());\n}\n";
     let dir = TempDir::with(&[("held.la", src.as_bytes())]);
-    for (_, err, code) in counted_run(&dir.0, "held.la", b"", || {}) {
-        assert_eq!(code, Some(2), "{err}");
+    for (out, err, code) in counted_run(&dir.0, "held.la", b"", || {}) {
+        assert_eq!((out.as_str(), code), ("[1, 2]\n", Some(0)), "{err}");
     }
 }
 
