@@ -232,6 +232,13 @@ impl Lowerer<'_> {
 
     /// `swap(a, b)`: the two places exchange their values.
     fn swap(&mut self, a: &Expr, b: &Expr) -> Value {
+        // A place through a type's `index`: swap a copy, then hand it back.
+        if self.write_link(a).is_some() {
+            return self.through_index(a, |s, copy| s.swap(copy, b));
+        }
+        if self.write_link(b).is_some() {
+            return self.through_index(b, |s, copy| s.swap(a, copy));
+        }
         let Some(first) = self.place_of(a)? else {
             return Ok(None);
         };

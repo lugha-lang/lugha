@@ -230,7 +230,12 @@ impl Lowerer<'_> {
         value: &Expr,
     ) -> Option<Result<(), super::Unsupported>> {
         let ty = self.checked_ty(place);
-        let (key, targs) = match self.operator_target(place, &ty, method(op)?)? {
+        // A copy standing for `g[i]` finds the method `g[i] op= v` keyed.
+        let at = match self.hidden.rekeyed.get(&place.id) {
+            Some(id) => place.with_id(*id),
+            None => place.clone(),
+        };
+        let (key, targs) = match self.operator_target(&at, &ty, method(op)?)? {
             Ok(target) => target,
             Err(e) => return Some(Err(e)),
         };

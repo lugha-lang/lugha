@@ -3,7 +3,8 @@
 //! parameters, arrays, callbacks and `blocking` calls cross, and views
 //! of C's memory and unions read and write it, as in the default build, with the same objects left live (none) and the same
 //! exit when C ends the program. A package's own C file takes part
-//! through a build with `-o`.
+//! through a build with `-o`. C's `out` argument may be an element a
+//! type's own `index` gives, handed back through `set_index`.
 
 #[path = "common/cli.rs"]
 mod cli;
@@ -120,6 +121,33 @@ fun main(console: Console) {
     let m = frexp(48.0, out e);
     console.println(\"{m} {e}\");
     console.println(usleep(1000));
+}
+";
+
+#[test]
+fn writes_through_a_types_own_index_from_the_mir() {
+    runs_as_compiled(THROUGH_INDEX, "2.5\n0.75 [0, 6]\n");
+}
+
+const THROUGH_INDEX: &str = "struct Grid { cells: f64[] }
+impl Grid {
+    fun index(self, at: i64): f64 = self.cells[at];
+    fun set_index(mut self, at: i64, v: f64) { self.cells[at] = v; }
+}
+struct Exps { es: i32[] }
+impl Exps {
+    fun index(self, at: i64): i32 = self.es[at];
+    fun set_index(mut self, at: i64, v: i32) { self.es[at] = v; }
+}
+extern fun frexp(x: f64, out exp: i32): f64;
+
+fun main(console: Console) {
+    let mut g = Grid { cells: [1.5] };
+    g[0] += 1.0;
+    console.println(g[0]);
+    let mut e = Exps { es: [0, 0] };
+    let m = frexp(48.0, out e[1]);
+    console.println(\"{m} {e.es.debug()}\");
 }
 ";
 

@@ -291,11 +291,11 @@ fn a_panic_from_the_mir_names_its_place() {
 
 #[test]
 fn what_isnt_compiled_yet_stops_the_build() {
-    let source = "struct Grid { cells: f64[] }\nimpl Grid {\n    fun index(self, at: i64): f64 = self.cells[at];\n    fun set_index(mut self, at: i64, v: f64) { self.cells[at] = v; }\n}\nfun main(console: Console) {\n    let mut g = Grid { cells: [1.5] };\n    g[0] += 1.0;\n    console.println(g[0]);\n}\n";
+    let source = "fun main(console: Console) {\n    console.println(() < ());\n}\n";
     let dir = TempDir::with(&[("words.la", source.as_bytes())]);
     let out = lughac(&dir.0, &["build", "--via=mir", "words.la", "-o", "words"]);
     assert!(
-        text(&out.stderr).contains("unsupported in MIR: indexing a `Grid`"),
+        text(&out.stderr).contains("unsupported in MIR: an operator on this type"),
         "{}",
         text(&out.stderr)
     );

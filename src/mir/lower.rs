@@ -189,6 +189,7 @@ pub(super) struct Lowerer<'a> {
     pub owning: Vec<(String, Vec<Type>)>,
     /// In an owning instance, which slots it keeps, receiver first.
     pub kept: Vec<bool>,
+    pub hidden: super::lower_through::Hidden,
 }
 
 /// The suffix of an owning instance's name (`insert.$own`).
@@ -237,6 +238,7 @@ impl<'a> Lowerer<'a> {
             hands_over: false,
             owning: Vec::new(),
             kept: Vec::new(),
+            hidden: Default::default(),
         }
     }
 

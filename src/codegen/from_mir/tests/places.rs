@@ -1,6 +1,7 @@
 //! The places the MIR's own panics name: an operator's, an index's `[`, a
 //! negation's, a repeat's and a method's, each a line and column in the
-//! call to the runtime's panic.
+//! call to the runtime's panic; and a place written through a type's own
+//! `index`, read once and handed back once.
 
 use super::{function, ir};
 
@@ -67,4 +68,24 @@ fn a_negation_a_repeat_a_conversion_and_a_slice_name_their_places() {
         panics_at(main, 1, 1).is_empty(),
         "no panic at 1:1 in {main}"
     );
+}
+
+#[test]
+fn a_write_through_index_reads_once_and_hands_back_once() {
+    let ir = ir(concat!(
+        "struct Grid { cells: f64[] }\n",
+        "impl Grid {\n",
+        "    fun index(self, at: i64): f64 = self.cells[at];\n",
+        "    fun set_index(mut self, at: i64, v: f64) { self.cells[at] = v; }\n",
+        "}\n",
+        "fun main() { let mut g = Grid { cells: [1.5] }; g[0] += 1.0; }",
+    ));
+    let main = function(&ir, "main");
+    let calls = |name: &str| {
+        main.lines()
+            .filter(|l| l.contains(&format!("@\"lugha_fn_{name}\"(")))
+            .count()
+    };
+    assert_eq!(calls("Grid/index"), 1, "{main}");
+    assert_eq!(calls("Grid/set_index"), 1, "{main}");
 }

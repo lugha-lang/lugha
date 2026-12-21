@@ -325,9 +325,8 @@ impl Lowerer<'_> {
 
     /// Refuses `base[…]` unless it indexes an array directly.
     fn indexable(&self, expr: &Expr, base: &Expr) -> Result<(), Unsupported> {
-        let through = self.checked.through_index.contains(&expr.id);
         match &self.checked_ty(base) {
-            Type::Array(_) | Type::String | Type::View(..) if !through => Ok(()),
+            Type::Array(_) | Type::String | Type::View(..) => Ok(()),
             other => Err(unsupported(&format!("indexing a `{other}`"), expr.span)),
         }
     }

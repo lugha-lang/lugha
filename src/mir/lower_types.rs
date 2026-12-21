@@ -24,7 +24,7 @@ impl Lowerer<'_> {
         {
             return self.concrete(to);
         }
-        self.concrete(&self.checked.types[expr.id.0 as usize])
+        self.concrete(self.id_type(expr.id))
     }
 
     /// `ty` with this instance's type parameters replaced.

@@ -89,11 +89,15 @@ fn a_c_integer_field_reads_as_lughas_integer() {
 }
 
 #[test]
-fn indexing_through_a_types_own_index_stays_unsupported() {
+fn indexing_through_a_types_own_index_reads_then_hands_back() {
     let src = "struct G { cells: f64[] }\n\
                impl G {\n\
                fun index(self, at: i64): f64 = self.cells[at];\n\
                fun set_index(mut self, at: i64, v: f64) { self.cells[at] = v; }\n}\n\
                fun main() { let mut g = G { cells: [1.5] }; g[0] += 1.0; }";
-    assert_eq!(lowered(src).unwrap_err().what, "indexing a `G`");
+    let printed = print(&lowered(src).unwrap());
+    let main = &printed[printed.find("fun main").unwrap()..];
+    let main = &main[..main.find("\nfun ").unwrap_or(main.len())];
+    assert_eq!(main.matches("G.index").count(), 1, "{main}");
+    assert_eq!(main.matches("G.set_index").count(), 1, "{main}");
 }

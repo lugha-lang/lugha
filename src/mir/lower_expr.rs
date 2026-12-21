@@ -91,10 +91,7 @@ impl Lowerer<'_> {
             ExprKind::Index(base, open, index) if self.is_map(base) => {
                 self.map_read(expr, base, open.start, index)
             }
-            ExprKind::Index(base, _, index)
-                if self.indexes_by_method(base)
-                    && !self.checked.through_index.contains(&expr.id) =>
-            {
+            ExprKind::Index(base, _, index) if self.indexes_by_method(base) => {
                 self.by_method(expr, (base, "index"), std::slice::from_ref(index), None)
             }
             ExprKind::Index(base, open, index) => self.index(expr, (base, open.start), index),
@@ -213,7 +210,10 @@ impl Lowerer<'_> {
     }
 
     /// A call of a function lowered beside this one, or `console.print`.
-    fn call(&mut self, call: &Expr, callee: &Expr, args: &[Expr]) -> Value {
+    pub(super) fn call(&mut self, call: &Expr, callee: &Expr, args: &[Expr]) -> Value {
+        if let Some(value) = self.call_through_index(call, callee, args) {
+            return value;
+        }
         if let Some(op) = self.checked.derive_calls.get(&call.id) {
             return self.derive_call(call, &op.clone(), args);
         }

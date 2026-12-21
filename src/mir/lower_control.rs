@@ -138,6 +138,14 @@ impl Lowerer<'_> {
                 var,
                 iter: ForIter::MutOf(array),
                 body,
+            } if self.write_link(array).is_some() => {
+                self.for_through_index((label.as_ref(), var), array, body)?
+            }
+            StmtKind::For {
+                label,
+                var,
+                iter: ForIter::MutOf(array),
+                body,
             } => self.for_of_mut(label.as_ref(), var, array, body)?,
             StmtKind::Defer(deferred) => self.defer_stmt(deferred)?,
         }
@@ -152,6 +160,7 @@ impl Lowerer<'_> {
         place: &Expr,
         value: &Expr,
     ) -> Result<(), Unsupported> {
+        let op_written = op;
         let op = match op {
             AssignOp::Assign => None,
             AssignOp::Add => Some(BinOp::Add),
@@ -165,6 +174,17 @@ impl Lowerer<'_> {
             AssignOp::Shl => Some(BinOp::Shl),
             AssignOp::Shr => Some(BinOp::Shr),
         };
+        // `g[i].x = v`, `g[i] += v`: on a copy of the element `index`
+        // gave, which `set_index` then takes back.
+        if !(op.is_none() && self.indexes_by_method_place(place))
+            && self.write_link(place).is_some()
+        {
+            return self
+                .through_index(place, |s, inner| {
+                    s.assign_stmt((op_written, at), inner, value).map(Some)
+                })
+                .map(|_| ());
+        }
         if let Some(op) = op
             && let Some(done) = self.compound_operator(op, place, value)
         {
@@ -221,6 +241,11 @@ impl Lowerer<'_> {
         };
         self.assign(target, rvalue);
         Ok(())
+    }
+
+    /// Whether `place` is `g[i]` through `g`'s own `index`.
+    fn indexes_by_method_place(&self, place: &Expr) -> bool {
+        matches!(&place.kind, ExprKind::Index(base, ..) if self.indexes_by_method(base))
     }
 
     /// Whether `place` writes inside a map's entry.
