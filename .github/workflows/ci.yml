@@ -923,12 +923,15 @@ jobs:
         # What differs on Windows: lughac's own tests, the program suite
         # through `lughac run`, the spec's programs. Not the sweeps checking
         # the runtime's memory (leaks, owner check, cycles), -O0 against
-        # -O2, or the skill's examples: the runtime's behaviour there is
-        # the Windows job's and Linux's to show, run from builds made once.
+        # -O2, the skill's examples, or every program built from the MIR
+        # (past half an hour here; the MIR's own tests still run): the
+        # runtime's behaviour there is the Windows job's and Linux's to
+        # show, run from builds made once.
         run: >-
           cargo-nextest nextest run --profile ci -E 'not (binary(leaks) | binary(rc_check)
           | binary(rc_cycles) | test(=run_programs_agree_at_o0_and_o2)
-          | test(=every_example_compiles_and_prints_what_the_page_says))'
+          | test(=every_example_compiles_and_prints_what_the_page_says)
+          | test(=programs_compiled_from_the_mir_match_the_compiled_ones))'
 
   windows:
     name: Windows (${{ matrix.cpu }})
