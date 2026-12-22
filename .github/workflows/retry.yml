@@ -1,0 +1,43 @@
+# CI's macOS jobs sometimes wait 15 minutes for a runner that never comes,
+# and GitHub cancels them before any step runs; the rerun passes. When such
+# a job is all that keeps a CI run from green, rerun the run's failed jobs,
+# once: only a first attempt is retried, so a second loss stays red.
+#
+# A `workflow_run` workflow runs from main's copy of this file, with main's
+# token, whatever branch CI ran on. It never checks the branch out: it reads
+# the run's jobs through the API and asks for the rerun, nothing else.
+name: Retry a lost Mac runner
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  rerun:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure'
+      && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    steps:
+      - name: Rerun if only a Mac job that never got a runner failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+        # Lost: cancelled with no runner named, on a macOS label. Every
+        # other job must have passed or been skipped.
+        run: |
+          lost=$(gh api "repos/$REPO/actions/runs/$RUN/attempts/1/jobs?per_page=100" --jq '
+            [.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")]
+            | length > 0 and all(
+                .conclusion == "cancelled"
+                and (.runner_name // "") == ""
+                and any(.labels[]; startswith("macos")))')
+          echo "only lost Mac runners: $lost"
+          if [ "$lost" = true ]; then
+            gh run rerun "$RUN" --failed --repo "$REPO"
+          fi
