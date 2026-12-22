@@ -234,6 +234,7 @@ fn run_programs_agree_at_o0_and_o2() {
         "patterns/equality",
         "basics/swap",
         "basics/place_changes",
+        "runtime/slot_sharing",
     ] {
         for entry in std::fs::read_dir(root.join(dir)).expect("program dir exists") {
             let path = entry.expect("entry").path();

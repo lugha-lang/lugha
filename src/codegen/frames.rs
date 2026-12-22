@@ -72,10 +72,6 @@ impl Blocks {
         fresh
     }
 
-    fn meets(&self, other: &Blocks) -> bool {
-        self.0.iter().zip(&other.0).any(|(a, b)| a & b != 0)
-    }
-
     fn intersect(&mut self, other: &Blocks) {
         self.0.iter_mut().zip(&other.0).for_each(|(a, b)| *a &= b);
     }
@@ -170,21 +166,9 @@ impl<'ctx> Graph<'ctx> {
         seen
     }
 
-    /// Where a slot used in blocks `uses` may hold a value someone will
-    /// still read: the use blocks, and every block on a path from one use to
-    /// another. A value written in one use block and read in another is
-    /// held across every block between them, loops included.
-    fn live(&self, uses: &[usize]) -> Blocks {
-        let mut live = self.reach(uses, &self.succs);
-        live.intersect(&self.reach(uses, &self.preds));
-        for b in uses {
-            live.insert(*b);
-        }
-        live
-    }
-
-    /// [`Graph::live`] down to the instruction, for a slot used at `uses`
-    /// (block, position). A block between uses holds the value throughout.
+    /// Where a slot used at `uses` (block, position) may hold a value
+    /// someone will still read: the use blocks, and every block on a path
+    /// from one use to another, loops included. A block between uses holds the value throughout.
     /// In a block using the slot, it is held from the block's start if the
     /// block is reached from a use (a value may come in), else from its
     /// first use there; and to the block's end if it reaches a use (the
@@ -236,6 +220,7 @@ fn share_slots(function: FunctionValue<'_>) {
     let Some(entry) = function.get_first_basic_block() else {
         return;
     };
+    phi::lift_offsets(function);
     let graph = Graph::new(function);
     phi::merge_phi_groups(function, &graph);
     // Per type: the shared slots so far, each with the ranges it covers.
@@ -254,7 +239,7 @@ fn share_slots(function: FunctionValue<'_>) {
         ) {
             continue;
         }
-        let Some(uses) = uses_of(slot, &graph, None) else {
+        let Some(uses) = uses_of(slot, &graph, &[]) else {
             continue;
         };
         let live = graph.ranges(&uses);
@@ -291,10 +276,11 @@ fn share_slots(function: FunctionValue<'_>) {
 fn uses_of<'ctx>(
     slot: InstructionValue<'ctx>,
     graph: &Graph<'ctx>,
-    skip: Option<InstructionValue<'ctx>>,
+    skip: &[InstructionValue<'ctx>],
 ) -> Option<Vec<(usize, u32)>> {
     let mut places: Vec<(usize, u32)> = Vec::new();
     let mut pending = vec![slot];
+    let mut seen: Vec<InstructionValue> = Vec::new();
     while let Some(address) = pending.pop() {
         let mut next = address.get_first_use();
         while let Some(u) = next {
@@ -306,7 +292,7 @@ fn uses_of<'ctx>(
                     .ok()
                     .and_then(|b| b.as_instruction_value())?,
             };
-            if Some(user) == skip {
+            if skip.contains(&user) {
                 continue;
             }
             match user.get_opcode() {
@@ -324,7 +310,21 @@ fn uses_of<'ctx>(
                         return None;
                     }
                 }
-                InstructionOpcode::GetElementPtr => pending.push(user),
+                // An element's address touches nothing: only what reads or
+                // writes through it is a use.
+                InstructionOpcode::GetElementPtr => {
+                    pending.push(user);
+                    continue;
+                }
+                // A `phi` picking among addresses inside this one slot is
+                // another address inside it.
+                InstructionOpcode::Phi if within(user, slot) => {
+                    if !pending.contains(&user) && !seen.contains(&user) {
+                        seen.push(user);
+                        pending.push(user);
+                    }
+                    continue;
+                }
                 _ => return None,
             }
             let at = *graph
@@ -337,18 +337,36 @@ fn uses_of<'ctx>(
     Some(places)
 }
 
-/// The blocks using `slot`'s address, as [`uses_of`] finds them.
-fn use_blocks<'ctx>(
-    slot: InstructionValue<'ctx>,
-    graph: &Graph<'ctx>,
-    skip: Option<InstructionValue<'ctx>>,
-) -> Option<Vec<usize>> {
-    Some(
-        uses_of(slot, graph, skip)?
-            .into_iter()
-            .map(|(b, _)| b)
-            .collect(),
-    )
+/// True if every value `phi` picks is `slot`, an element address inside
+/// it, or `phi` itself.
+fn within<'ctx>(phi: InstructionValue<'ctx>, slot: InstructionValue<'ctx>) -> bool {
+    let Ok(picks) = inkwell::values::PhiValue::try_from(phi) else {
+        return false;
+    };
+    (0..picks.count_incoming()).all(|i| {
+        let Some(mut v) = picks
+            .get_incoming(i)
+            .and_then(|(v, _)| v.as_instruction_value())
+        else {
+            return false;
+        };
+        loop {
+            if v == slot || v == phi {
+                return true;
+            }
+            if v.get_opcode() != InstructionOpcode::GetElementPtr {
+                return false;
+            }
+            match v
+                .get_operand(0)
+                .and_then(|o| o.value())
+                .and_then(|b| b.as_instruction_value())
+            {
+                Some(base) => v = base,
+                None => return false,
+            }
+        }
+    })
 }
 
 #[path = "frames_phi.rs"]

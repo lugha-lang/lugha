@@ -277,7 +277,7 @@ exit:
 }
 
 #[test]
-fn element_addresses_count_as_uses() {
+fn reads_and_writes_through_element_addresses_count_as_uses() {
     // `a`'s field is written in `first` through a GEP and read in `last`.
     let ir = format!(
         "{HEAD}define i64 @f() {{
@@ -299,6 +299,57 @@ last:
 }}"
     );
     assert_eq!(slots(&run(&ir), "%Big"), 2);
+}
+
+#[test]
+fn element_addresses_computed_early_dont_keep_slots_apart() {
+    // `-O2` hoists both arms' GEPs into `entry`; computing an address
+    // touches nothing, so the slots are still used only in their arms.
+    let ir = format!(
+        "{HEAD}define i64 @f(i1 %c) {{
+entry:
+  %a = alloca %Big
+  %b = alloca %Big
+  %af = getelementptr %Big, ptr %a, i32 0, i32 0, i32 3
+  %bf = getelementptr %Big, ptr %b, i32 0, i32 0, i32 3
+  br i1 %c, label %one, label %two
+one:
+  store i64 1, ptr %af
+  %v = load i64, ptr %af
+  ret i64 %v
+two:
+  store i64 2, ptr %bf
+  %w = load i64, ptr %bf
+  ret i64 %w
+}}"
+    );
+    assert_eq!(slots(&run(&ir), "%Big"), 1);
+}
+
+#[test]
+fn a_phi_between_fields_of_one_slot_is_an_address_inside_it() {
+    // `%p` is `a` plus 8 or plus 16: `a` is still free once read.
+    let ir = format!(
+        "{HEAD}define i64 @f(i1 %c) {{
+entry:
+  %a = alloca %Big
+  %b = alloca %Big
+  br i1 %c, label %one, label %two
+one:
+  %x = getelementptr inbounds i8, ptr %a, i64 8
+  br label %join
+two:
+  %y = getelementptr inbounds i8, ptr %a, i64 16
+  br label %join
+join:
+  %p = phi ptr [ %x, %one ], [ %y, %two ]
+  store i64 1, ptr %p
+  %v = load i64, ptr %p
+  call void @use(ptr %b)
+  ret i64 %v
+}}"
+    );
+    assert_eq!(slots(&run(&ir), "%Big"), 1);
 }
 
 #[test]

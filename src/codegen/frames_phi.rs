@@ -1,13 +1,135 @@
-//! Slots joined by a `phi` (session 324). After `-O2`, LLVM
-//! merges the arms' tails into one block that picks among the arms' slots
-//! through a `phi` of their addresses, so to `use_blocks` each slot's
-//! address escapes and none could be shared. Here such slots are merged
-//! with each other first, when that is safe: the `phi` then picks one slot
-//! whatever the path, and is replaced by it.
+//! Slots joined by a `phi`. After `-O2`, LLVM merges the arms' tails into
+//! one block that picks among the arms' slots through a `phi` of their
+//! addresses (or one `phi` per field, once SROA has split it), so each
+//! slot's address escapes and none could be shared. Here such slots are
+//! merged with each other first, when that is safe: the `phi`s then pick
+//! one slot whatever the path, and are replaced by it.
 
-use inkwell::values::{BasicValue, FunctionValue, InstructionOpcode, InstructionValue, PhiValue};
+use inkwell::basic_block::BasicBlock;
+use inkwell::values::{
+    BasicValue, FunctionValue, InstructionOpcode, InstructionValue, PhiValue, PointerValue,
+};
 
-use super::{Blocks, Graph, use_blocks};
+use super::{Graph, Taken, uses_of};
+
+/// Rewrites, in `function`, each `phi` picking one element address from
+/// each of several slots (`-O2` splitting a `phi` of slots by field) as
+/// that element of a `phi` of the slots, which [`merge_phi_groups`] can
+/// then merge. One `phi` of slots serves every field picked along the
+/// same edges.
+pub(super) fn lift_offsets(function: FunctionValue<'_>) {
+    let Some(entry) = function.get_first_basic_block() else {
+        return;
+    };
+    let builder = function.get_type().get_context().create_builder();
+    let mut lifted: Vec<(Vec<(BasicBlock, InstructionValue)>, PhiValue)> = Vec::new();
+    let phis: Vec<InstructionValue> = function
+        .get_basic_blocks()
+        .into_iter()
+        .flat_map(|b| b.get_instructions().collect::<Vec<_>>())
+        .filter(|i| i.get_opcode() == InstructionOpcode::Phi)
+        .collect();
+    for phi in phis {
+        let Some((picks, first)) = element_picks(phi, entry) else {
+            continue;
+        };
+        let Some(block) = phi.get_parent() else {
+            continue;
+        };
+        // Each pick as a pointer, before anything is built: a half-built
+        // `phi` would leave the function invalid.
+        let Some(pointers) = picks
+            .iter()
+            .map(|(from, slot)| {
+                let slot: Option<PointerValue> = (*slot).try_into().ok();
+                slot.map(|s| (s, *from))
+            })
+            .collect::<Option<Vec<_>>>()
+        else {
+            continue;
+        };
+        let slots = match lifted
+            .iter()
+            .find(|(p, s)| *p == picks && s.as_instruction().get_parent() == Some(block))
+        {
+            Some((_, slots)) => *slots,
+            None => {
+                let Some(head) = block.get_first_instruction() else {
+                    continue;
+                };
+                builder.position_before(&head);
+                let ty = first.get_type().into_pointer_type();
+                let Ok(slots) = builder.build_phi(ty, "slots") else {
+                    continue;
+                };
+                for (slot, from) in &pointers {
+                    slots.add_incoming(&[(slot, *from)]);
+                }
+                lifted.push((picks, slots));
+                slots
+            }
+        };
+        // After the block's `phi`s and landing pad, as LLVM requires.
+        let mut at = block.get_first_instruction();
+        while let Some(i) = at.filter(|i| {
+            matches!(
+                i.get_opcode(),
+                InstructionOpcode::Phi | InstructionOpcode::LandingPad
+            )
+        }) {
+            at = i.get_next_instruction();
+        }
+        let Some(at) = at else { continue };
+        let element = first.explicit_clone();
+        element.set_operand(0, slots.as_basic_value());
+        builder.position_before(&at);
+        builder.insert_instruction(&element, None);
+        phi.replace_all_uses_with(&element);
+        phi.erase_from_basic_block();
+    }
+}
+
+/// For a `phi` whose every incoming value is the same constant element of
+/// an entry-block slot: each edge with its slot, and one such element.
+fn element_picks<'ctx>(
+    phi: InstructionValue<'ctx>,
+    entry: BasicBlock<'ctx>,
+) -> Option<(
+    Vec<(BasicBlock<'ctx>, InstructionValue<'ctx>)>,
+    InstructionValue<'ctx>,
+)> {
+    let picks = PhiValue::try_from(phi).ok()?;
+    let mut out = Vec::new();
+    let mut first: Option<InstructionValue> = None;
+    for i in 0..picks.count_incoming() {
+        let (value, from) = picks.get_incoming(i)?;
+        let gep = value
+            .as_instruction_value()
+            .filter(|g| g.get_opcode() == InstructionOpcode::GetElementPtr)
+            .filter(|g| g.get_num_operands() == 2)?;
+        let slot = gep
+            .get_operand(0)?
+            .value()?
+            .as_instruction_value()
+            .filter(|s| s.get_opcode() == InstructionOpcode::Alloca)
+            .filter(|s| s.get_parent() == Some(entry))?;
+        let offset = gep.get_operand(1)?.value()?;
+        if !offset.is_const() {
+            return None;
+        }
+        if let Some(f) = first {
+            let same_offset = f.get_operand(1)?.value()? == offset;
+            let same_type =
+                f.get_gep_source_element_type().ok()? == gep.get_gep_source_element_type().ok()?;
+            if !same_offset || !same_type {
+                return None;
+            }
+        }
+        first.get_or_insert(gep);
+        out.push((from, slot));
+    }
+    Some((out, first?))
+}
 
 /// Merges, in `function`, the slots each `phi` of slot addresses picks
 /// from, and replaces the `phi` by the merged slot.
@@ -18,8 +140,14 @@ pub(super) fn merge_phi_groups(function: FunctionValue<'_>, graph: &Graph<'_>) {
         .flat_map(|b| b.get_instructions().collect::<Vec<_>>())
         .filter(|i| i.get_opcode() == InstructionOpcode::Phi)
         .collect();
-    for phi in phis {
-        merge(phi, graph);
+    let mut gone: Vec<InstructionValue> = Vec::new();
+    for phi in phis.iter().copied() {
+        if gone.contains(&phi) {
+            continue;
+        }
+        // A group that can't be merged keeps each of its slots apart, as
+        // escaped; nothing has been changed when `merge` gives up.
+        merge(phi, graph, &phis, &mut gone);
     }
 }
 
@@ -28,42 +156,91 @@ pub(super) fn merge_phi_groups(function: FunctionValue<'_>, graph: &Graph<'_>) {
 /// from — meet no other's, nor the blocks from the `phi` to its last use.
 /// Then a value one slot held when the `phi` picked it is still there, the
 /// others never written on that path. `None` when anything doesn't qualify.
-fn merge(phi: InstructionValue<'_>, graph: &Graph<'_>) -> Option<()> {
-    let picks = PhiValue::try_from(phi).ok()?;
+fn merge<'ctx>(
+    phi: InstructionValue<'ctx>,
+    graph: &Graph<'ctx>,
+    phis: &[InstructionValue<'ctx>],
+    gone: &mut Vec<InstructionValue<'ctx>>,
+) -> Option<()> {
     let entry = phi.get_parent()?.get_parent()?.get_first_basic_block()?;
-    // Each distinct slot, with the blocks using it other than through `phi`.
-    let mut members: Vec<(InstructionValue, Vec<usize>)> = Vec::new();
-    let mut ty = None;
-    for i in 0..picks.count_incoming() {
-        let (value, from) = picks.get_incoming(i)?;
-        let slot = value
-            .as_instruction_value()
-            .filter(|s| s.get_opcode() == InstructionOpcode::Alloca)
-            .filter(|s| s.get_parent() == Some(entry))?;
-        // A slot whose type LLVM can't give doesn't qualify.
-        let slot_ty = slot.get_allocated_type().ok()?;
-        if ty.is_some_and(|t| t != slot_ty) {
+    let incoming = |p: InstructionValue<'ctx>| -> Option<Vec<(InstructionValue<'ctx>, usize)>> {
+        let picks = PhiValue::try_from(p).ok()?;
+        (0..picks.count_incoming())
+            .map(|i| {
+                let (value, from) = picks.get_incoming(i)?;
+                Some((value.as_instruction_value()?, graph.index[&from]))
+            })
+            .collect()
+    };
+    let is_slot = |v: InstructionValue<'ctx>| {
+        v.get_opcode() == InstructionOpcode::Alloca && v.get_parent() == Some(entry)
+    };
+    // The group: `phi`, and every other `phi` picking only among the same
+    // slots and the group's `phi`s, which all become one slot together.
+    let mut group = vec![phi];
+    let mut slots: Vec<InstructionValue> = Vec::new();
+    for (v, _) in incoming(phi)? {
+        if v == phi {
+            continue;
+        }
+        if !is_slot(v) {
             return None;
         }
-        ty = Some(slot_ty);
-        let from = graph.index[&from];
-        match members.iter_mut().find(|(s, _)| *s == slot) {
-            Some((_, uses)) => uses.push(from),
-            None => {
-                let mut uses = use_blocks(slot, graph, Some(phi))?;
-                uses.push(from);
-                members.push((slot, uses));
+        if !slots.contains(&v) {
+            slots.push(v);
+        }
+    }
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for q in phis.iter().copied() {
+            if group.contains(&q) || gone.contains(&q) {
+                continue;
+            }
+            let Some(ins) = incoming(q) else { continue };
+            let touches = ins
+                .iter()
+                .any(|(v, _)| slots.contains(v) || group.contains(v));
+            let within = ins
+                .iter()
+                .all(|(v, _)| *v == q || slots.contains(v) || group.contains(v));
+            if touches && within {
+                group.push(q);
+                changed = true;
             }
         }
     }
-    let mut read = use_blocks(phi, graph, None)?;
-    read.push(graph.index[&phi.get_parent()?]);
-    let read = graph.live(&read);
-    let lives: Vec<Blocks> = members.iter().map(|(_, uses)| graph.live(uses)).collect();
-    for (i, live) in lives.iter().enumerate() {
-        if live.meets(&read) || lives[i + 1..].iter().any(|other| live.meets(other)) {
+    let ty = slots.first()?.get_allocated_type().ok()?;
+    if slots
+        .iter()
+        .any(|s| s.get_allocated_type().ok() != Some(ty))
+    {
+        return None;
+    }
+    // Each slot's places, other than through the group, and the end of
+    // each block a group `phi` takes it from.
+    let mut members: Vec<(InstructionValue, Vec<(usize, u32)>)> = Vec::new();
+    for slot in &slots {
+        members.push((*slot, uses_of(*slot, graph, &group)?));
+    }
+    let mut read: Vec<(usize, u32)> = Vec::new();
+    for q in &group {
+        for (v, from) in incoming(*q)? {
+            if let Some((_, uses)) = members.iter_mut().find(|(s, _)| *s == v) {
+                uses.push((from, graph.len[from]));
+            }
+        }
+        read.extend(uses_of(*q, graph, &group)?);
+        read.push((graph.index[&q.get_parent()?], 0));
+    }
+    let mut taken = Taken::default();
+    taken.add(graph.ranges(&read));
+    for (_, uses) in &members {
+        let ranges = graph.ranges(uses);
+        if taken.meets(&ranges) {
             return None;
         }
+        taken.add(ranges);
     }
     let (into, _) = *members.first()?;
     for (slot, _) in &members[1..] {
@@ -75,105 +252,14 @@ fn merge(phi: InstructionValue<'_>, graph: &Graph<'_>) -> Option<()> {
         slot.replace_all_uses_with(&into);
         slot.erase_from_basic_block();
     }
-    phi.replace_all_uses_with(&into);
-    phi.erase_from_basic_block();
+    for q in group {
+        q.replace_all_uses_with(&into);
+        q.erase_from_basic_block();
+        gone.push(q);
+    }
     Some(())
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::tests::{HEAD, run, slots};
-
-    /// Two arms filling their own slot, a tail picking one by `phi`, as -O2
-    /// leaves them; `after` follows the tail's read.
-    fn joined(after: &str) -> String {
-        format!(
-            "{HEAD}define void @f(i1 %c) {{
-entry:
-  %a = alloca %Big
-  %b = alloca %Big
-  br i1 %c, label %one, label %two
-one:
-  call void @use(ptr %a)
-  br label %tail
-two:
-  call void @use(ptr %b)
-  br label %tail
-tail:
-  %p = phi ptr [ %a, %one ], [ %b, %two ]
-  call void @use(ptr %p)
-{after}  ret void
-}}"
-        )
-    }
-
-    #[test]
-    fn slots_meeting_only_in_a_phi_become_one() {
-        let out = run(&joined(""));
-        assert_eq!(slots(&out, "%Big"), 1, "{out}");
-        assert!(!out.contains(" = phi "), "{out}");
-    }
-
-    #[test]
-    fn a_slot_used_again_after_the_phi_keeps_the_group_apart() {
-        // `a` is read after the tail: merged, `b`'s value could replace it.
-        let out = run(&joined("  call void @use(ptr %a)\n"));
-        assert_eq!(slots(&out, "%Big"), 2, "{out}");
-    }
-
-    #[test]
-    fn a_slot_written_on_the_way_to_another_ones_pick_keeps_them_apart() {
-        // `b` is written in `two`, on the path along which the `phi` later
-        // picks `a` (from `three`): merged, `a`'s value would be lost.
-        let ir = format!(
-            "{HEAD}define void @f(i1 %c) {{
-entry:
-  %a = alloca %Big
-  %b = alloca %Big
-  call void @use(ptr %a)
-  br i1 %c, label %two, label %four
-two:
-  call void @use(ptr %b)
-  br label %three
-three:
-  br label %tail
-four:
-  call void @use(ptr %b)
-  br label %tail
-tail:
-  %p = phi ptr [ %a, %three ], [ %b, %four ]
-  call void @use(ptr %p)
-  ret void
-}}"
-        );
-        let out = run(&ir);
-        assert_eq!(slots(&out, "%Big"), 2, "{out}");
-    }
-
-    #[test]
-    fn a_phi_of_other_pointers_or_types_is_left_alone() {
-        let ir = format!(
-            "{HEAD}define void @f(i1 %c, ptr %q) {{
-entry:
-  %a = alloca %Big
-  %b = alloca %Other
-  br i1 %c, label %one, label %two
-one:
-  call void @use(ptr %a)
-  br label %tail
-two:
-  call void @use(ptr %b)
-  br label %tail
-tail:
-  %p = phi ptr [ %a, %one ], [ %q, %two ]
-  %r = phi ptr [ %a, %one ], [ %b, %two ]
-  call void @use(ptr %p)
-  call void @use(ptr %r)
-  ret void
-}}"
-        );
-        let out = run(&ir);
-        assert_eq!((slots(&out, "%Big"), slots(&out, "%Other")), (1, 1));
-        assert_eq!(out.matches(" = phi ").count(), 2, "{out}");
-    }
-}
+#[path = "frames_phi_tests.rs"]
+mod tests;
