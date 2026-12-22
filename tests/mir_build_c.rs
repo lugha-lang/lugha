@@ -55,7 +55,15 @@ fn runs_as_compiled(src: &str, out: &str) {
 
 #[test]
 fn c_strings_integers_and_handles_cross_from_the_mir() {
-    runs_as_compiled(OBJECTIVE, "6\n42\nSuccess\ntrue\ntrue true\n");
+    // C's own text for error 0, which each C library words its own way.
+    let success = if cfg!(windows) {
+        "No error"
+    } else if cfg!(target_os = "macos") {
+        "Undefined error: 0"
+    } else {
+        "Success"
+    };
+    runs_as_compiled(OBJECTIVE, &format!("6\n42\n{success}\ntrue\ntrue true\n"));
 }
 
 #[test]
@@ -80,7 +88,10 @@ fn a_signal_from_c_ends_the_program_as_by_default() {
                fun main(console: Console) {\n    raise(11);\n    console.println(\"not reached\");\n}\n";
     let dir = TempDir::with(&[("main.la", src.as_bytes())]);
     for [mir, default] in runs(&dir.0, "main.la") {
-        assert_eq!((mir.0.as_str(), mir.2), ("", Some(139)), "{}", mir.1);
+        // SIGSEGV's exit on Unix; on Windows, C's `raise` ends the program
+        // with exit 3, as `abort` does.
+        let code = if cfg!(windows) { 3 } else { 139 };
+        assert_eq!((mir.0.as_str(), mir.2), ("", Some(code)), "{}", mir.1);
         assert_eq!((mir.0, mir.2), (default.0, default.2));
     }
 }
@@ -106,7 +117,7 @@ fun main(console: Console) {
 
 #[test]
 fn structs_out_parameters_and_blocking_calls_cross_from_the_mir() {
-    runs_as_compiled(LIBC_REST, "142857142857 1\n0.75 6\n0\n");
+    runs_as_compiled(LIBC_REST, "142857 1\n0.75 6\n0\n");
 }
 
 const LIBC_REST: &str = "extern struct LDiv { quot: c_long, rem: c_long }
@@ -115,7 +126,7 @@ extern fun frexp(x: f64, out exp: i32): f64;
 extern blocking fun usleep(us: u32): i32;
 
 fun main(console: Console) {
-    let d = ldiv(1000000000000, 7);
+    let d = ldiv(1000000, 7);
     console.println(\"{d.quot} {d.rem}\");
     let mut e: i32 = 0;
     let m = frexp(48.0, out e);
@@ -383,32 +394,33 @@ extern fun on_floats(f: realtime fun(MutView<f32>, data), u: data, n: i64): f64;
 
 const SIDE: &str = "#include <stddef.h>
 #include <stdbool.h>
+#include <stdint.h>
 typedef struct W W;
-typedef struct { long n; W *w; } Slot;
+typedef struct { int64_t n; W *w; } Slot;
 typedef struct { double x, y; } Pt;
 static int a = 3, b = 4;
 W *make(int which) { return (W *)(which ? &b : &a); }
-long peek(W *w) { return *(int *)w; }
+int64_t peek(W *w) { return *(int *)w; }
 Pt mid(Pt p, Pt q) { Pt r = {(p.x + q.x) / 2, (p.y + q.y) / 2}; return r; }
 void fill(Slot *s, int some) { s->n = 5; s->w = some ? make(1) : NULL; }
-void get(long *n, bool *ok, W **w) { *n = 7; *ok = true; *w = make(0); }
-void bump(long *n, const double *by) { *n += (long)*by; }
-long sum(const long *xs, long n) { long k = 0; for (long i = 0; i < n; i++) k += xs[i]; return k; }
-void twice_all(long *xs, long n) { for (long i = 0; i < n; i++) xs[i] *= 2; }
-typedef long (*fn)(long, void *);
-long apply(long n, fn f, void *user) { return f(n, user); }
-long apply_rt(long n, fn f, void *user) { return f(n, user); }
-long apply_plain(long n, long (*f)(long)) { return f(n); }
-typedef void (*cb)(long, void *);
+void get(int64_t *n, bool *ok, W **w) { *n = 7; *ok = true; *w = make(0); }
+void bump(int64_t *n, const double *by) { *n += (int64_t)*by; }
+int64_t sum(const int64_t *xs, int64_t n) { int64_t k = 0; for (int64_t i = 0; i < n; i++) k += xs[i]; return k; }
+void twice_all(int64_t *xs, int64_t n) { for (int64_t i = 0; i < n; i++) xs[i] *= 2; }
+typedef int64_t (*fn)(int64_t, void *);
+int64_t apply(int64_t n, fn f, void *user) { return f(n, user); }
+int64_t apply_rt(int64_t n, fn f, void *user) { return f(n, user); }
+int64_t apply_plain(int64_t n, int64_t (*f)(int64_t)) { return f(n); }
+typedef void (*cb)(int64_t, void *);
 static cb kept; static void *kept_user; static void (*kept_free)(void *);
 void on_event(cb f, void *user, void (*free_fn)(void *)) { kept = f; kept_user = user; kept_free = free_fn; }
-void fire(long n) { if (kept) kept(n, kept_user); }
+void fire(int64_t n) { if (kept) kept(n, kept_user); }
 void forget(void) { if (kept_free) kept_free(kept_user); kept = 0; kept_free = 0; }
-typedef union { long i; double f; } Num;
+typedef union { int64_t i; double f; } Num;
 typedef struct { unsigned char kind; Num of; } Tagged;
 void tag(Tagged *t) { t->kind = 2; t->of.f = 1.5; }
 typedef void (*vcb)(float *, size_t, void *);
-double on_floats(vcb g, void *u, long n) {
+double on_floats(vcb g, void *u, int64_t n) {
     float buf[8]; double t = 0;
     for (int i = 0; i < 8; i++) buf[i] = (float)i;
     g(buf, (size_t)n, u);

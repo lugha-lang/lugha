@@ -21,9 +21,16 @@ slow-timeout = { period = "60s", terminate-after = 30 }
 # sweep at a time: two at once would each starve the other's cases.
 [[profile.ci.overrides]]
 platform = 'cfg(windows)'
-filter = 'test(=programs) | test(=programs_free_everything_they_make) | test(=concurrency_programs_pass_the_owner_check)'
+filter = 'test(=programs) | test(=programs_free_everything_they_make) | test(=concurrency_programs_pass_the_owner_check) | test(=programs_compiled_from_the_mir_match_the_compiled_ones)'
 slow-timeout = { period = "60s", terminate-after = 30 }
 test-group = 'sweeps'
+
+# Builds every program from the MIR and by default, at -O0 and -O2, one
+# at a time: past ten minutes on a Mac runner.
+[[profile.ci.overrides]]
+platform = 'cfg(target_os = "macos")'
+filter = 'test(=programs_compiled_from_the_mir_match_the_compiled_ones)'
+slow-timeout = { period = "60s", terminate-after = 30 }
 
 # Every spec program and skill example, built and run: on Windows past ten
 # minutes.

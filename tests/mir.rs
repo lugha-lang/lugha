@@ -11,7 +11,7 @@ mod support;
 mod cli;
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use lugha::driver::{Interpreted, interpret, interpret_counting};
 use support::runner::{Mode, discover, format_malformed};
@@ -40,16 +40,19 @@ fn lowered_programs_match_the_compiled_ones() {
         }
         considered += 1;
         let input = lugha::mir::Input {
-            args: std::iter::once(case.path.strip_prefix(workdir).unwrap_or(&case.path))
-                .map(|p| p.display().to_string())
-                .chain(extras.args.iter().cloned())
-                .collect(),
+            args: std::iter::once(slashed(
+                case.path.strip_prefix(workdir).unwrap_or(&case.path),
+            ))
+            .map(|p| p.display().to_string())
+            .chain(extras.args.iter().cloned())
+            .collect(),
             stdin: extras.stdin.clone().unwrap_or_default(),
             tally: None,
         };
-        // Relative to the repository, as the compiled programs are run, so
-        // the places panics name match.
-        let path = case.path.strip_prefix(workdir).unwrap_or(&case.path);
+        // Relative to the repository and written with `/` on every system,
+        // as the suite runs them, so the places panics name match.
+        let path = slashed(case.path.strip_prefix(workdir).unwrap_or(&case.path));
+        let path = path.as_path();
         let (interpreted, counts) = interpret_counting(path, input);
         tally.retains += counts.retains;
         tally.releases += counts.releases;
@@ -485,4 +488,10 @@ fn functions_callable_structs_and_actors_as_interfaces_run_as_compiled() {
             code: 0
         }
     );
+}
+
+/// `path` written with `/`: Windows takes either separator, and the
+/// expected output names programs with `/`.
+fn slashed(path: &Path) -> PathBuf {
+    PathBuf::from(path.to_string_lossy().replace('\\', "/"))
 }

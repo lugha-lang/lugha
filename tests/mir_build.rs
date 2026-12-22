@@ -15,7 +15,7 @@ mod cli;
 
 use std::collections::BTreeMap;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use cli::{TempDir, lughac, text};
@@ -51,9 +51,10 @@ fn programs_compiled_from_the_mir_match_the_compiled_ones() {
         if !case.extras.envvars.is_empty() || case.extras.scratch {
             continue;
         }
-        // Relative to the repository, as the suite runs them, so the
-        // places panics name match.
-        let path = case.path.strip_prefix(workdir).unwrap_or(&case.path);
+        // Relative to the repository and written with `/` on every system,
+        // as the suite runs them, so the places panics name match.
+        let path = slashed(case.path.strip_prefix(workdir).unwrap_or(&case.path));
+        let path = path.as_path();
         for optimised in [false, true] {
             let exe = scratch.0.join("prog");
             match build_from_mir(path, &exe, optimised) {
@@ -422,4 +423,10 @@ fn arrays_owned_once_per_loop_copy_as_the_default_build_does() {
         assert_eq!(mir_copies, copies, "{err}");
         assert!(err.contains(" 0 live"), "{err}");
     }
+}
+
+/// `path` written with `/`: Windows takes either separator, and the
+/// expected output names programs with `/`.
+fn slashed(path: &Path) -> PathBuf {
+    PathBuf::from(path.to_string_lossy().replace('\\', "/"))
 }

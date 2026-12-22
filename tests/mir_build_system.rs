@@ -52,7 +52,14 @@ fn counted_run(
 fn a_clock_the_environment_a_program_and_randomness_from_the_mir() {
     let dir = TempDir::with(&[("objective.la", OBJECTIVE.as_bytes())]);
     for (out, err, code) in counted_run(&dir.0, "objective.la", b"", || {}) {
-        assert_eq!(out, "true\ntrue\nhi\n16\ntrue\ntrue\n", "{err}");
+        // Windows has no `echo` program, only the shell's, and programs
+        // start without a shell: the run fails, its error on stderr.
+        let echoed = if cfg!(windows) { "" } else { "hi\n" };
+        assert_eq!(
+            out,
+            format!("true\ntrue\n{echoed}16\ntrue\ntrue\n"),
+            "{err}"
+        );
         assert!(err.contains(" 0 live"), "{err}");
         assert_eq!(code, Some(0));
     }

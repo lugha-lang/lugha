@@ -292,7 +292,12 @@ fn a_library_java_loads_builds_from_the_mir_with_the_same_glue() {
         }
         let built = lughac(&dir.0, &args);
         assert_eq!(built.status.code(), Some(0), "{}", text(&built.stderr));
-        assert!(dir.0.join("liblib.so").exists(), "the library is written");
+        let name = if cfg!(target_os = "macos") {
+            "liblib.dylib"
+        } else {
+            "liblib.so"
+        };
+        assert!(dir.0.join(name).exists(), "the library is written");
         std::fs::read_to_string(dir.0.join("com/example/Words.kt")).expect("the class is written")
     };
     assert_eq!(glue(true), glue(false));
