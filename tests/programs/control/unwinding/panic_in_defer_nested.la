@@ -1,0 +1,23 @@
+// A deferred statement panicking at a `return` from an inner block: the
+// unwind runs that block's defers written before it, then the outer ones.
+
+fun boom(console: Console, n: i64) {
+    console.println(n);
+    if n == 2 {
+        panic("in defer");
+    }
+}
+
+fun run(console: Console) {
+    defer console.println("outer");
+    {
+        defer console.println("inner first");
+        defer boom(console, 2);
+        defer console.println("inner last");
+        return;
+    }
+}
+
+fun main(console: Console) {
+    run(console);
+}

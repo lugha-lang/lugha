@@ -111,6 +111,7 @@ impl<'ctx> Lowerer<'ctx> {
             loops: Vec::new(),
             loop_labels: std::collections::HashMap::new(),
             defers: Vec::new(),
+            defer_cuts: Vec::new(),
             constants: Constants::default(),
             source: OwnedSource::new(sources),
             located: checked.located.clone(),

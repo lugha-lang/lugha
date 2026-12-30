@@ -1,0 +1,16 @@
+// A deferred statement that panics at a normal exit is no longer pending:
+// the unwind runs only the defers written before it, once each.
+
+fun boom(console: Console, n: i64) {
+    console.println(n);
+    if n == 2 {
+        panic("in defer");
+    }
+}
+
+fun main(console: Console) {
+    defer boom(console, 1);
+    defer boom(console, 2);
+    defer boom(console, 3);
+    console.println(0);
+}

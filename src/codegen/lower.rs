@@ -181,6 +181,12 @@ pub(super) struct Lowerer<'ctx> {
     /// Per enclosing block, innermost last, the `defer` statements reached
     /// so far (`codegen::control::defer`).
     pub(super) defers: Vec<Vec<super::control::defer::Deferred<'ctx>>>,
+    /// Per deferred statement being lowered at an exit, innermost last:
+    /// the block depth it was deferred in, how many of that block's came
+    /// before it, and how many blocks there were. The defers it and those
+    /// after it in the run are no longer pending while it runs, so a panic
+    /// in it runs only the rest (`codegen::control::defer`).
+    pub(super) defer_cuts: Vec<(usize, usize, usize)>,
     /// String literals and the file name, emitted once each.
     pub(super) constants: Constants<'ctx>,
     /// Every module's source, for panic locations.

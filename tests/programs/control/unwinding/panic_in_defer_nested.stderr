@@ -1,0 +1,1 @@
+panic: in defer at tests/programs/control/unwinding/panic_in_defer_nested.la:7:9
