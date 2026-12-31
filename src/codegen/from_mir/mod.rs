@@ -15,6 +15,7 @@ mod heap;
 mod interfaces;
 mod numbers;
 mod places;
+mod symbols;
 mod system;
 mod tasks;
 mod text;
@@ -72,8 +73,15 @@ pub(super) fn lower<'ctx>(
             }
         }
     }
+    let names = symbols::symbols(&l, units, program);
     let functions: HashMap<String, FunctionValue> = (program.iter())
-        .map(|b| (b.name.clone(), declare(&l, &types, (b, checked.library))))
+        .map(|b| {
+            let symbol = &names[&b.name];
+            (
+                b.name.clone(),
+                declare(&l, &types, (b, symbol, checked.library)),
+            )
+        })
         .collect();
     failure_reports(&mut l, &functions);
     interfaces::tables(&mut l, &types, &functions, program);
@@ -177,12 +185,12 @@ fn trap_keeper<'ctx>(l: &mut Lowerer<'ctx>) -> FunctionValue<'ctx> {
     keep
 }
 
-/// `body`'s function, declared: `lugha_fn_<symbol>`, taking its parameters
+/// `body`'s function, declared as `symbol`, taking its parameters
 /// and returning `_0`, nothing for `()`.
 fn declare<'ctx>(
     l: &Lowerer<'ctx>,
     types: &types::Types,
-    (body, library): (&Body, bool),
+    (body, symbol, library): (&Body, &str, bool),
 ) -> FunctionValue<'ctx> {
     let ty = |i: usize| {
         let ty = types.check(&body.locals[i].ty);
@@ -203,7 +211,6 @@ fn declare<'ctx>(
         Type::Unit => l.context.void_type().fn_type(&params, false),
         ret => llvm_type(l.context, &ret).fn_type(&params, false),
     };
-    let symbol = format!("lugha_fn_{}", crate::check::symbol(&body.name));
     // A library's door is its C entries: its own functions stay inside,
     // where no linker reads their names. The prelude's and std's are
     // called only from this module, so inside they can be inlined, and
@@ -213,7 +220,7 @@ fn declare<'ctx>(
         true => Linkage::Internal,
         false => Linkage::External,
     };
-    l.module.add_function(&symbol, fn_type, Some(linkage))
+    l.module.add_function(symbol, fn_type, Some(linkage))
 }
 
 /// A capability's maker as codegen's table lists it, for the C entries

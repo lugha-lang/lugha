@@ -169,7 +169,7 @@ fn printing_calls_through_the_console_whose_real_one_calls_the_runtime() {
         ir.contains("call void @\"lugha_fn_$prelude/$console\"(ptr sret"),
         "{ir}"
     );
-    let head = "define internal void @\"lugha_fn_$prelude/$Console/println@Console\"(";
+    let head = "define internal void @\"lugha_fn_$prelude/$Console.println@Console\"(";
     let real = &ir[ir.find(head).unwrap_or_else(|| panic!("{ir}"))..];
     let real = &real[..real.find("\n}").expect("its end")];
     for call in [

@@ -303,6 +303,15 @@ fn find<'a>(
     unreachable!("checked: instance `{key}` has a declaration")
 }
 
+impl Lowerer<'_> {
+    /// The symbol of function or method `instance`, its declaration found
+    /// in `units`: how the MIR's route names the bodies it builds.
+    pub(super) fn instance_symbol(&self, units: &[Unit], instance: &Instance) -> String {
+        let source = find(units, &instance.key, (&self.derives, &self.impl_owners));
+        symbol_of(&source, instance)
+    }
+}
+
 /// The symbol of `mono`: the type arguments go on the function, or for a
 /// method on its type and then its own (`lugha_fn_Stack<string>.tag<f64>`).
 fn symbol_of(source: &Source, mono: &Instance) -> String {

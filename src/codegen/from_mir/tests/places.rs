@@ -83,9 +83,9 @@ fn a_write_through_index_reads_once_and_hands_back_once() {
     let main = function(&ir, "main");
     let calls = |name: &str| {
         main.lines()
-            .filter(|l| l.contains(&format!("@\"lugha_fn_{name}\"(")))
+            .filter(|l| l.contains(&format!("@lugha_fn_{name}(")))
             .count()
     };
-    assert_eq!(calls("Grid/index"), 1, "{main}");
-    assert_eq!(calls("Grid/set_index"), 1, "{main}");
+    assert_eq!(calls("Grid.index"), 1, "{main}");
+    assert_eq!(calls("Grid.set_index"), 1, "{main}");
 }

@@ -177,6 +177,25 @@ pub struct Body {
     /// A closure body's environment fields, its captures, which its first
     /// parameter holds.
     pub env: Vec<(String, Ty)>,
+    /// What the body was lowered from, which names its compiled symbol.
+    pub origin: Origin,
+}
+
+/// What a body was lowered from: compiled code names its function by it,
+/// as the program's other route does.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Origin {
+    /// Function or method `key` at its type arguments; `true` for the
+    /// owning instance.
+    Instance(crate::check::Instance, bool),
+    /// Closure `n` written in the body named first.
+    Closure(String, u32),
+    /// The body named, used as a value: its wrapper taking an environment.
+    Ref(String),
+    /// Variant `variant` of the type, used as a value.
+    Variant(String, String),
+    /// A body the MIR makes for itself, named as it prints.
+    Made,
 }
 
 /// A local's type, the name it was written with, if any, and whether its

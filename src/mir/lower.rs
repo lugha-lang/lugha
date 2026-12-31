@@ -64,7 +64,14 @@ pub fn lower(
         lowerer.name = name.clone();
         // A `@caller_location` function's caller's place comes last.
         let located = checked.located.contains(&key);
-        let body = lowerer.function(&name, decl, (receiver, located))?;
+        let mut body = lowerer.function(&name, decl, (receiver, located))?;
+        body.origin = super::Origin::Instance(
+            crate::check::Instance {
+                key: key.clone(),
+                args,
+            },
+            own,
+        );
         // The interpreter hands `main` a `Console`, the root scope and
         // the program's arguments; the other capabilities `main` may take
         // are interface values, which the interpreter refuses to make.

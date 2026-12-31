@@ -99,14 +99,33 @@ impl<'ctx> Emitter<'_, 'ctx> {
         }
         let ret = waits.then(|| dest.clone());
         let method = self.functions[body];
-        // One handler per body the actor runs, named by it.
-        let name = crate::check::symbol(body);
+        // One handler per method the actor runs, named by it, as the
+        // method's own symbol names it after its type.
+        let name = method_name(body);
         let owner = handle_type.to_string();
-        let handler = (self.l).handler((&owner, &name), &method, &params, ret.as_ref());
+        let handler = (self.l).handler((&owner, name), &method, &params, ret.as_ref());
         let at = self.l.location(at);
         match (self.l).send(handle, handler, (&params, ret.as_ref()), values, at) {
             Value::Val(value) => Some(value),
             _ => None,
         }
     }
+}
+
+/// The method a body named `Type.method`, `Box<a.b.T>.put` or
+/// `Box<i64>.put<u8>` runs: after its last `.` outside `<…>`, without its
+/// own type arguments.
+fn method_name(body: &str) -> &str {
+    let mut depth = 0;
+    let mut last = 0;
+    for (i, c) in body.char_indices() {
+        match c {
+            '<' => depth += 1,
+            '>' => depth -= 1,
+            '.' if depth == 0 => last = i + 1,
+            _ => {}
+        }
+    }
+    let method = &body[last..];
+    method.split('<').next().unwrap_or(method)
 }

@@ -106,7 +106,7 @@ fn a_named_function_as_a_value_is_its_wrapper_and_no_environment() {
                fun main(console: Console) { let f = inc; console.println(f(1)); }";
     let ir = ir(src);
     let main = function(&ir, "main");
-    assert!(main.contains("store ptr @\"lugha_fn_$ref/inc\""), "{main}");
+    assert!(main.contains("store ptr @lugha_ref_inc"), "{main}");
     assert!(main.contains("invoke i64 %"), "{main}");
 }
 

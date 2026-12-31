@@ -81,6 +81,7 @@ fn a_push_into_a_local_holding_nothing_is_rejected() {
         mutable: Vec::new(),
         owned: Vec::new(),
         env: Vec::new(),
+        origin: crate::mir::Origin::Made,
     };
     match verify(&body) {
         Err(Invalid::Ownership { problem, .. }) => {

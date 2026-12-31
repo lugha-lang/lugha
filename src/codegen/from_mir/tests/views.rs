@@ -9,7 +9,7 @@ const VIEW: &str = "fun f(p: CPtr): i64 = p.view(2, fun(v: View<c_long>) = v[1])
 /// The closure `f` hands its view to.
 fn closure(ir: &str) -> &str {
     let start = ir
-        .find("define i64 @\"lugha_fn_f/0\"(")
+        .find("define i64 @lugha_closure_f.0(")
         .expect("the closure");
     let end = start + ir[start..].find("\n}").expect("its end");
     &ir[start..end]

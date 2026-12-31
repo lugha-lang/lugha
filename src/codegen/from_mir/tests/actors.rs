@@ -60,14 +60,14 @@ fn a_message_with_a_result_waits_and_one_without_does_not() {
     let main = function(&ir, "main");
     assert!(main.contains("@lugha_rt_actor_cast("), "{main}");
     assert!(main.contains("@lugha_rt_actor_call("), "{main}");
-    let add = defined(&ir, "lugha_actor_Tally.Tally/add");
+    let add = defined(&ir, "lugha_actor_Tally.add");
     assert!(
-        add.contains("call void @\"lugha_fn_Tally/add\"(ptr %0, i64"),
+        add.contains("call void @lugha_fn_Tally.add(ptr %0, i64"),
         "{add}"
     );
-    let get = defined(&ir, "lugha_actor_Tally.Tally/get");
+    let get = defined(&ir, "lugha_actor_Tally.get");
     assert!(
-        get.contains("call i64 @\"lugha_fn_Tally/get\"(ptr %0)"),
+        get.contains("call i64 @lugha_fn_Tally.get(ptr %0)"),
         "{get}"
     );
 }

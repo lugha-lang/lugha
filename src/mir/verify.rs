@@ -240,6 +240,7 @@ mod tests {
             mutable: Vec::new(),
             owned: Vec::new(),
             env: Vec::new(),
+            origin: crate::mir::Origin::Made,
         }
     }
 

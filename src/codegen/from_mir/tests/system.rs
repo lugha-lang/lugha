@@ -31,16 +31,16 @@ fn main_s_capability_is_its_maker_s() {
 #[test]
 fn a_system_call_fills_its_slots_or_just_returns() {
     let ir = ir(FILES);
-    let cwd = defined(&ir, "$Fs/cwd");
+    let cwd = defined(&ir, "$Fs.cwd");
     assert!(cwd.contains("call i32 @lugha_rt_dir_cwd(ptr %out"), "{cwd}");
-    let exists = defined(&ir, "$Dir/exists");
+    let exists = defined(&ir, "$Dir.exists");
     assert!(exists.contains("call i64 @lugha_rt_dir_kind("), "{exists}");
 }
 
 #[test]
 fn a_line_is_read_by_the_real_console_s_method() {
     let lines = ir("fun main(console: Console) { console.println(console.read_line().debug()); }");
-    let read = defined(&lines, "$Console/read_line");
+    let read = defined(&lines, "$Console.read_line");
     assert!(read.contains("call i32 @lugha_rt_read_line("), "{read}");
     let bytes = ir("fun main(console: Console) { console.println(console.read_bytes().is_ok()); }");
     assert!(
@@ -53,7 +53,7 @@ fn a_line_is_read_by_the_real_console_s_method() {
 fn a_resource_is_counted_and_shows_only_what_it_is() {
     let ir = ir("fun main(console: Console, fs: Fs) { console.println(fs.cwd().debug()); }");
     assert!(ir.contains("c\"<$Resource>"), "{ir}");
-    let read_only = defined(&ir, "$Dir/read_only");
+    let read_only = defined(&ir, "$Dir.read_only");
     assert!(
         read_only.contains("@lugha_rc_inc(ptr %held)"),
         "{read_only}"

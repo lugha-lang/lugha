@@ -22,7 +22,7 @@ fn an_upcast_finds_the_table_derived_from_the_values_own() {
     let table = (ir.lines())
         .find(|l| l.starts_with("@lugha_vt_Dog.Pet.Named = "))
         .expect("a derived table");
-    assert!(table.contains("@\"lugha_fn_Dog/name@Named\""), "{table}");
+    assert!(table.contains("@\"lugha_fn_Dog.name@Named\""), "{table}");
 }
 
 #[test]
@@ -93,7 +93,7 @@ fn a_box_whose_contents_print_in_lugha_is_held_on_the_runtimes_stack() {
     let main = function(&ir, "main");
     let enter = main.find("@lugha_rt_show_enter(").expect("the box held");
     let own = main
-        .find("@\"lugha_fn_P/debug@Debug\"(")
+        .find("@\"lugha_fn_P.debug@Debug\"(")
         .expect("P's own form");
     let leave = main
         .find("@lugha_rt_show_leave(")

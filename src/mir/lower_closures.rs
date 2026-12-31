@@ -61,6 +61,7 @@ impl Lowerer<'_> {
             mutable,
             owned,
             env: std::mem::take(&mut self.captured),
+            origin: super::Origin::Made,
         };
         super::unwind::renumber(&mut body);
         super::count::count(&mut body, self.checked);
@@ -108,7 +109,7 @@ impl Lowerer<'_> {
         if !self.called.contains(&instance) {
             self.called.push(instance);
         }
-        let wrapper = format!("$ref.{name}");
+        let (wrapper, called) = (format!("$ref.{name}"), name.clone());
         let mut inner = Lowerer::new(self.checked, (self.funs, self.externs), self.sources);
         let ret = super::lower_types::convert(&self.concrete(&ret), expr.span)?.unwrap_or(Ty::Unit);
         inner.local(ret, None);
@@ -121,7 +122,7 @@ impl Lowerer<'_> {
         let (entry, next) = (inner.block(), inner.block());
         inner.current = Some(entry);
         inner.terminate(Terminator::Call {
-            callee: Callee::Fn(name),
+            callee: Callee::Fn(name.clone()),
             args,
             dest: Local(0),
             next,
@@ -129,7 +130,8 @@ impl Lowerer<'_> {
         });
         inner.current = Some(next);
         inner.terminate(Terminator::Return);
-        let body = inner.seal(&wrapper, params.len() as u32 + 1, Vec::new());
+        let mut body = inner.seal(&wrapper, params.len() as u32 + 1, Vec::new());
+        body.origin = super::Origin::Ref(called);
         self.closures.push(body);
         Ok(Some(Operand::Const(Const::Fn(wrapper))))
     }
@@ -164,7 +166,8 @@ impl Lowerer<'_> {
         let count = payloads.len() as u32 + 1;
         inner.assign_local(Local(0), Rvalue::Aggregate(aggregate, payloads));
         inner.terminate(Terminator::Return);
-        let body = inner.seal(&wrapper, count, Vec::new());
+        let mut body = inner.seal(&wrapper, count, Vec::new());
+        body.origin = super::Origin::Variant(ty.to_string(), variant.to_string());
         self.closures.push(body);
         Ok(Some(Operand::Const(Const::Fn(wrapper))))
     }
@@ -181,7 +184,8 @@ impl Lowerer<'_> {
         let Type::Fun(params, ret) = self.checked_ty(expr) else {
             return Err(unsupported("a closure of a non-function type", expr.span));
         };
-        let name = format!("{}.{}", self.name, self.closure_count);
+        let (within, n) = (self.name.clone(), self.closure_count);
+        let name = format!("{within}.{n}");
         self.closure_count += 1;
         let mut inner = Lowerer::new(self.checked, (self.funs, self.externs), self.sources);
         inner.subst = self.subst.clone();
@@ -219,7 +223,8 @@ impl Lowerer<'_> {
         }
         let fields = inner.captured.clone();
         let count = params.len() as u32 + 1;
-        let body = inner.body_of(&closure.body, &name, count, Vec::new())?;
+        let mut body = inner.body_of(&closure.body, &name, count, Vec::new())?;
+        body.origin = super::Origin::Closure(within, n);
         for instance in inner.called {
             if !self.called.contains(&instance) {
                 self.called.push(instance);

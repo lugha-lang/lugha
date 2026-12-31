@@ -20,7 +20,7 @@ fn a_struct_is_released_field_by_field_and_except_retains_first() {
     let ir = ir(src);
     // Quoted: the name has a `$`.
     let start = ir
-        .find("define ptr @\"lugha_fn_first/$own\"")
+        .find("define ptr @\"lugha_fn_first.$own\"")
         .expect("defined");
     let first = &ir[start..start + ir[start..].find("\n}").expect("its end")];
     let retain = first.find("@lugha_rc_inc").expect("the part retained");
