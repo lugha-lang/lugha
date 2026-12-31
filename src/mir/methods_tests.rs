@@ -103,3 +103,13 @@ fn a_hand_written_impl_debug_runs_inside_a_value_and_inside_a_ref() {
     // A type's own `debug` wins over the debug form, as any own method.
     assert_eq!(crate::mir::test_util::ran(own), ("p\n".into(), 0));
 }
+
+/// `debug(x)` prints only where the runtime says so: compiled code at
+/// `-O2` drops the print, as a dependency's `debug` builds there.
+#[test]
+fn debug_prints_only_when_debugging() {
+    let src = "fun main(console: Console) { console.println(debug(1 + 2)); }";
+    let printed = crate::mir::test_util::printed(src);
+    assert!(printed.contains("rt.debugging()"), "in\n{printed}");
+    assert_eq!(ran(src), ("3\n".into(), 0));
+}

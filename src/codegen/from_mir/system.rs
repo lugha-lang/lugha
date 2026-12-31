@@ -31,6 +31,11 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 self.l.rt("lugha_rt_flush", &[], None, &[]);
                 return None;
             }
+            // LLVM's `-O2` passes then drop the print it guards.
+            Op::Debugging => {
+                let on = u64::from(!self.l.release);
+                self.l.context.bool_type().const_int(on, false).into()
+            }
             // The runtime ends the test as skipped, naming where.
             Op::TestSkip => {
                 let reason = self.operand(&args[0]);

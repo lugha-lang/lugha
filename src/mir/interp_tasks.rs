@@ -477,6 +477,7 @@ impl<'a> Run<'a, '_> {
             }
             // The interpreter writes each print out at once.
             Op::Flush => self.complete(dest, next, Value::Unit),
+            Op::Debugging => self.complete(dest, next, Value::Bool(true)),
             // A program reaching the system is refused before it runs.
             Op::Os(name) => Err(Stop::Bug(format!("`$os.{name}` reached the interpreter"))),
             Op::HeldPut | Op::HeldGet => Err(Stop::Bug(

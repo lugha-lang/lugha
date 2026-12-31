@@ -134,6 +134,9 @@ pub enum Op {
     ReadBytes,
     /// `console.flush()`: `()`; writes out what standard output holds.
     Flush,
+    /// Whether `debug(x)` prints: `()`, giving `bool`; false in compiled
+    /// code at `-O2`, where a dependency's `debug` builds and prints nothing.
+    Debugging,
     /// `skip(reason)` in a test: `(reason)`; the runtime ends the test
     /// as skipped, so the call never returns.
     TestSkip,
@@ -237,6 +240,7 @@ impl Op {
             Op::ReadLine => "read_line",
             Op::ReadBytes => "read_bytes",
             Op::Flush => "flush",
+            Op::Debugging => "debugging",
             Op::TestSkip => "test_skip",
             Op::HeldPut => "held_put",
             Op::HeldGet => "held_get",

@@ -194,9 +194,19 @@ impl Lowerer<'_> {
             return Ok(None);
         };
         let value = self.temp(of.clone(), Rvalue::Use(value));
+        // Its form is made and printed only when the runtime debugs.
+        let on = self.rt(super::Op::Debugging, Vec::new(), Ty::Bool, call.span.start);
+        let (printing, after) = (self.block(), self.block());
+        self.terminate(super::Terminator::Branch {
+            cond: on,
+            then: printing,
+            else_: after,
+        });
+        self.enter(printing);
         let form = if through_lugha {
             let Some(form) = self.debug_value(value.clone(), &ty, x.span.start)? else {
-                return Ok(None);
+                self.enter(after);
+                return Ok(Some(value));
             };
             form
         } else {
@@ -212,15 +222,14 @@ impl Lowerer<'_> {
         };
         let dest = self.local(Ty::Unit, None);
         self.fixed.insert(dest);
-        let next = self.block();
         self.terminate(super::Terminator::Call {
             callee: print,
             args: vec![text],
             dest,
-            next,
+            next: after,
             mutable: Vec::new(),
         });
-        self.enter(next);
+        self.enter(after);
         Ok(Some(value))
     }
 
