@@ -18,7 +18,7 @@ fun main(console: Console) {
         linked(b, c);
         linked(c, a);
         if i == 299 {
-            console.println("{a.get().title} {b.get().words.debug()} {c.get().counts.debug()}");
+            console.println("{a.get().title} {b.get().words[1]} {c.get().counts.debug()}");
         }
     }
 }
