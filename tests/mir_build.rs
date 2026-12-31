@@ -91,7 +91,7 @@ fn programs_compiled_from_the_mir_match_the_compiled_ones() {
             if !optimised {
                 let ast = scratch.0.join("prog-ast");
                 let built = Command::new(env!("CARGO_BIN_EXE_lughac"))
-                    .args(["build", "-O0", "-o"])
+                    .args(["build", "--via=ast", "-O0", "-o"])
                     .arg(&ast)
                     .arg(path)
                     .current_dir(workdir)
@@ -248,7 +248,7 @@ fun main(console: Console) {
 #[test]
 fn a_program_runs_the_same_from_the_mir() {
     let dir = TempDir::with(&[("shapes.la", SHAPES.as_bytes())]);
-    let ast = lughac(&dir.0, &["run", "shapes.la"]);
+    let ast = lughac(&dir.0, &["run", "--via=ast", "shapes.la"]);
     let mir = lughac(&dir.0, &["run", "--via=mir", "shapes.la"]);
     assert_eq!(
         text(&mir.stdout),
@@ -280,7 +280,7 @@ fn blocks_for_another_modules_types_run_the_same_from_the_mir() {
         ("shapes.la", shapes.as_bytes()),
         ("main.la", main.as_bytes()),
     ]);
-    let ast = lughac(&dir.0, &["run", "main.la"]);
+    let ast = lughac(&dir.0, &["run", "--via=ast", "main.la"]);
     let mir = lughac(&dir.0, &["run", "--via=mir", "main.la"]);
     assert_eq!(
         text(&mir.stdout),
@@ -388,7 +388,7 @@ fn a_box_whose_contents_print_in_lugha_prints_the_same_from_the_mir() {
                console.println([Ref.new(P { x: 2 })].debug());\n\
                let mut c = r.get(); c.me = None; r.set(c);\n}\n";
     let dir = TempDir::with(&[("cycle.la", src.as_bytes())]);
-    let ast = lughac(&dir.0, &["run", "cycle.la"]);
+    let ast = lughac(&dir.0, &["run", "--via=ast", "cycle.la"]);
     assert_eq!(
         text(&ast.stdout),
         "Ref(N { p: p1, me: Some(Ref(…)) })\n[Ref(p2)]\n"

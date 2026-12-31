@@ -30,9 +30,9 @@ pub(super) enum CpuLevel {
 /// `--via`'s values: the route a build takes to LLVM.
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub(super) enum Via {
-    /// From the syntax tree: every build's way.
+    /// From the syntax tree: the old route, kept for one release.
     Ast,
-    /// From the experimental mid-level IR, for comparing the two.
+    /// From the mid-level IR: every build's way.
     Mir,
 }
 

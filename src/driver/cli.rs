@@ -187,8 +187,8 @@ pub(super) enum Command {
         /// Run plain tests with ready tasks picked at random from SEED (drawn if not given)
         #[arg(long, value_name = "SEED", num_args = 0..=1, require_equals = true)]
         shuffle: Option<Option<u64>>,
-        /// Experimental: compile from the mid-level IR (`mir`) instead of the syntax tree
-        #[arg(long, value_enum, default_value = "ast")]
+        /// What the tests are compiled from: the mid-level IR, or for one release the syntax tree (`ast`)
+        #[arg(long, value_enum, default_value = "mir")]
         via: Via,
     },
     /// Explain an error or warning code, or list every code
@@ -298,8 +298,8 @@ pub(super) struct Options {
     /// Run no `git`: every git package must be locked and cached
     #[arg(long)]
     pub(super) offline: bool,
-    /// Experimental: compile from the mid-level IR (`mir`) instead of the syntax tree
-    #[arg(long, value_enum, default_value = "ast")]
+    /// What the program is compiled from: the mid-level IR, or for one release the syntax tree (`ast`)
+    #[arg(long, value_enum, default_value = "mir")]
     pub(super) via: Via,
 }
 

@@ -1,12 +1,12 @@
-//! `lughac test` by both routes: a command run as given, then again with
-//! `--via=mir`, which must exit and print the same, so every test program
-//! these files build is compiled both ways.
+//! `lughac test` by both routes: a command run as given (from the MIR),
+//! then again with `--via=ast`, which must exit and print the same, so
+//! every test program these files build is compiled both ways.
 
 use std::path::Path;
 use std::process::{Command, Output};
 
 /// `lughac` with `args` in `cwd`, `HOME` there and `env` set. A `lughac
-/// test` that builds runs a second time with `--via=mir`, which must give
+/// test` that builds runs a second time with `--via=ast`, which must give
 /// the same exit code, stdout and stderr (JSON's times and order aside); a drawn
 /// `--shuffle` seed differs from run to run, so that command runs once.
 pub fn lughac(cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
@@ -22,10 +22,10 @@ pub fn lughac(cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
         }
         command.output().expect("lughac runs")
     };
-    let ast = run(None);
+    let mir = run(None);
     let builds = args.first() == Some(&"test") && !args.contains(&"--list");
     if builds && !args.contains(&"--shuffle") {
-        let mir = run(Some("--via=mir"));
+        let ast = run(Some("--via=ast"));
         let what = format!("`lughac {}` by both routes", args.join(" "));
         assert_eq!(mir.status.code(), ast.status.code(), "{what}: exit codes");
         // JSON lines come as tests finish, in parallel: compared as a set.
@@ -40,7 +40,7 @@ pub fn lughac(cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
         assert_eq!(lines(&mir.stdout), lines(&ast.stdout), "{what}: stdout");
         assert_eq!(untimed(&mir.stderr), untimed(&ast.stderr), "{what}: stderr");
     }
-    ast
+    mir
 }
 
 /// `bytes` as text, each JSON `"ms":N` made `"ms":0` and each test's

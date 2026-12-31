@@ -362,8 +362,18 @@ pub(super) fn mir_program(front: &Front) -> Result<crate::mir::Program, Failure>
 /// The report for a construct the MIR can't lower yet: a limitation of
 /// lughac, so the build stops with exit 2, at the construct's place.
 fn mir_gap(gap: &crate::mir::Unsupported) -> super::render::Report {
-    super::render::Report::internal(format!("unsupported in MIR: {}", gap.what), Some(gap.span))
+    let mut report = super::render::Report::internal(
+        format!("unsupported in MIR: {}", gap.what),
+        Some(gap.span),
+    );
+    report.help = Some(VIA_AST.to_string());
+    report
 }
+
+/// What a gap in the MIR's route tells the user: a bug in lughac, and the
+/// old route that builds the program meanwhile.
+const VIA_AST: &str =
+    "this is a bug in lughac; `--via=ast` builds the program the old way meanwhile";
 
 /// The source name and text codegen needs for panic locations.
 /// Every module's file, for panic locations in any of them.
@@ -405,10 +415,11 @@ pub(super) fn checked(front: &Front) -> &Checked {
 
 pub(super) fn codegen_failure(source: &Source, error: CodegenError) -> Failure {
     // Codegen errors are compiler or LLVM failures, with no source location.
-    Failure::Internal(
-        source.clone(),
-        Box::new(Report::internal(error.to_string(), None)),
-    )
+    let mut report = Report::internal(error.to_string(), None);
+    if matches!(error, CodegenError::NotFromMir(_)) {
+        report.help = Some(VIA_AST.to_string());
+    }
+    Failure::Internal(source.clone(), Box::new(report))
 }
 
 pub(super) fn internal(source: &Source, message: String) -> Failure {
@@ -434,5 +445,11 @@ mod tests {
         let report = super::mir_gap(&gap);
         assert_eq!(report.message, "unsupported in MIR: a new construct");
         assert_eq!(report.span, Some(span));
+        assert!(
+            report
+                .help
+                .as_deref()
+                .is_some_and(|h| h.contains("`--via=ast`"))
+        );
     }
 }
