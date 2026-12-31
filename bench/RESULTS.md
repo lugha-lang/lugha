@@ -541,3 +541,25 @@ Milestone 217 against this one, 9 interleaved runs each, medians:
 | wordfreq    | 0.488s  | 0.486s  | -0.4%  |
 
 One task, 20,000,000 `try_send`s and as many `try_recv`s in rounds of 1,000 (7 interleaved runs, medians): a `Ring<i64>.new(1024)` 1.203 s, a `Chan<i64>.new(1024)` 0.937 s (about 60 against 47 ns a pair). A ring's write pays two full fences (taking the writing end, and publishing so a reader about to wait and the writer always see each other), more than an uncontended channel lock; what it buys is a writer that never waits behind a lock a reader holds, which a real-time thread needs.
+
+## 2026-12-31 — the two routes before the MIR becomes the default (PRP-412, step 2)
+
+At commit 012f11e, the old route (`--via=ast`) against the MIR's (`--via=mir`), `-O2`, `python3 bench/run.py --lang lugha,lugha-mir --runs 5`, medians:
+
+| benchmark   | ast     | mir     | change | peak MB (ast / mir) |
+|-------------|---------|---------|--------|---------------------|
+| binarytrees | 1.240s  | 1.098s  | -11.5% | 26.2 / 26.1         |
+| chanping    | 0.513s  | 0.518s  | +1.0%  | 2.1 / 2.2           |
+| fannkuch    | 0.311s  | 0.290s  | -6.8%  | 2.2 / 2.2           |
+| fib         | 0.792s  | 0.795s  | +0.4%  | 2.1 / 2.2           |
+| mandelbrot  | 0.428s  | 0.427s  | -0.2%  | 2.1 / 2.2           |
+| nbody       | 0.774s  | 0.803s  | +3.7%  | 2.2 / 2.2           |
+| wordfreq    | 0.597s  | 0.590s  | -1.2%  | 135.7 / 121.5       |
+
+Gate: no benchmark more than 5% slower. Met; `nbody` is the closest.
+
+The 522 suite programs that run, each built by both routes at `-O0` and `-O2` and the `-O2` builds run once on one worker (`python3 bench/measure/routes.py`):
+
+- Build time: `-O0` 93.5 s (ast) against 81.0 s (mir), -13.4%; `-O2` 286.0 s against 223.4 s, -21.9%. Gate: within 10% slower. Met.
+- Binary size: no program more than 10% (and 64 KB) larger. Met.
+- Peak memory: one program over 10% (and 64 KB) more, `types/weak_refs/collected`, 2.49 MB against 2.82 MB (+13%). It makes 3,000 `Ref` cycles on purpose; both routes allocate and free the same 12,024 objects and collect the same 3,001 cycles, the MIR's build reaching its next collection point a little later. Accepted by the user as the one exception (2026-12-31). `ref_cycles.la`, the exception expected beforehand, is within the gate.

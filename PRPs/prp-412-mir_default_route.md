@@ -127,3 +127,8 @@ The work goes in five steps, 0 to 4. Each step merges on its own once its branch
   - the skill (the `--via` line; `milestone: "396"`);
   - CLAUDE.md (architecture rule 1, the `--via` command line);
   - TODO.md (the old route's removal, a release after this ships).
+
+## RECORD
+
+- **Step 0** (2026-12-31): the MIR compiles test programs; merged.
+- **Step 2** (2026-12-31): measured at commit 012f11e (`bench/RESULTS.md`). Benchmarks: worst `nbody` +3.7% (gate 5%). Suite build time: -13.4% at `-O0`, -21.9% at `-O2` (gate +10%). Binary size: none over. Peak memory: `types/weak_refs/collected` +13% (the cycle collector's timing), accepted by the user as the one exception.
