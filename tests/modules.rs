@@ -166,8 +166,10 @@ fn generic_instances_get_their_own_symbols() {
     let out = lughac(f.path(), &["build", "--emit=ir", "main.la"]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     let ir = text(&out.stdout);
+    // `s.push(…)` is a direct call: its owning instance, `….push.$own`,
+    // is the one every route needs, the plain one only where reached.
     for symbol in [
-        "@\"lugha_fn_Stack<string>.push\"",
+        "@\"lugha_fn_Stack<string>.push",
         "@\"lugha_fn_Stack<string>.tag<f64>\"",
         "@\"lugha_fn_a/b/max<a/b/Point>\"",
     ] {
