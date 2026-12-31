@@ -71,6 +71,14 @@ The work goes in five steps, 0 to 4. Each step merges on its own once its branch
 **Step 3. Every CI job passes with the MIR as the default.**
 - On a branch, flip the default (step 4's code change) and start the full CI by hand: DEEP, the Mac and Windows "lughac" jobs and every cross-target job. Every job must be green, with no case added to a `known.txt` list.
 - A job that fails is fixed on its own branch first, through `--via=mir`, then the run is repeated.
+- The first run (52952954546) found these, each fixed on its own branch before the run is repeated:
+  1. lughac overflows its stack compiling the HTTP example (`skill/examples/notes-api.la`), likely behind the `http`, `tls`, `http_stream` and skill-example failures.
+  2. `debug(...)` in a dependency still prints at `-O2`.
+  3. The copy report names `main.la:1:1` for every write: the MIR drops the write's place.
+  4. Ctrl-C: a program is not cancelled at its next pause, nor unwound to exit 130.
+  5. The owner check (`LUGHA_RC_CHECK`) and the poisoned-cycle check fail on the cycle programs.
+  6. `?` boxing a converted error into an interface goes wrong on the failure path.
+  - Test-side fixes, on the flip branch: the runner passes `--via` to `lughac check`; tests reading the IR expect the old route's text (each checked: new text, or a real difference such as `lazy_std` compiling more than a program reaches); `runtime/cycles/strings_and_arrays` allocates 8 fewer objects.
 
 **Step 4. The flip.**
 - `Via`'s default becomes `Mir`, in `build`, `run` and `test`.
@@ -132,3 +140,4 @@ The work goes in five steps, 0 to 4. Each step merges on its own once its branch
 
 - **Step 0** (2026-12-31): the MIR compiles test programs; merged.
 - **Step 2** (2026-12-31): measured at commit 012f11e (`bench/RESULTS.md`). Benchmarks: worst `nbody` +3.7% (gate 5%). Suite build time: -13.4% at `-O0`, -21.9% at `-O2` (gate +10%). Binary size: none over. Peak memory: `types/weak_refs/collected` +13% (the cycle collector's timing), accepted by the user as the one exception.
+- **Step 1** (2026-12-31): `--via=mir` builds packages and passes `--emit` through; full run 52952721271 green; merged.
