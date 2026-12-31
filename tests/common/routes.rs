@@ -44,11 +44,11 @@ pub fn lughac(cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
 }
 
 /// `bytes` as text, each JSON `"ms":N` made `"ms":0` and each test's
-/// folder (`lughac-<process id>-`) made `lughac-0-`: both change from run
-/// to run.
+/// folder (`lughac-<process id>-`, after `/` or Windows' backslash) made
+/// `lughac-0-`: both change from run to run.
 fn untimed(bytes: &[u8]) -> String {
     let text = String::from_utf8_lossy(bytes);
-    zeroed(&zeroed(&text, "\"ms\":"), "/lughac-")
+    zeroed(&zeroed(&zeroed(&text, "\"ms\":"), "/lughac-"), "\\lughac-")
 }
 
 /// `text` with the digits after each `marker` made one `0`.
