@@ -1,0 +1,12 @@
+// A panic in a shield's last expression runs the shield's defers, then the
+// function's, and frees what the shield held.
+
+fun main(console: Console) {
+    defer console.println("main: unwound");
+    let n = shield within 1_000 {
+        let xs: string[] = ["a" + "b"];
+        defer console.println("shield: unwound");
+        xs[3]
+    };
+    console.println(n);
+}

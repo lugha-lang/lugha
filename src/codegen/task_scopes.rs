@@ -315,15 +315,17 @@ impl<'ctx> Lowerer<'ctx> {
         builder.build_alloca(ty, name).expect(POSITIONED)
     }
 
-    /// At the end of a block's tail: when the block is a scope's body, the
-    /// calls of its tail get the scope's pad while its locals are in reach.
+    /// At the end of a block's tail: when the block is a scope's or a
+    /// shield's body, the calls of its tail get the scope's pad while its
+    /// locals and `defer`s are in reach. A shield's body is the last block
+    /// inside the one the parser wraps it in (entering, a `defer` leaving).
     pub(super) fn scope_body_tail(&mut self) {
         let depth = self.defers.len() - 1;
         if let Some(start) = self
             .pads
             .catches
             .last()
-            .filter(|c| c.defers == depth)
+            .filter(|c| c.defers == depth || (c.rec.is_none() && c.defers + 1 == depth))
             .map(|c| c.start)
         {
             self.unwind_statement(start);
