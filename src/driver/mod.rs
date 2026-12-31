@@ -65,10 +65,6 @@ use self::source::Source;
 use crate::codegen::{Cpu, Target};
 use crate::diagnostic::Diagnostic;
 
-/// Why `--via=mir` refuses a package's program: its builds go into
-/// `target/`, whose fingerprints don't record the route.
-const MIR_IN_PACKAGE: &str = "`--via=mir` builds lone files only: a package's program builds into `target/`; give `-o` to build it elsewhere";
-
 /// Runs `lughac` with the process's arguments and standard streams.
 pub fn main() -> ExitCode {
     guard::install_hook();
@@ -177,12 +173,6 @@ where
                     )
                 } else if jni.is_some() && target.is_wasm() {
                     Some("`--jni` makes a library Java loads, which a WebAssembly module isn't")
-                } else if options.via == cli::Via::Mir
-                    && matches!(emit, Some(Emit::Tokens | Emit::Ast | Emit::Mir))
-                {
-                    Some(
-                        "`--via=mir` builds a program or prints its IR: not with `--emit=tokens|ast|mir`",
-                    )
                 } else {
                     None
                 };
@@ -218,10 +208,6 @@ where
                     ),
                     _ => None,
                 };
-                if options.via == cli::Via::Mir && place.is_some() {
-                    out.error(MIR_IN_PACKAGE);
-                    return 2;
-                }
                 build::build(
                     &mut out,
                     (file, *shared, jni.as_deref().map(|c| (c, lang))),
@@ -254,10 +240,6 @@ where
                             false,
                         )
                         .map(|out| (file.as_path(), out));
-                        if options.via == cli::Via::Mir && place.is_some() {
-                            out.error(MIR_IN_PACKAGE);
-                            return Ok(2);
-                        }
                         run::run(&front, code, &runner, args, place)
                     }),
                 }

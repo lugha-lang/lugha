@@ -322,19 +322,46 @@ fn a_panic_from_the_mir_names_its_place() {
 }
 
 #[test]
-fn via_mir_is_refused_with_other_stages() {
+fn the_stages_before_codegen_print_the_same_by_either_route() {
     let dir = TempDir::with(&[("a.la", cli::ARITH.as_bytes())]);
-    for args in [
-        &["build", "--via=mir", "--emit=mir", "a.la"][..],
-        &["build", "--via=mir", "--emit=ast", "a.la"][..],
-    ] {
-        let out = lughac(&dir.0, args);
-        assert!(
-            text(&out.stderr).contains("`--via=mir`"),
-            "{}",
-            text(&out.stderr)
+    for stage in ["--emit=tokens", "--emit=ast", "--emit=mir"] {
+        let ast = lughac(&dir.0, &["build", "--via=ast", stage, "a.la"]);
+        let mir = lughac(&dir.0, &["build", "--via=mir", stage, "a.la"]);
+        assert_eq!(mir.status.code(), Some(0), "{stage}: {}", text(&mir.stderr));
+        assert_eq!(text(&mir.stdout), text(&ast.stdout), "{stage}");
+    }
+}
+
+#[test]
+fn build_run_and_test_take_either_route_and_refuse_another() {
+    let test = "@test fun adds() { assert_eq(1 + 1, 2); }\n";
+    let dir = TempDir::with(&[("a.la", cli::ARITH.as_bytes()), ("t.la", test.as_bytes())]);
+    for route in ["--via=ast", "--via=mir"] {
+        let built = lughac(&dir.0, &["build", route, "a.la", "-o", "a.out"]);
+        assert!(built.status.success(), "{route}: {}", text(&built.stderr));
+        let ran = lughac(&dir.0, &["run", route, "a.la"]);
+        assert_eq!(
+            ran.status.code(),
+            Some(14),
+            "{route}: {}",
+            text(&ran.stderr)
         );
-        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        let tested = lughac(&dir.0, &["test", route, "t.la"]);
+        assert_eq!(
+            tested.status.code(),
+            Some(0),
+            "{route}: {}",
+            text(&tested.stdout)
+        );
+    }
+    for command in ["build", "run", "test"] {
+        let bad = lughac(&dir.0, &[command, "--via=llvm", "a.la"]);
+        assert_eq!(
+            bad.status.code(),
+            Some(2),
+            "{command}: {}",
+            text(&bad.stderr)
+        );
     }
 }
 

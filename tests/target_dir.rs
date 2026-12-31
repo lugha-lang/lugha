@@ -137,6 +137,30 @@ fn run_builds_once_and_runs_every_time() {
 }
 
 #[test]
+fn each_route_builds_into_target_and_switching_routes_builds_again() {
+    let t = shop();
+    let up_to_date = format!("target/debug/{} is up to date", exe("main"));
+    let first = lughac(&t.0, &["build", "--via=mir"]);
+    assert!(first.status.success(), "{}", text(&first.stderr));
+    let again = lughac(&t.0, &["build", "--via=mir"]);
+    assert!(
+        text(&again.stderr).contains(&up_to_date),
+        "{}",
+        text(&again.stderr)
+    );
+    // The other route's output is never the one reused.
+    let other = lughac(&t.0, &["build", "--via=ast"]);
+    assert!(other.status.success(), "{}", text(&other.stderr));
+    assert!(
+        !text(&other.stderr).contains("up to date"),
+        "{}",
+        text(&other.stderr)
+    );
+    let ran = lughac(&t.0, &["run", "--via=mir"]);
+    assert_eq!(text(&ran.stdout), "one\n", "{}", text(&ran.stderr));
+}
+
+#[test]
 fn an_output_path_and_a_lone_file_build_as_before() {
     let t = shop();
     let named = lughac(&t.0, &["build", "-o", "server"]);
