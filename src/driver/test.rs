@@ -46,6 +46,8 @@ pub(super) struct Request<'a> {
     pub target: Target,
     /// `--shuffle`: plain tests pick ready tasks at random from this seed.
     pub shuffle: Option<u64>,
+    /// What the build adds: the variables', and `--via`'s route.
+    pub instruments: crate::codegen::Instruments,
 }
 
 impl Request<'_> {
@@ -154,8 +156,12 @@ pub(super) fn test(request: &Request, out: &mut Output) -> u8 {
     let mut uncompiled = 0;
     for (g, members) in test_build::groups(&selected).iter().enumerate() {
         let exe = temp.path.join(format!("test{g}"));
-        let result =
-            test_build::build_group(&selected, members, &exe, (request.cpu, request.target));
+        let result = test_build::build_group(
+            &selected,
+            members,
+            &exe,
+            (request.cpu, request.target, request.instruments),
+        );
         for (failure, files) in result.failures {
             uncompiled += files;
             match failure {

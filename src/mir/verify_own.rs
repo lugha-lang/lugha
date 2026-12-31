@@ -266,7 +266,7 @@ impl Rule<'_, '_> {
             | Rvalue::Address(a)
             | Rvalue::ViewArray(a)
             | Rvalue::ToFloat(a, _)
-            | Rvalue::RefNew(a)
+            | Rvalue::RefNew(a, _)
             | Rvalue::RefGet(a)
             | Rvalue::Format(a, ..)
             | Rvalue::WeakNew(a)

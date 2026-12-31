@@ -63,7 +63,7 @@ fn in_rvalue(rvalue: &Rvalue, types: &Types) -> Option<String> {
         Rvalue::Repeat(a, b, _) => in_operand(a).or_else(|| in_operand(b)),
         Rvalue::Len(place) => in_place(place),
         Rvalue::Pop(place, _) => written(place),
-        Rvalue::RefNew(a) | Rvalue::RefGet(a) | Rvalue::WeakNew(a) | Rvalue::WeakGet(a) => {
+        Rvalue::RefNew(a, _) | Rvalue::RefGet(a) | Rvalue::WeakNew(a) | Rvalue::WeakGet(a) => {
             in_operand(a)
         }
         Rvalue::Aggregate(Aggregate::Env(..), parts) => parts.iter().find_map(in_operand),
@@ -189,6 +189,7 @@ fn in_op(op: &Op) -> Option<String> {
         | Op::ActorStop { .. }
         | Op::ReadLine
         | Op::ReadBytes
+        | Op::TestSkip
         | Op::HeldPut
         | Op::HeldGet
         | Op::ShowEnter

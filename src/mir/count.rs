@@ -453,7 +453,7 @@ fn stored_operands(rvalue: &mut Rvalue) -> Vec<&mut Operand> {
         Rvalue::Use(operand)
         | Rvalue::Closure(_, operand)
         | Rvalue::Box(operand, _)
-        | Rvalue::RefNew(operand)
+        | Rvalue::RefNew(operand, _)
         | Rvalue::Upcast(operand, _) => vec![operand],
         Rvalue::Aggregate(_, operands) => operands.iter_mut().collect(),
         _ => Vec::new(),

@@ -27,6 +27,23 @@ impl<'ctx> Emitter<'_, 'ctx> {
             }
             Op::ReadLine => self.l.read_line(ty),
             Op::ReadBytes => self.l.read_stdin_bytes(ty),
+            // The runtime ends the test as skipped, naming where.
+            Op::TestSkip => {
+                let reason = self.operand(&args[0]);
+                let file = self.l.file_name(at);
+                let (line, col) = self.l.source.line_col(at);
+                let i64_type = self.l.context.i64_type();
+                let (line, col) = (line as u64, col as u64);
+                let args = [
+                    reason,
+                    file.into(),
+                    i64_type.const_int(line, false).into(),
+                    i64_type.const_int(col, false).into(),
+                ];
+                let ty = [Type::String, Type::String, Type::I64, Type::I64];
+                self.l.rt("lugha_rt_test_skip", &ty, None, &args);
+                return None;
+            }
             // The table keeps its own count of the value.
             Op::HeldPut => {
                 let arg_ty = self.operand_type(&args[0]);

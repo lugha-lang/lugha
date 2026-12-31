@@ -84,14 +84,31 @@ pub(super) fn lower<'ctx>(
     l.const_init = const_init(&mut l, &functions, &checked.consts);
     // Functions C calls by name: each a C entry under its C name, given
     // fresh capabilities by the makers the MIR lowered.
-    for (_, make) in crate::check::ENTRY_CAPABILITIES {
+    let tests_made = (crate::check::TEST_CAPABILITIES.iter())
+        .flat_map(|(_, plain, real)| plain.iter().copied().chain([*real]));
+    for make in (crate::check::ENTRY_CAPABILITIES.iter().map(|(_, m)| *m)).chain(tests_made) {
         if let Some(&function) = functions.get(make) {
             l.monos.insert(make.to_string(), plain_method(function));
         }
     }
     l.c_exports_calling(units, &functions);
-    // A shared library has no `main`: its exports are its entries.
-    if !checked.library {
+    if let Some(tests) = &checked.tests {
+        // A test executable's entry runs the test its runner names.
+        let tests: Vec<_> = (tests.iter())
+            .map(|name| {
+                let body = (program.iter())
+                    .find(|b| &b.name == name)
+                    .expect("the MIR lowers every test it is given");
+                let params: Vec<Type> = (body.locals[1..=body.params as usize].iter())
+                    .map(|d| types.check(&d.ty).expect("the gap check found every type"))
+                    .collect();
+                let integration = checked.integration.contains(name);
+                (name.clone(), integration, (functions[name], params))
+            })
+            .collect();
+        l.c_test_main_calling(&tests);
+    } else if !checked.library {
+        // A shared library has no `main`: its exports are its entries.
         let main = program
             .iter()
             .find(|b| b.name == "main")

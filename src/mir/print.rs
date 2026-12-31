@@ -184,7 +184,7 @@ fn statement(statement: &Statement) -> String {
         Rvalue::Bytes(a) => format!("bytes {}", operand(a)),
         Rvalue::FromBytes(a) => format!("from_bytes {}", operand(a)),
         Rvalue::HashKey(word) => format!("hash_key {word}"),
-        Rvalue::RefNew(a) => format!("ref_new {}", operand(a)),
+        Rvalue::RefNew(a, _) => format!("ref_new {}", operand(a)),
         Rvalue::Format(a, of, spec) => format!("format {} as {}, {spec:?}", operand(a), ty(of)),
         Rvalue::RefGet(a) => format!("ref_get {}", operand(a)),
         Rvalue::WeakNew(a) => format!("weak_new {}", operand(a)),

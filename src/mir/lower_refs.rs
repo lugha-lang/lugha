@@ -16,7 +16,13 @@ impl Lowerer<'_> {
         let made = self.checked.callees.get(&call.id).map(String::as_str);
         match (made, args) {
             (Some(crate::check::REF_NEW), [v]) => {
-                return Some(self.box_rvalue(call, v, Rvalue::RefNew));
+                let ty = match self.value_ty(call) {
+                    Ok(ty) => ty,
+                    Err(e) => return Some(Err(e)),
+                };
+                return Some(self.expr(v).map(|value| {
+                    value.map(|value| self.temp(ty, Rvalue::RefNew(value, call.span.start)))
+                }));
             }
             (Some(crate::check::WEAK_NEW), [r]) => {
                 return Some(self.box_rvalue(call, r, Rvalue::WeakNew));

@@ -2,8 +2,11 @@
 //! environment, seeded randomness and a loopback-only network; the real world
 //! only to `@test(integration)` tests, under `--integration`.
 
+#[path = "common/routes.rs"]
+mod routes;
+
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// A temporary folder holding `files`, removed on drop.
@@ -31,13 +34,9 @@ impl Drop for Temp {
     }
 }
 
+/// `lughac` in `cwd`; a `lughac test` is compared by both routes.
 fn lughac(cwd: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_lughac"))
-        .args(args)
-        .current_dir(cwd)
-        .env("HOME", cwd)
-        .output()
-        .expect("lughac runs")
+    routes::lughac(cwd, args, &[])
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -191,12 +190,7 @@ fn on_windows_the_report_says_the_test_folder_is_writable() {
                }\n\
                fun main() {}\n";
     let t = Temp::with(&[("r.la", src)]);
-    let out = Command::new(env!("CARGO_BIN_EXE_lughac"))
-        .args(["test", "r.la"])
-        .current_dir(&t.0)
-        .env("LUGHA_LOCKDOWN", "report")
-        .output()
-        .expect("lughac runs");
+    let out = routes::lughac(&t.0, &["test", "r.la"], &[("LUGHA_LOCKDOWN", "report")]);
     let stdout = text(&out.stdout);
     // It wrote, then failed on purpose, so its report is shown.
     assert!(

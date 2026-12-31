@@ -1,8 +1,10 @@
 //! `lughac test` and a deadlock: the test fails with the runtime's report
 //! under it, the test's own thread named after the test, not `main`.
 
+#[path = "common/routes.rs"]
+mod routes;
+
 use std::path::PathBuf;
-use std::process::Command;
 
 /// A temporary folder holding `t.la`, removed on drop.
 struct Temp(PathBuf);
@@ -41,12 +43,7 @@ fun stuck(root: Scope) {
 #[test]
 fn a_deadlocked_test_fails_with_the_report() {
     let dir = Temp::with(SOURCE);
-    let out = Command::new(env!("CARGO_BIN_EXE_lughac"))
-        .args(["test", "t.la"])
-        .current_dir(&dir.0)
-        .env("HOME", &dir.0)
-        .output()
-        .expect("lughac runs");
+    let out = routes::lughac(&dir.0, &["test", "t.la"], &[]);
     assert_eq!(out.status.code(), Some(1));
     assert_eq!(
         String::from_utf8_lossy(&out.stdout),

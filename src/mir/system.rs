@@ -73,6 +73,10 @@ pub fn needs_system(program: &Program) -> Option<String> {
                     ..
                 } => Some(format!("a value held for C in `{}`", body.name)),
                 Terminator::Call {
+                    callee: Callee::Runtime(Op::TestSkip, _),
+                    ..
+                } => Some(format!("`skip` in `{}`", body.name)),
+                Terminator::Call {
                     callee: Callee::Extern { key, .. },
                     ..
                 } => Some(format!("a call of C's `{key}` in `{}`", body.name)),

@@ -54,3 +54,29 @@ fn only_an_export_taking_a_scope_keeps_cs_failures() {
     let spawning = bodies("fun work() {}\nfun main() { let _ = scope s { s.spawn(work()); }; }");
     assert!(!names(&spawning).contains(&keep), "{:?}", names(&spawning));
 }
+
+const TESTS: &str = "fun helper(): i64 = 2;\n\
+                     @test fun first() { assert_eq(helper(), 2); }\n\
+                     @test fun second(console: Console) { console.println(\"hi\"); }\n\
+                     @test fun skipped() { skip(\"not here\"); }\n\
+                     fun main() {}\n";
+
+#[test]
+fn a_test_executables_roots_are_its_tests_in_order_not_main() {
+    let program = crate::mir::test_util::tested(TESTS);
+    let names = names(&program);
+    assert_eq!(names[..3], ["first", "second", "skipped"], "{names:?}");
+    assert!(!names.contains(&"main"), "{names:?}");
+    assert!(names.contains(&"helper"), "{names:?}");
+    // A test's capabilities are made by the makers its entry calls.
+    assert!(names.contains(&"$prelude.$console"), "{names:?}");
+}
+
+#[test]
+fn skip_ends_a_test_through_the_runtime_and_needs_the_system() {
+    let program = crate::mir::test_util::tested(TESTS);
+    let printed = print(&program);
+    assert!(printed.contains("rt.test_skip("), "{printed}");
+    let reason = needs_system(&program).expect("skipping talks to the test runner");
+    assert_eq!(reason, "`skip` in `skipped`");
+}

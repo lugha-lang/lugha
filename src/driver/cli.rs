@@ -187,6 +187,9 @@ pub(super) enum Command {
         /// Run plain tests with ready tasks picked at random from SEED (drawn if not given)
         #[arg(long, value_name = "SEED", num_args = 0..=1, require_equals = true)]
         shuffle: Option<Option<u64>>,
+        /// Experimental: compile from the mid-level IR (`mir`) instead of the syntax tree
+        #[arg(long, value_enum, default_value = "ast")]
+        via: Via,
     },
     /// Explain an error or warning code, or list every code
     Explain {

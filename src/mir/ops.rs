@@ -132,6 +132,9 @@ pub enum Op {
     /// `console.read_bytes()`: `()`, giving `Result<u8[], string>`:
     /// everything left on stdin.
     ReadBytes,
+    /// `skip(reason)` in a test: `(reason)`; the runtime ends the test
+    /// as skipped, so the call never returns.
+    TestSkip,
     /// The body ended: `(scope)`; waits for its tasks.
     ScopeEnd,
     /// The body is left early: `(scope)`; cancels its tasks, waits for
@@ -231,6 +234,7 @@ impl Op {
             Op::ShieldEnd => "shield_end",
             Op::ReadLine => "read_line",
             Op::ReadBytes => "read_bytes",
+            Op::TestSkip => "test_skip",
             Op::HeldPut => "held_put",
             Op::HeldGet => "held_get",
             Op::ShowEnter => "show_enter",

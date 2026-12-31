@@ -91,9 +91,22 @@ impl Lowerer<'_> {
                 Some(Ok(Some(Operand::Const(Const::Str(text)))))
             }
             ("swap", [a, b]) => Some(self.swap(a, b)),
+            ("skip", [reason]) if self.checked.tests.is_some() => Some(self.skip(call, reason)),
             ("read_line", []) => Some(self.raw_line(call)),
             _ => None,
         }
+    }
+
+    /// `skip(reason)`: the runtime ends the test as skipped, and control
+    /// never comes back.
+    fn skip(&mut self, call: &Expr, reason: &Expr) -> Value {
+        let Some(reason) = self.expr(reason)? else {
+            return Ok(None);
+        };
+        let at = call.span.start;
+        self.rt(super::Op::TestSkip, vec![reason], Ty::Unit, at);
+        self.terminate(super::Terminator::Unreachable);
+        Ok(None)
     }
 
     /// `to_string(x)`: a number's or `bool`'s text, the string itself, or

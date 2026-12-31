@@ -2,8 +2,11 @@
 //! executable: one build per group, files kept
 //! apart, a broken file reported alone, filters, shared constants.
 
+#[path = "common/routes.rs"]
+mod routes;
+
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// An empty temporary folder, removed on drop.
@@ -41,13 +44,9 @@ impl Drop for Temp {
     }
 }
 
+/// `lughac` in `cwd`; a `lughac test` is compared by both routes.
 fn lughac(cwd: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_lughac"))
-        .args(args)
-        .current_dir(cwd)
-        .env("HOME", cwd)
-        .output()
-        .expect("lughac runs")
+    routes::lughac(cwd, args, &[])
 }
 
 fn text(bytes: &[u8]) -> String {

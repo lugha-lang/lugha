@@ -94,8 +94,9 @@ pub(super) fn callables<'a>(units: &'a [Unit], checked: &Checked) -> HashMap<Str
                     }
                 }
                 // The prelude's functions too, lowered where reached:
-                // `$same`, which a derived `eq` calls on each field.
-                Item::Fun(f) if f.test.is_none() => {
+                // `$same`, which a derived `eq` calls on each field. A
+                // test is a function only in a test executable, its root.
+                Item::Fun(f) if f.test.is_none() || checked.tests.is_some() => {
                     let callable = Callable {
                         decl: f,
                         block: Vec::new(),

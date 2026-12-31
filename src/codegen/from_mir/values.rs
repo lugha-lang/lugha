@@ -151,7 +151,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
             Rvalue::Repeat(value, count, at) => self.repeat(value, (count, *at), dest),
             Rvalue::Len(place) => self.len(place),
             Rvalue::Pop(place, boxed) => self.pop(place, *boxed),
-            Rvalue::RefNew(value) => self.ref_new(value, dest),
+            Rvalue::RefNew(value, at) => self.ref_new(value, *at, dest),
             Rvalue::RefGet(r) => self.ref_get(r),
             Rvalue::WeakNew(r) => {
                 let Type::Ref(inner) = self.operand_type(r) else {

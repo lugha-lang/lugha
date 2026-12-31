@@ -14,6 +14,10 @@ use super::{test_json, update};
 use crate::codegen::{Cpu, OptLevel, Target};
 use crate::modules::{self, fetch::Mode};
 
+/// What test executables are built for: a CPU level, a target, and what
+/// the build adds (`--via`'s route among it).
+pub(super) type Machine = (Cpu, Target, crate::codegen::Instruments);
+
 /// A test of a built executable: its key (what `LUGHA_TEST` names), its
 /// name's line and column in its file, and whether it is an integration test.
 pub(super) type Listed = (String, usize, usize, bool);
@@ -52,12 +56,12 @@ pub(super) fn groups(files: &[PathBuf]) -> Vec<Vec<usize>> {
 }
 
 /// Checks and builds the files `members` of `files` into the executable
-/// `exe` for `machine` (a CPU level and a target), reporting a broken file alone.
+/// `exe` for `machine`, reporting a broken file alone.
 pub(super) fn build_group(
     files: &[PathBuf],
     members: &[usize],
     exe: &Path,
-    machine: (Cpu, Target),
+    machine: Machine,
 ) -> GroupResult {
     let mut result = GroupResult {
         built: Vec::new(),
@@ -92,16 +96,8 @@ pub(super) fn build_group(
         .map(|c| c.integration.clone())
         .unwrap_or_default();
     if !keys.is_empty()
-        && let Err(failure) = pipeline::build(
-            &front,
-            (
-                OptLevel::O0,
-                machine.0,
-                machine.1,
-                super::cli::instruments_from_env(),
-            ),
-            exe,
-        )
+        && let Err(failure) =
+            pipeline::build(&front, (OptLevel::O0, machine.0, machine.1, machine.2), exe)
     {
         result.failures.push(counted(failure, members.len()));
         return result;
@@ -129,7 +125,7 @@ pub(super) fn build_group(
 fn apart(
     files: &[PathBuf],
     members: &[usize],
-    (exe, machine): (&Path, (Cpu, Target)),
+    (exe, machine): (&Path, Machine),
     (source, diagnostics): (Source, Vec<crate::diagnostic::Diagnostic>),
 ) -> GroupResult {
     let mut failures = Vec::new();
@@ -174,7 +170,7 @@ fn counted(failure: Failure, files: usize) -> (Failure, usize) {
 
 /// Checks `file` for tests and builds its test executable at `exe`; returns
 /// its tests in declaration order, each with its name's line and column.
-fn build(file: &Path, exe: &Path, machine: (Cpu, Target)) -> Result<Vec<Listed>, Failure> {
+fn build(file: &Path, exe: &Path, machine: Machine) -> Result<Vec<Listed>, Failure> {
     let front = pipeline::front_tests(file, MODE)?;
     let tests = front
         .checked
@@ -187,16 +183,7 @@ fn build(file: &Path, exe: &Path, machine: (Cpu, Target)) -> Result<Vec<Listed>,
         .map(|c| c.integration.clone())
         .unwrap_or_default();
     if !tests.is_empty() {
-        pipeline::build(
-            &front,
-            (
-                OptLevel::O0,
-                machine.0,
-                machine.1,
-                super::cli::instruments_from_env(),
-            ),
-            exe,
-        )?;
+        pipeline::build(&front, (OptLevel::O0, machine.0, machine.1, machine.2), exe)?;
     }
     // Positions from the main file's own text (offset 0 in the source map).
     let text = &front.source.main().text;

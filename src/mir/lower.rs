@@ -26,7 +26,7 @@ pub fn lower(
 ) -> Result<super::Program, Unsupported> {
     let funs = super::lower_calls::callables(units, checked);
     let externs = super::lower_externs::externs(units);
-    let roots = super::lower_roots::roots(units, &funs)?;
+    let roots = super::lower_roots::roots(units, &funs, checked)?;
     // Constants first, in the order they are computed.
     let (mut bodies, called, mut tables) =
         super::lower_consts::const_bodies(units, checked, (&funs, &externs), sources)?;
@@ -81,7 +81,13 @@ pub fn lower(
             ));
         }
         if roots.contains(&key) {
-            lowerer.root_needs(decl, &body, key == "main")?;
+            let entry = if checked.tests.is_some() {
+                let integration = checked.integration.contains(&key);
+                Some(crate::check::Entry::Test { integration })
+            } else {
+                (key == "main").then_some(crate::check::Entry::Main)
+            };
+            lowerer.root_needs(decl, &body, entry)?;
         }
         let owning = lowerer.owning.into_iter().map(|i| (i, true));
         for ((key, args), own) in lowerer.called.into_iter().map(|i| (i, false)).chain(owning) {

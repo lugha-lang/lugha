@@ -44,7 +44,7 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
             let text = super::interp_format::format(heap, &value, of, spec)?;
             Ok(heap.alloc(Contents::Text(Rc::from(text))))
         }
-        Rvalue::RefNew(a) => {
+        Rvalue::RefNew(a, _) => {
             let value = read(frame, heap, a)?;
             Ok(heap.new_cell(value))
         }

@@ -88,7 +88,7 @@ fn rvalue_may_panic(rvalue: &Rvalue) -> bool {
         | Rvalue::Address(a)
         | Rvalue::ViewArray(a)
         | Rvalue::ToFloat(a, _)
-        | Rvalue::RefNew(a)
+        | Rvalue::RefNew(a, _)
         | Rvalue::RefGet(a)
         | Rvalue::Format(a, ..)
         | Rvalue::WeakNew(a)
@@ -141,7 +141,7 @@ fn moved(rvalue: &Rvalue) -> Vec<Local> {
         | Rvalue::Closure(_, a)
         | Rvalue::Box(a, _)
         | Rvalue::Upcast(a, _)
-        | Rvalue::RefNew(a) => vec![a],
+        | Rvalue::RefNew(a, _) => vec![a],
         Rvalue::Aggregate(_, operands) => operands.iter().collect(),
         _ => Vec::new(),
     };

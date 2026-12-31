@@ -149,9 +149,15 @@ impl<'ctx> Emitter<'_, 'ctx> {
         }
     }
 
-    /// `Ref.new(v)`: a new box holding `v`, holder and all, laid out and
-    /// visited as codegen's, so the cycle collector sees it.
-    pub(super) fn ref_new(&mut self, value: &Operand, ty: &Type) -> BasicValueEnum<'ctx> {
+    /// `Ref.new(v)`, written at `at`: a new box holding `v`, holder and
+    /// all, laid out and visited as codegen's, so the cycle collector sees
+    /// it and a report of cycles names where it was made.
+    pub(super) fn ref_new(
+        &mut self,
+        value: &Operand,
+        at: usize,
+        ty: &Type,
+    ) -> BasicValueEnum<'ctx> {
         let Type::Ref(inner) = ty else {
             unreachable!("`Ref.new` makes a `Ref`")
         };
@@ -159,7 +165,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
         let size = (self.l.context.i64_type()).const_int(self.l.box_size(inner), false);
         let drop = self.l.rc_ref_box_drop(inner);
         let box_ptr = if self.l.cycle_prone(inner) {
-            self.l.new_cell(size, drop, 0)
+            self.l.new_cell(size, drop, at)
         } else {
             self.l.new_object(size, drop, "box")
         };

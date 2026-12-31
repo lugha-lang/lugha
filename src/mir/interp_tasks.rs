@@ -480,6 +480,8 @@ impl<'a> Run<'a, '_> {
             Op::HeldPut | Op::HeldGet => Err(Stop::Bug(
                 "a value held for C reached the interpreter".into(),
             )),
+            // Only a test executable skips, and it is compiled, never run here.
+            Op::TestSkip => Err(Stop::Bug("`skip` reached the interpreter".into())),
             _ => self.chan_op(op, args, dest, next, again),
         }
     }
