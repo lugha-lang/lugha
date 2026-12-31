@@ -38,8 +38,8 @@ fn in_statement(statement: &Statement, types: &Types) -> Option<String> {
         Statement::Assign(place, rvalue) => written(place).or_else(|| in_rvalue(rvalue, types)),
         Statement::Retain(place) | Statement::Release(place) => in_place(place),
         Statement::ReleaseExcept(_, place) => in_place(place),
-        Statement::Push(place, value) => written(place).or_else(|| in_operand(value)),
-        Statement::Clear(place) => written(place),
+        Statement::Push(place, value, _) => written(place).or_else(|| in_operand(value)),
+        Statement::Clear(place, _) => written(place),
         Statement::Swap(a, b) => written(a).or_else(|| written(b)),
         Statement::Set(place, value) => in_place(place).or_else(|| in_operand(value)),
     }
@@ -62,7 +62,7 @@ fn in_rvalue(rvalue: &Rvalue, types: &Types) -> Option<String> {
         }
         Rvalue::Repeat(a, b, _) => in_operand(a).or_else(|| in_operand(b)),
         Rvalue::Len(place) => in_place(place),
-        Rvalue::Pop(place, _) => written(place),
+        Rvalue::Pop(place, _, _) => written(place),
         Rvalue::RefNew(a, _) | Rvalue::RefGet(a) | Rvalue::WeakNew(a) | Rvalue::WeakGet(a) => {
             in_operand(a)
         }
@@ -161,7 +161,7 @@ fn in_terminator(terminator: &Terminator) -> Option<String> {
                 Callee::Extern { .. } => None,
                 Callee::Value(place) => in_place(place),
                 Callee::Runtime(op, _) => in_op(op),
-                Callee::Dynamic(_) => None,
+                Callee::Dynamic(..) => None,
             };
             gap.or_else(|| (mutable.iter()).find_map(|i| lent(args, *i)))
                 .or_else(|| args.iter().find_map(in_operand))

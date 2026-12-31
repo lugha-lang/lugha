@@ -74,7 +74,7 @@ mod verify_own;
 pub use hoist::{Hoist, hoists};
 pub use interp::{Stop, run};
 pub use interp_input::{Counts, Input};
-pub use lower::lower;
+pub use lower::{PLACE, lower};
 pub use lower_externs::written_kinds;
 pub use ops::{Arm, Deadline, Op};
 pub use print::print;
@@ -239,11 +239,12 @@ pub enum Statement {
     /// being counted; the local holds nothing after.
     ReleaseExcept(Local, Place),
     /// `xs.push(v)`: the array at the place, made unique, gets `v` at its
-    /// end, holder and all.
-    Push(Place, Operand),
+    /// end, holder and all. The offset is the place's, where a copy made
+    /// to write it is reported.
+    Push(Place, Operand, usize),
     /// `xs.clear()`: the array at the place, made unique, lets go of every
-    /// element.
-    Clear(Place),
+    /// element; the offset as `Push`'s.
+    Clear(Place, usize),
     /// `swap(a, b)`: the two places, each made unique, exchange values.
     Swap(Place, Place),
     /// `r.set(v)`: the box the place holds, shared and never copied, gets
@@ -265,8 +266,9 @@ pub enum Projection {
     /// printing (`x`, or `0` for a tuple).
     Field { index: u32, name: String },
     /// An array's element at the index a local holds; out of bounds panics,
-    /// at the offset given, its `[`'s.
-    Index(Local, usize),
+    /// at the first offset given, its `[`'s. The second is where the
+    /// indexed array starts, where a copy made to write it is reported.
+    Index(Local, usize, usize),
     /// Payload `index` of `variant`, read only where a test chose it;
     /// `boxed` when the slot leads back to its enum and so lives in a
     /// counted box of its own.
@@ -323,7 +325,7 @@ pub enum Callee {
     Runtime(Op, usize),
     /// Method `name` of the interface value that is the first argument:
     /// the body its table names, called with the value inside as `self`.
-    Dynamic(String),
+    Dynamic(String, usize),
     /// A C function, by its `extern fun`'s key, each argument a plain
     /// value it borrows for the call; `at` is each argument's source
     /// offset, where a C integer too wide for C's type panics.

@@ -72,8 +72,13 @@ impl<'ctx> Emitter<'_, 'ctx> {
 
     /// `xs.pop()`: the array made the writer's own, its last element moved
     /// out as `Some`, or `None`.
-    pub(super) fn pop(&mut self, place: &Place, boxed: bool) -> BasicValueEnum<'ctx> {
-        let (at, ty) = self.own_array(place);
+    pub(super) fn pop(
+        &mut self,
+        place: &Place,
+        boxed: bool,
+        written: usize,
+    ) -> BasicValueEnum<'ctx> {
+        let (at, ty) = self.own_array(place, written);
         let element = element_of(&ty);
         let option = Type::Option(Box::new(element.clone()));
         assert_eq!(
@@ -85,26 +90,26 @@ impl<'ctx> Emitter<'_, 'ctx> {
     }
 
     /// `xs.push(v)`: `v` first, then the array made the writer's own.
-    pub(super) fn push(&mut self, place: &Place, value: &Operand) {
+    pub(super) fn push(&mut self, place: &Place, value: &Operand, written: usize) {
         let value = self.operand(value);
-        let (at, ty) = self.own_array(place);
+        let (at, ty) = self.own_array(place, written);
         self.l.push(at, &element_of(&ty), value);
     }
 
     /// Where the array `place` holds is, made the writer's own: every
-    /// array on the way to it, then it.
-    fn own_array(&mut self, place: &Place) -> (PointerValue<'ctx>, Type) {
+    /// array on the way to it, then it. A copy is reported at `written`.
+    fn own_array(&mut self, place: &Place, written: usize) -> (PointerValue<'ctx>, Type) {
         let (at, ty, _) = self.address_for(place, Mode::Write);
-        self.l.own(at, &ty, 0);
+        self.l.own(at, &ty, written);
         (at, ty)
     }
 
     /// `xs.clear()`: the array made the writer's own lets go of every
     /// element.
-    pub(super) fn clear(&mut self, place: &Place) {
+    pub(super) fn clear(&mut self, place: &Place, written: usize) {
         let (at, ty, _) = self.address_for(place, Mode::Write);
         let element = element_of(&ty);
-        let array = self.l.own(at, &ty, 0);
+        let array = self.l.own(at, &ty, written);
         if self.l.counted(&element) {
             let len = self.l.length(array);
             let size = self.l.element_size(&element);

@@ -117,6 +117,7 @@ impl<'ctx> Lowerer<'ctx> {
             located: checked.located.clone(),
             located_functions: std::collections::HashSet::new(),
             location: None,
+            copy_place: None,
         }
     }
 

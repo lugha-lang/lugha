@@ -121,10 +121,10 @@ impl Rule<'_, '_> {
                     self.read_all(place_reads(place))?;
                     self.let_go(*local, "released")?;
                 }
-                Statement::Release(place) | Statement::Clear(place) => {
+                Statement::Release(place) | Statement::Clear(place, _) => {
                     self.read_all(place_reads(place))?
                 }
-                Statement::Push(place, value) | Statement::Set(place, value) => {
+                Statement::Push(place, value, _) | Statement::Set(place, value) => {
                     self.operand(value)?;
                     self.read_all(place_reads(place))?;
                 }
@@ -276,7 +276,7 @@ impl Rule<'_, '_> {
                 self.operand(b)?;
                 self.operand(c)
             }
-            Rvalue::Pop(place, _) => self.read_all(place_reads(place)),
+            Rvalue::Pop(place, _, _) => self.read_all(place_reads(place)),
             Rvalue::Binary(_, _, a, b, _)
             | Rvalue::Repeat(a, b, _)
             | Rvalue::Concat(a, b)

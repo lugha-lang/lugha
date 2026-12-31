@@ -8,19 +8,25 @@ use std::process::{Command, Output};
 
 use cli::{TempDir, text};
 
-/// Runs `main.la` (with `extra` files beside it) through `lughac run`, the
-/// report on when `report`.
+/// Runs `main.la` through `lughac run`, the report on when `report`, by
+/// each route: both must report the same copies at the same places.
 fn run(main: &str, report: bool) -> Output {
     let dir = TempDir::with(&[("main.la", main.as_bytes())]);
-    let mut command = Command::new(env!("CARGO_BIN_EXE_lughac"));
-    command
-        .args(["run", "main.la"])
-        .current_dir(&dir.0)
-        .env_remove("LUGHA_COPY_REPORT");
-    if report {
-        command.env("LUGHA_COPY_REPORT", "1");
-    }
-    command.output().expect("lughac runs")
+    let by = |via: &str| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_lughac"));
+        command
+            .args(["run", via, "main.la"])
+            .current_dir(&dir.0)
+            .env_remove("LUGHA_COPY_REPORT");
+        if report {
+            command.env("LUGHA_COPY_REPORT", "1");
+        }
+        command.output().expect("lughac runs")
+    };
+    let (mir, ast) = (by("--via=mir"), by("--via=ast"));
+    let seen = |o: &Output| (o.status.code(), text(&o.stdout), text(&o.stderr));
+    assert_eq!(seen(&mir), seen(&ast), "the MIR's route, then the old one");
+    mir
 }
 
 const LEDGER: &str = "struct Ledger { records: i64[] }
@@ -132,11 +138,14 @@ fun main(console: Console) {
 
 #[test]
 fn more_than_twenty_places_list_twenty_and_a_count() {
-    let mut main = String::from("fun main(console: Console) {\n    let mut xs = [1, 2];\n");
+    let mut main = String::from(
+        "fun main(console: Console) {\n    let mut xs = [1, 2];\n    let mut seen = 0;\n",
+    );
+    // `k` read after the write, so it still shares `xs` there.
     for _ in 0..22 {
-        main.push_str("    let k = xs;\n    xs[0] = k[1];\n");
+        main.push_str("    let k = xs;\n    xs[0] = k[1];\n    seen += k[0];\n");
     }
-    main.push_str("    console.println(xs[0]);\n}\n");
+    main.push_str("    console.println(xs[0] + seen);\n}\n");
     let out = run(&main, true);
     let report = text(&out.stderr);
     assert!(

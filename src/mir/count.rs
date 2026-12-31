@@ -346,10 +346,10 @@ impl Pass<'_, '_> {
                 dst.projection.is_empty(),
                 stored_operands(rvalue),
             ),
-            Statement::Push(place, value) | Statement::Set(place, value) => {
+            Statement::Push(place, value, _) | Statement::Set(place, value) => {
                 (place.local, false, vec![value])
             }
-            Statement::Clear(place) => (place.local, false, Vec::new()),
+            Statement::Clear(place, _) => (place.local, false, Vec::new()),
             // A swap exchanges what two places hold: no holder changes.
             Statement::Retain(_)
             | Statement::Release(_)

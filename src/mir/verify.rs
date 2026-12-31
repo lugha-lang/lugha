@@ -146,11 +146,11 @@ fn assigned_before_read(body: &Body) -> Result<(), Invalid> {
                 Statement::Retain(place)
                 | Statement::Release(place)
                 | Statement::ReleaseExcept(_, place)
-                | Statement::Clear(place) => {
+                | Statement::Clear(place, _) => {
                     place_reads(place).try_for_each(|l| check(&have, l))?;
                     continue;
                 }
-                Statement::Push(place, value) | Statement::Set(place, value) => {
+                Statement::Push(place, value, _) | Statement::Set(place, value) => {
                     locals(value)
                         .chain(place_reads(place))
                         .try_for_each(|l| check(&have, l))?;
@@ -414,7 +414,7 @@ mod tests {
     #[test]
     fn a_dynamic_call_reading_an_unassigned_local_is_rejected() {
         let call = Terminator::Call {
-            callee: crate::mir::Callee::Dynamic("area".into()),
+            callee: crate::mir::Callee::Dynamic("area".into(), 0),
             args: vec![Operand::local(Local(2))],
             dest: Local(0),
             next: BlockId(1),

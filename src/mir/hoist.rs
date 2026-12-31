@@ -166,9 +166,9 @@ fn written(block: &Block) -> Vec<&Place> {
     let mut places = Vec::new();
     for statement in &block.statements {
         match statement {
-            Statement::Assign(place, _) | Statement::Push(place, _) | Statement::Clear(place) => {
-                places.push(place)
-            }
+            Statement::Assign(place, _)
+            | Statement::Push(place, _, _)
+            | Statement::Clear(place, _) => places.push(place),
             Statement::Swap(a, b) => places.extend([a, b]),
             _ => {}
         }
@@ -189,7 +189,7 @@ fn array_path(place: &Place) -> Option<(Place, usize)> {
     for (n, step) in place.projection.iter().enumerate() {
         match step {
             Projection::Field { .. } => {}
-            Projection::Index(_, at) => {
+            Projection::Index(_, at, _) => {
                 let path = Place {
                     local: place.local,
                     projection: place.projection[..n].to_vec(),
@@ -244,15 +244,15 @@ fn keeps(block: &Block, array: &Place) -> bool {
         Statement::Assign(place, rvalue) => {
             parts_only(place)
                 && match rvalue {
-                    Rvalue::Len(p) | Rvalue::Pop(p, _) => whole_ok(p),
+                    Rvalue::Len(p) | Rvalue::Pop(p, _, _) => whole_ok(p),
                     other => super::reads::rvalue_operands(other).into_iter().all(read),
                 }
         }
         Statement::Retain(p) | Statement::Release(p) => parts_only(p),
         Statement::Swap(a, b) => parts_only(a) && parts_only(b),
         Statement::ReleaseExcept(l, p) => *l != array.local && parts_only(p),
-        Statement::Push(p, value) => whole_ok(p) && read(value),
-        Statement::Clear(p) => whole_ok(p),
+        Statement::Push(p, value, _) => whole_ok(p) && read(value),
+        Statement::Clear(p, _) => whole_ok(p),
         Statement::Set(p, value) => parts_only(p) && read(value),
     });
     statements

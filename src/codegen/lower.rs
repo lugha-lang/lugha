@@ -197,6 +197,9 @@ pub(super) struct Lowerer<'ctx> {
     pub(super) located_functions: std::collections::HashSet<FunctionValue<'ctx>>,
     /// The marked function being lowered, with its place parameters.
     pub(super) location: Option<(FunctionValue<'ctx>, [BasicValueEnum<'ctx>; 3])>,
+    /// In a body built from the MIR that takes its caller's place, that
+    /// place as the MIR passes it, one string: where its copies are noted.
+    pub(super) copy_place: Option<BasicValueEnum<'ctx>>,
 }
 
 /// Lowers a checked program of modules into one verified LLVM module for `target`.

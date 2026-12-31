@@ -34,7 +34,8 @@ pub enum Rvalue {
     Debug(Operand, Ty, Shapes),
     /// `xs.pop()`: the last element taken out of the array at the place,
     /// made unique, as `Some`, or `None`; `true` when `Some` boxes its slot.
-    Pop(Place, bool),
+    /// The offset is the place's, where a copy made to write it is reported.
+    Pop(Place, bool, usize),
     /// A number's built-in method on the operands, the receiver first, whose
     /// type is given: `x.truncate<u8>()`, `a.wrapping_add(b)`. A
     /// conversion out of range panics at the offset given, the method's.

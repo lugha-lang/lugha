@@ -82,7 +82,7 @@ impl Lowerer<'_> {
         self.enter(inside);
         self.scopes.push(Vec::new());
         let each = self.local(element, Some(var.name.clone()));
-        let at = Place::local(items).project(Projection::Index(counter, 0));
+        let at = Place::local(items).project(Projection::Index(counter, 0, 0));
         self.assign_local(each, Rvalue::Use(Operand::Place(at)));
         self.bind(&var.name, each);
         let looped = self.in_loop(label, step, exit, None, body);
@@ -134,7 +134,7 @@ impl Lowerer<'_> {
         let element = self.concrete(element);
         let ty = self.checked_ty(iterated);
         let callee = match &ty {
-            Type::Interface(..) => Callee::Dynamic("next".to_string()),
+            Type::Interface(..) => Callee::Dynamic("next".to_string(), iterated.span.start),
             Type::Struct(owner, targs) | Type::Enum(owner, targs) => {
                 let own = format!("{owner}.next");
                 let (key, args) =

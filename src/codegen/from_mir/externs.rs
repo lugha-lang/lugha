@@ -46,8 +46,8 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 // A `mut` array is made unique first, so no copy of it sees
                 // what C writes.
                 (CParam::Elements { mutable: true }, Operand::Place(place)) => {
-                    let (at, ty, _) = self.address_for(place, Mode::Write);
-                    let array = self.l.own(at, &ty, 0);
+                    let (slot, ty, _) = self.address_for(place, Mode::Write);
+                    let array = self.l.own(slot, &ty, at.start);
                     self.l.first_element(array, &ty).into()
                 }
                 (CParam::Elements { .. }, _) => {

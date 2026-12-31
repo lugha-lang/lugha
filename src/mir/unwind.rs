@@ -20,8 +20,8 @@ pub fn may_panic(statement: &Statement) -> bool {
         Statement::Retain(place)
         | Statement::Release(place)
         | Statement::ReleaseExcept(_, place)
-        | Statement::Clear(place) => indexes(place),
-        Statement::Push(place, value) | Statement::Set(place, value) => {
+        | Statement::Clear(place, _) => indexes(place),
+        Statement::Push(place, value, _) | Statement::Set(place, value) => {
             indexes(place) || matches!(value, Operand::Place(p) if indexes(p))
         }
         Statement::Swap(a, b) => indexes(a) || indexes(b),
@@ -93,7 +93,7 @@ fn rvalue_may_panic(rvalue: &Rvalue) -> bool {
         | Rvalue::Format(a, ..)
         | Rvalue::WeakNew(a)
         | Rvalue::WeakGet(a) => operand(a),
-        Rvalue::Len(place) | Rvalue::Pop(place, _) => indexes(place),
+        Rvalue::Len(place) | Rvalue::Pop(place, _, _) => indexes(place),
         // Every constant was computed before `main` started.
         Rvalue::Global(_) | Rvalue::HashKey(_) => false,
     }
@@ -122,14 +122,14 @@ pub(super) fn step_held(statement: &Statement, owned: impl Fn(Local) -> bool, he
             held[place.local.0 as usize] = false;
         }
         Statement::ReleaseExcept(local, _) => held[local.0 as usize] = false,
-        Statement::Push(_, Operand::Move(local)) | Statement::Set(_, Operand::Move(local)) => {
+        Statement::Push(_, Operand::Move(local), _) | Statement::Set(_, Operand::Move(local)) => {
             held[local.0 as usize] = false
         }
         Statement::Retain(_)
         | Statement::Release(_)
         | Statement::Push(..)
         | Statement::Set(..)
-        | Statement::Clear(_)
+        | Statement::Clear(..)
         | Statement::Swap(..) => {}
     }
 }

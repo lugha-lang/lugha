@@ -75,34 +75,105 @@ static void copy_report_start(void) {
     }
 }
 
-/* A write at `file:line:col` copied `items` items, because what it wrote
- * had other holders. */
-void lugha_rt_copy_note(const char *file, int64_t line, int64_t col, int64_t items) {
-    if (!copy_reporting) {
-        return;
-    }
+/* Counts a copy of `items` items at the place `file` (its first `n`
+ * bytes), `line` and `col`. A new place keeps `file` itself when `keep`,
+ * else its own copy of those bytes. */
+static void copy_site_add(const char *file, size_t n, int64_t line, int64_t col, int64_t items,
+                          bool keep) {
     pthread_mutex_lock(&copy_sites_lock);
     /* Few places copy, and each copy already costs a clone: a scan is enough. */
     for (int64_t i = 0; i < copy_sites_len; i++) {
         CopySite *s = &copy_sites[i];
-        if (s->line == line && s->col == col && strcmp(s->file, file) == 0) {
+        if (s->line == line && s->col == col && strncmp(s->file, file, n) == 0 &&
+            s->file[n] == '\0') {
             s->count++;
             s->items += items;
             pthread_mutex_unlock(&copy_sites_lock);
             return;
         }
     }
+    const char *kept = file;
+    if (!keep) {
+        char *copy = malloc(n + 1);
+        if (copy == NULL) {
+            /* The report is an aid: without room, this place goes uncounted. */
+            pthread_mutex_unlock(&copy_sites_lock);
+            return;
+        }
+        memcpy(copy, file, n);
+        copy[n] = '\0';
+        kept = copy;
+    }
     if (copy_sites_len == copy_sites_cap) {
         int64_t cap = copy_sites_cap == 0 ? 16 : copy_sites_cap * 2;
         CopySite *grown = realloc(copy_sites, (size_t)cap * sizeof(CopySite));
         if (grown == NULL) {
-            /* The report is an aid: without room, this place goes uncounted. */
+            if (!keep) {
+                free((char *)kept);
+            }
             pthread_mutex_unlock(&copy_sites_lock);
             return;
         }
         copy_sites = grown;
         copy_sites_cap = cap;
     }
-    copy_sites[copy_sites_len++] = (CopySite){file, line, col, 1, items};
+    copy_sites[copy_sites_len++] = (CopySite){kept, line, col, 1, items};
     pthread_mutex_unlock(&copy_sites_lock);
+}
+
+/* A write at `file:line:col` copied `items` items, because what it wrote
+ * had other holders. */
+void lugha_rt_copy_note(const char *file, int64_t line, int64_t col, int64_t items) {
+    if (!copy_reporting) {
+        return;
+    }
+    copy_site_add(file, strlen(file), line, col, items, true);
+}
+
+/* The number written in `text`'s bytes from `from` to `to`, or -1 when
+ * they are not all digits. */
+static int64_t copy_place_number(const uint8_t *text, int64_t from, int64_t to) {
+    int64_t n = 0;
+    if (from >= to) {
+        return -1;
+    }
+    for (int64_t i = from; i < to; i++) {
+        if (text[i] < '0' || text[i] > '9') {
+            return -1;
+        }
+        n = n * 10 + (text[i] - '0');
+    }
+    return n;
+}
+
+/* As `lugha_rt_copy_note`, for a write inside a `@caller_location`
+ * function: the place is its caller's, as it was handed it, the text
+ * ` at file:line:col`. The file is read from the end, so one with a `:` in
+ * its name still splits right. */
+void lugha_rt_copy_note_at(const LughaString *place, int64_t items) {
+    if (!copy_reporting) {
+        return;
+    }
+    static const int64_t lead = 4; /* " at " */
+    const uint8_t *text = (const uint8_t *)place->bytes;
+    int64_t col_at = -1, line_at = -1;
+    for (int64_t i = place->len - 1; i >= lead; i--) {
+        if (text[i] == ':') {
+            if (col_at < 0) {
+                col_at = i;
+            } else {
+                line_at = i;
+                break;
+            }
+        }
+    }
+    if (line_at <= lead) {
+        return;
+    }
+    int64_t line = copy_place_number(text, line_at + 1, col_at);
+    int64_t col = copy_place_number(text, col_at + 1, place->len);
+    if (line < 0 || col < 0) {
+        return;
+    }
+    copy_site_add((const char *)text + lead, (size_t)(line_at - lead), line, col, items, false);
 }

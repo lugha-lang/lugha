@@ -74,6 +74,15 @@ pub(super) fn define<'ctx>(
     let pads = (body.blocks.iter())
         .any(|b| b.unwind.is_some())
         .then(|| Pads::new(l));
+    // A `@caller_location` body's last parameter is its caller's place.
+    let last = body.locals.get(body.params as usize);
+    l.copy_place = (body.params > 0
+        && last.and_then(|d| d.name.as_deref()) == Some(crate::mir::PLACE))
+    .then(|| {
+        function
+            .get_nth_param(body.params - 1)
+            .expect("declared with its parameters")
+    });
     let params = function.get_param_iter().zip(&slots[1..]).zip(&tys[1..]);
     for (i, ((param, slot), ty)) in (1..).zip(params) {
         if lent(i) {
@@ -153,8 +162,8 @@ impl<'ctx> Emitter<'_, 'ctx> {
             Statement::Retain(place) => self.count(place, RcOp::Retain),
             Statement::Release(place) => self.count(place, RcOp::Release),
             Statement::ReleaseExcept(local, place) => self.release_except(*local, place),
-            Statement::Push(place, value) => self.push(place, value),
-            Statement::Clear(place) => self.clear(place),
+            Statement::Push(place, value, at) => self.push(place, value, *at),
+            Statement::Clear(place, at) => self.clear(place, *at),
             Statement::Swap(a, b) => self.swap(a, b),
             Statement::Set(place, value) => self.ref_set(place, value),
         }
@@ -269,7 +278,9 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 return self.print(value, *newline, *stderr);
             }
             Callee::Value(place) => return self.call_value(place, args, mutable, dest),
-            Callee::Dynamic(method) => return self.call_dynamic(method, args, mutable, dest),
+            Callee::Dynamic(method, at) => {
+                return self.call_dynamic((method, *at), args, mutable, dest);
+            }
             Callee::Runtime(op, at) => return self.runtime_op(op, args, dest, *at),
             Callee::Extern { key, at } => return self.call_extern(key, at, args, dest),
         };
@@ -328,10 +339,11 @@ impl<'ctx> Emitter<'_, 'ctx> {
     /// A call of `method` through the interface value that is the first
     /// argument: its table's slot, called with the box, then the rest. A
     /// `mut self` receiver's box is made the caller's own first, copied
-    /// through its table when shared, as the MIR lends it.
+    /// through its table when shared, as the MIR lends it; a copy is
+    /// reported at `at`, where the receiver starts.
     fn call_dynamic(
         &mut self,
-        method: &str,
+        (method, at): (&str, usize),
         args: &[Operand],
         mutable: &[u32],
         dest: crate::mir::Local,
@@ -340,12 +352,12 @@ impl<'ctx> Emitter<'_, 'ctx> {
         let interface = self.operand_type(receiver);
         let pair = match (mutable.contains(&0), receiver) {
             (true, Operand::Place(place)) => {
-                let (at, ty, _) = self.address_for(place, Mode::Write);
+                let (slot, ty, _) = self.address_for(place, Mode::Write);
                 let pair = (self.l.builder)
-                    .build_load(llvm_type(self.l.context, &ty), at, "receiver")
+                    .build_load(llvm_type(self.l.context, &ty), slot, "receiver")
                     .expect(POSITIONED)
                     .into_struct_value();
-                self.l.rc_own_box(pair, (at, &ty, false), 0)
+                self.l.rc_own_box(pair, (slot, &ty, false), at)
             }
             _ => self.operand(receiver).into_struct_value(),
         };

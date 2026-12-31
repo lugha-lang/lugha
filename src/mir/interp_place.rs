@@ -44,7 +44,7 @@ pub(super) fn read_place(frame: &Frame, heap: &Heap, place: &Place) -> Result<Va
     for step in &place.projection {
         value = match (step, value) {
             (Projection::Field { index, .. }, Value::Parts(parts)) => &parts[*index as usize],
-            (Projection::Index(at, _), Value::Obj(r)) => match heap.get(*r)? {
+            (Projection::Index(at, ..), Value::Obj(r)) => match heap.get(*r)? {
                 Contents::Items(items) => {
                     let i = in_bounds(&frame.locals[at.0 as usize], items.len())?;
                     &items[i]
@@ -53,7 +53,7 @@ pub(super) fn read_place(frame: &Frame, heap: &Heap, place: &Place) -> Result<Va
                 Contents::Text(text) => return byte(frame, text, *at),
                 _ => return Err(bug(step, value)),
             },
-            (Projection::Index(at, _), Value::Str(text)) => return byte(frame, text, *at),
+            (Projection::Index(at, ..), Value::Str(text)) => return byte(frame, text, *at),
             (Projection::Capture { index, .. }, Value::Obj(r)) => match heap.get(*r)? {
                 Contents::Items(items) => &items[*index as usize],
                 _ => return Err(bug(step, value)),
@@ -177,7 +177,7 @@ fn slot<'a>(
                     path = vec![Step::Inner];
                 }
             }
-            Projection::Index(at, _) => {
+            Projection::Index(at, ..) => {
                 let r = enter(frame, heap, root, &path)?;
                 let len = match heap.get(r)? {
                     Contents::Items(items) => items.len(),

@@ -107,7 +107,7 @@ fn place(place: &Place) -> String {
             Projection::Field { name, .. } | Projection::Capture { name, .. } => {
                 out.push_str(&format!(".{name}"));
             }
-            Projection::Index(l, _) => out.push_str(&format!("[_{}]", l.0)),
+            Projection::Index(l, ..) => out.push_str(&format!("[_{}]", l.0)),
             Projection::Payload { variant, index, .. } => {
                 out.push_str(&format!(".{variant}.{index}"));
             }
@@ -158,9 +158,9 @@ fn statement(statement: &Statement) -> String {
         Statement::ReleaseExcept(local, at) => {
             return format!("release _{} except {}", local.0, place(at));
         }
-        Statement::Push(at, value) => return format!("push {}, {}", place(at), operand(value)),
+        Statement::Push(at, value, _) => return format!("push {}, {}", place(at), operand(value)),
         Statement::Set(at, value) => return format!("set {}, {}", place(at), operand(value)),
-        Statement::Clear(at) => return format!("clear {}", place(at)),
+        Statement::Clear(at, _) => return format!("clear {}", place(at)),
         Statement::Swap(a, b) => return format!("swap {}, {}", place(a), place(b)),
     };
     let value = match rvalue {
@@ -202,7 +202,7 @@ fn statement(statement: &Statement) -> String {
         Rvalue::Concat(a, b) => format!("concat {}, {}", operand(a), operand(b)),
         Rvalue::Text(of, _) => format!("text {}", operand(of)),
         Rvalue::Debug(of, ..) => format!("debug {}", operand(of)),
-        Rvalue::Pop(of, _) => format!("pop {}", place(of)),
+        Rvalue::Pop(of, _, _) => format!("pop {}", place(of)),
         Rvalue::Number(op, _, ops, _) => {
             let ops: Vec<String> = ops.iter().map(operand).collect();
             format!("{} {}", number(op), ops.join(", "))
@@ -318,7 +318,7 @@ fn terminator(terminator: &Terminator) -> String {
                 Callee::Value(at) => place(at),
                 Callee::Runtime(op, _) => op.name(),
                 Callee::Extern { key, .. } => format!("c.{key}"),
-                Callee::Dynamic(method) => {
+                Callee::Dynamic(method, _) => {
                     // The receiver before the method, as it was written.
                     let lent = if mutable.contains(&0) { "mut " } else { "" };
                     let receiver = args.first().map(operand).unwrap_or_default();

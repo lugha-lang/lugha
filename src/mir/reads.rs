@@ -26,8 +26,8 @@ pub(super) fn statement_reads(statement: &Statement) -> Vec<Local> {
         Statement::Retain(place)
         | Statement::Release(place)
         | Statement::ReleaseExcept(_, place)
-        | Statement::Clear(place) => place_reads(place).collect(),
-        Statement::Push(place, value) | Statement::Set(place, value) => {
+        | Statement::Clear(place, _) => place_reads(place).collect(),
+        Statement::Push(place, value, _) | Statement::Set(place, value) => {
             operand_reads(value).chain(place_reads(place)).collect()
         }
         Statement::Swap(a, b) => place_reads(a).chain(place_reads(b)).collect(),
@@ -63,7 +63,7 @@ pub(super) fn rvalue_reads(rvalue: &Rvalue) -> Vec<Local> {
             .chain(operand_reads(b))
             .chain(operand_reads(c))
             .collect(),
-        Rvalue::Pop(place, _) => place_reads(place).collect(),
+        Rvalue::Pop(place, _, _) => place_reads(place).collect(),
         Rvalue::Binary(_, _, a, b, _)
         | Rvalue::Repeat(a, b, _)
         | Rvalue::Concat(a, b)
@@ -97,7 +97,7 @@ pub(super) fn place_reads(place: &Place) -> impl Iterator<Item = Local> + '_ {
 /// The locals a place's indexes read.
 fn index_reads(place: &Place) -> impl Iterator<Item = Local> + '_ {
     place.projection.iter().filter_map(|step| match step {
-        Projection::Index(at, _) => Some(*at),
+        Projection::Index(at, ..) => Some(*at),
         _ => None,
     })
 }

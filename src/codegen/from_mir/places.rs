@@ -123,11 +123,11 @@ impl<'ctx> Emitter<'_, 'ctx> {
                     (boxed, inside.expect("the gap check found every type"))
                 }
                 // An element of C's memory, which nothing shares.
-                Projection::Index(i, open) if matches!(ty, Type::View(..)) => {
+                Projection::Index(i, open, _) if matches!(ty, Type::View(..)) => {
                     let index = self.index(*i);
                     self.view_element(at, &ty, index, *open)
                 }
-                Projection::Index(i, open) if ty == Type::String => {
+                Projection::Index(i, open, _) if ty == Type::String => {
                     // A string's byte, the last step: strings are never
                     // written, so nothing is copied.
                     let ptr = self.l.context.ptr_type(Default::default());
@@ -140,16 +140,16 @@ impl<'ctx> Emitter<'_, 'ctx> {
                     self.l.bounds_check(len, index, *open);
                     (self.l.byte_address(text, index), Type::U8)
                 }
-                Projection::Index(i, open) => {
+                Projection::Index(i, open, start) => {
                     let element = element_of(&ty);
                     let array = match mode {
-                        // A copy's place, for the copy report, is the `[`.
+                        // A copy is reported where the indexed array starts.
                         Mode::Write
                             if !(self.owned.iter()).any(|p| {
                                 p.local == place.local && p.projection[..] == place.projection[..n]
                             }) =>
                         {
-                            self.l.own(at, &ty, *open)
+                            self.l.own(at, &ty, *start)
                         }
                         Mode::Write => {
                             let ptr = self.l.context.ptr_type(Default::default());
@@ -217,7 +217,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
         let (at, ty, inside) = self.address_for(place, Mode::Write);
         // An element of C's memory one C's integer can't hold panics.
         let value = match (&ty, place.projection.last()) {
-            (Type::CInt(_), Some(Projection::Index(_, open))) => {
+            (Type::CInt(_), Some(Projection::Index(_, open, _))) => {
                 self.l
                     .c_int_out(value, &ty, crate::span::Span::new(*open, *open))
             }

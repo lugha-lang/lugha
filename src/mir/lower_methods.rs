@@ -173,16 +173,18 @@ impl Lowerer<'_> {
                 let Some(value) = self.expr(value)? else {
                     return Ok(None);
                 };
-                self.statement(Statement::Push(place, value));
+                self.statement(Statement::Push(place, value, base.span.start));
                 Ok(Some(unit()))
             }
             ("pop", []) => {
                 let boxed = self.boxed(&Type::Option(element.clone()), &element);
                 let ty = self.value_ty(call)?;
-                Ok(Some(self.temp(ty, Rvalue::Pop(place, boxed))))
+                Ok(Some(
+                    self.temp(ty, Rvalue::Pop(place, boxed, base.span.start)),
+                ))
             }
             ("clear", []) => {
-                self.statement(Statement::Clear(place));
+                self.statement(Statement::Clear(place, base.span.start));
                 Ok(Some(unit()))
             }
             _ => Err(unsupported("a method call", call.span)),

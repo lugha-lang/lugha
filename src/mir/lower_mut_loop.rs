@@ -55,7 +55,7 @@ impl Lowerer<'_> {
 
         self.enter(inside);
         self.scopes.push(Vec::new());
-        let element = items.project(Projection::Index(counter, 0));
+        let element = items.project(Projection::Index(counter, 0, 0));
         let depth = self.scopes.len() - 1;
         self.aliases.push((var.name.clone(), element, depth));
         let looped = self.in_loop(label, step, exit, None, body);

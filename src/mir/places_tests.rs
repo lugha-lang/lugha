@@ -18,7 +18,7 @@ const SRC: &str = "fun main(console: Console) {
 /// The offsets the places in `place` carry.
 fn in_place(place: &Place, out: &mut Vec<usize>) {
     for step in &place.projection {
-        if let Projection::Index(_, at) = step {
+        if let Projection::Index(_, at, _) = step {
             out.push(*at);
         }
     }

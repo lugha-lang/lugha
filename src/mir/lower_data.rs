@@ -278,9 +278,11 @@ impl Lowerer<'_> {
         let Some(at) = self.index_local(index)? else {
             return Ok(None);
         };
-        Ok(Some(Operand::Place(
-            place.project(Projection::Index(at, open)),
-        )))
+        Ok(Some(Operand::Place(place.project(Projection::Index(
+            at,
+            open,
+            base.span.start,
+        )))))
     }
 
     /// The place an assignment writes to: a local, a field of one, or an
@@ -316,7 +318,11 @@ impl Lowerer<'_> {
                 let Some(at) = self.index_local(index)? else {
                     return Ok(None);
                 };
-                Ok(Some(place.project(Projection::Index(at, open.start))))
+                Ok(Some(place.project(Projection::Index(
+                    at,
+                    open.start,
+                    base.span.start,
+                ))))
             }
             _ => Err(unsupported("an assignment to this place", expr.span)),
         }

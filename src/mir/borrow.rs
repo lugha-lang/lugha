@@ -88,9 +88,9 @@ fn lent(body: &Body, local: Local) -> bool {
 fn writes_into(statement: &Statement, local: Local) -> bool {
     match statement {
         Statement::Assign(place, rvalue) => {
-            place.local == local || matches!(rvalue, Rvalue::Pop(p, _) if p.local == local)
+            place.local == local || matches!(rvalue, Rvalue::Pop(p, _, _) if p.local == local)
         }
-        Statement::Push(place, _) | Statement::Set(place, _) | Statement::Clear(place) => {
+        Statement::Push(place, _, _) | Statement::Set(place, _) | Statement::Clear(place, _) => {
             place.local == local
         }
         Statement::Swap(a, b) => a.local == local || b.local == local,

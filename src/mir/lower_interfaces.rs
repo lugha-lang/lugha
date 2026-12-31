@@ -186,7 +186,12 @@ impl Lowerer<'_> {
             };
             operands.push(self.settle(value, &all[i + 1..], ty));
         }
-        self.finish_call(call, Callee::Dynamic(name.to_string()), operands, mutable)
+        self.finish_call(
+            call,
+            Callee::Dynamic(name.to_string(), receiver.span.start),
+            operands,
+            mutable,
+        )
     }
 
     /// `"{e}"` of an interface value whose interface extends `Display`:
@@ -209,7 +214,7 @@ impl Lowerer<'_> {
         self.fixed.insert(dest);
         let next = self.block();
         self.terminate(super::Terminator::Call {
-            callee: Callee::Dynamic("show".into()),
+            callee: Callee::Dynamic("show".into(), e.span.start),
             args: vec![value],
             dest,
             next,

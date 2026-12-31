@@ -67,6 +67,7 @@ fn a_push_into_a_local_holding_nothing_is_rejected() {
                 Statement::Push(
                     Place::local(Local(1)),
                     Operand::Const(Const::Str("x".into())),
+                    0,
                 ),
                 Statement::Assign(
                     Place::local(Local(0)),

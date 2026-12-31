@@ -202,7 +202,7 @@ pub(super) struct Lowerer<'a> {
 pub(super) const OWN: &str = ".$own";
 
 /// The name of a `@caller_location` function's hidden last parameter.
-pub(super) const PLACE: &str = "$place";
+pub const PLACE: &str = "$place";
 
 impl<'a> Lowerer<'a> {
     pub(super) fn new(
@@ -412,7 +412,7 @@ impl<'a> Lowerer<'a> {
     pub fn is_fixed(&self, place: &Place) -> bool {
         self.fixed.contains(&place.local)
             && place.projection.iter().all(|step| match step {
-                super::Projection::Index(at, _) => self.fixed.contains(at),
+                super::Projection::Index(at, ..) => self.fixed.contains(at),
                 _ => true,
             })
     }

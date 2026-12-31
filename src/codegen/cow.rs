@@ -83,6 +83,12 @@ impl<'ctx> Lowerer<'ctx> {
         if self.target.is_wasm() {
             return;
         }
+        if let Some(place) = self.copy_place {
+            let note = self.runtime("lugha_rt_copy_note_at", &[Type::String, Type::I64], None);
+            let args = [place.into(), items.into()];
+            self.builder.build_call(note, &args, "").expect(POSITIONED);
+            return;
+        }
         let [file, line, col] = self.place(at);
         let note = self.runtime(
             "lugha_rt_copy_note",

@@ -160,7 +160,8 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
                 .collect::<Result<Vec<_>, _>>()?;
             super::interp_numbers::number(op, of, &args)
         }
-        Rvalue::Pop(place, boxed) => match super::interp_place::items(frame, heap, place)?.pop() {
+        Rvalue::Pop(place, boxed, _) => match super::interp_place::items(frame, heap, place)?.pop()
+        {
             None => Ok(Value::Variant(0, Vec::new())),
             Some(last) if *boxed => Ok(Value::Variant(1, vec![heap.alloc(Contents::Boxed(last))])),
             Some(last) => Ok(Value::Variant(1, vec![last])),

@@ -195,7 +195,7 @@ impl<'a> Run<'a, '_> {
                     let value = take(top, heap, &Place::local(*local))?;
                     heap.release_except(value, &place.projection)?;
                 }
-                Statement::Push(place, value) => {
+                Statement::Push(place, value, _) => {
                     let value = read(top, heap, value)?;
                     items(top, heap, place)?.push(value);
                 }
@@ -209,7 +209,7 @@ impl<'a> Run<'a, '_> {
                     write(top, heap, a, second)?;
                     write(top, heap, b, first)?;
                 }
-                Statement::Clear(place) => {
+                Statement::Clear(place, _) => {
                     for item in std::mem::take(items(top, heap, place)?) {
                         heap.release(item)?;
                     }
@@ -251,7 +251,7 @@ impl<'a> Run<'a, '_> {
                 // and the value inside as `self`.
                 let mut dynamic = None;
                 for (i, arg) in args.iter().enumerate() {
-                    let through = i == 0 && matches!(callee, Callee::Dynamic(_));
+                    let through = i == 0 && matches!(callee, Callee::Dynamic(..));
                     if through {
                         let receiver = read(top, heap, arg)?;
                         dynamic = Some(super::interp_interfaces::inside(heap, &receiver)?);
@@ -280,14 +280,14 @@ impl<'a> Run<'a, '_> {
                         }
                         other => return Err(Stop::Bug(format!("a call of {other:?}"))),
                     },
-                    Callee::Dynamic(method) => {
+                    Callee::Dynamic(method, _) => {
                         let (table, _) = dynamic.expect("a dynamic call has a receiver");
                         Some(super::interp_interfaces::method(&table, method)?)
                     }
                     _ => None,
                 };
                 match callee {
-                    Callee::Value(_) | Callee::Fn(_) | Callee::Own { .. } | Callee::Dynamic(_) => {
+                    Callee::Value(_) | Callee::Fn(_) | Callee::Own { .. } | Callee::Dynamic(..) => {
                         let key = match (callee, &key) {
                             (Callee::Fn(key) | Callee::Own { name: key, .. }, _) => key.as_str(),
                             (_, Some(name)) => name,
