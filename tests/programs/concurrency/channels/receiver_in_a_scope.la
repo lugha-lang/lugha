@@ -1,0 +1,27 @@
+// A receiving end bound in a scope's body keeps its channel open to the
+// body's end, while the scope's tasks finish, even unread: a sender
+// sees `Sent`, not `Closed`.
+import std.task;
+
+fun later(tx: Sender<string>, console: Console) {
+    task.sleep(20);
+    match tx.try_send("late") {
+        .Sent => console.println("late: sent"),
+        .Full(_) => console.println("late: full"),
+        .Closed(_) => console.println("late: closed"),
+    }
+}
+
+fun main(console: Console) {
+    let r = scope s {
+        let (tx, rx) = Chan<string>.new(1);
+        match tx.try_send("now") {
+            .Sent => console.println("now: sent"),
+            .Full(_) => console.println("now: full"),
+            .Closed(_) => console.println("now: closed"),
+        }
+        let (tx2, rx2) = Chan<string>.new(1);
+        s.spawn(later(tx2, console));
+    };
+    console.println(r.is_ok());
+}

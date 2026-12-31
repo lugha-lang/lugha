@@ -165,6 +165,9 @@ impl Lowerer<'_> {
                     value => value,
                 };
                 self.rt(Op::ScopeEnd, vec![Operand::local(s)], Ty::Unit, close);
+                // A channel received from in the body stays open while its
+                // tasks finish, as a block's does to its end.
+                self.keep_receivers(self.scopes.len() - 1);
                 Ok(Some((value, tail)))
             }
             other => other,
