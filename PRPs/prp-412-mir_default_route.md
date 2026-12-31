@@ -75,10 +75,13 @@ The work goes in five steps, 0 to 4. Each step merges on its own once its branch
   1. lughac overflows its stack compiling the HTTP example (`skill/examples/notes-api.la`), likely behind the `http`, `tls`, `http_stream` and skill-example failures.
   2. `debug(...)` in a dependency still prints at `-O2`.
   3. The copy report names `main.la:1:1` for every write: the MIR drops the write's place.
-  4. Ctrl-C: a program is not cancelled at its next pause, nor unwound to exit 130.
-  5. The owner check (`LUGHA_RC_CHECK`) and the poisoned-cycle check fail on the cycle programs.
-  6. `?` boxing a converted error into an interface goes wrong on the failure path.
-  - Test-side fixes, on the flip branch: the runner passes `--via` to `lughac check`; tests reading the IR expect the old route's text (each checked: new text, or a real difference such as `lazy_std` compiling more than a program reaches); `runtime/cycles/strings_and_arrays` allocates 8 fewer objects.
+  4. ~~Ctrl-C~~: not a bug; the tests wait for a flushed line, which the flush fix gives.
+  5. ~~The owner and poisoned-cycle checks~~: not bugs; they saw only `strings_and_arrays`' count.
+  6. ~~`?` boxing~~: not a bug; the test looked for the old route's block name.
+  7. `console.flush()` did nothing; a scope body's unread receiver closed its channel early. Both fixed.
+  8. Symbol names break the spec's scheme (section 9): a method's `.` becomes `/` (`Stack<string>/tag<f64>`), the owning instance is `/push/$own`, a closure is `lugha_fn_main/0` (not `lugha_closure_`), and `lugha_mir_receive_` is a prefix the spec doesn't have. Fix: each MIR body records its function key and type arguments, and from_mir names it with codegen's own `symbol_of`, one rule for both routes. Behind the `modules`, `lazy_std`, `ordering` and `json` failures.
+  9. `include_bytes` builds its bytes into a new array at run time, not the one immortal read-only constant: lowered to that constant.
+  - Test-side fixes: the runner passes `--via` to `lughac check` (on the flip branch); the `?` test checks its property in either route's IR; `runtime/cycles/strings_and_arrays` prints a string, not a string array's debug form, whose objects the routes count differently.
 
 **Step 4. The flip.**
 - `Via`'s default becomes `Mir`, in `build`, `run` and `test`.
