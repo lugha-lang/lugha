@@ -217,7 +217,11 @@ impl Lowerer<'_> {
         if let Some(op) = self.checked.derive_calls.get(&call.id) {
             return self.derive_call(call, &op.clone(), args);
         }
-        if self.called_through_call(callee) {
+        // `f(x)` on a value with `call` is `f.call(x)`. The rewritten
+        // callee keeps the call's id, so its type is the call's result:
+        // the same id marks it as rewritten already, or a `call` giving
+        // back a struct would be rewritten again without end.
+        if callee.id != call.id && self.called_through_call(callee) {
             return self.call(call, &crate::check::through_call(call, callee), args);
         }
         if let Some(value) = self.float_from_bits(call, callee, args) {

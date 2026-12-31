@@ -1,0 +1,29 @@
+// A callable struct whose `call` returns a struct, an interface and an
+// enum: `f(x)` is `f.call(x)` whatever `call` gives back.
+struct Point { x: i64, y: i64 }
+
+struct Shift { by: i64 }
+
+impl fun(i64): Point for Shift {
+    fun call(self, x: i64): Point = Point { x: x + self.by, y: self.by };
+}
+
+struct Name { text: string }
+
+impl fun(i64): Display for Name {
+    fun call(self, n: i64): Display = "{self.text} {n}";
+}
+
+struct Half {}
+
+impl fun(i64): Option<i64> for Half {
+    fun call(self, n: i64): Option<i64> = if n % 2 == 0 { Some(n / 2) } else { None };
+}
+
+fun main(console: Console) {
+    let p = Shift { by: 3 }(4);
+    console.println("{p.x} {p.y}");
+    console.println(Name { text: "item" }(7));
+    console.println(Half {}(10).debug());
+    console.println(Half {}(3).debug());
+}
