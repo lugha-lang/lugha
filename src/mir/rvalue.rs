@@ -36,6 +36,10 @@ pub enum Rvalue {
     /// made unique, as `Some`, or `None`; `true` when `Some` boxes its slot.
     /// The offset is the place's, where a copy made to write it is reported.
     Pop(Place, bool, usize),
+    /// `include_bytes(…)`: the bytes the checker read, as a `u8[]`; in
+    /// compiled code one read-only object no count ever changes, so a
+    /// write copies it first.
+    Included(std::sync::Arc<[u8]>),
     /// A number's built-in method on the operands, the receiver first, whose
     /// type is given: `x.truncate<u8>()`, `a.wrapping_add(b)`. A
     /// conversion out of range panics at the offset given, the method's.

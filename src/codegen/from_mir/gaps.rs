@@ -54,7 +54,7 @@ fn in_rvalue(rvalue: &Rvalue, types: &Types) -> Option<String> {
             Aggregate::Variant { .. } | Aggregate::Array | Aggregate::Union { .. },
             parts,
         ) => parts.iter().find_map(in_operand),
-        Rvalue::Global(_) => None,
+        Rvalue::Global(_) | Rvalue::Included(_) => None,
         Rvalue::Box(a, _) | Rvalue::Holds(a, _) => in_operand(a),
         Rvalue::Number(_, _, args, _) => args.iter().find_map(in_operand),
         Rvalue::Debug(a, ty, shapes) => {

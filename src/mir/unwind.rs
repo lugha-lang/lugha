@@ -95,7 +95,7 @@ fn rvalue_may_panic(rvalue: &Rvalue) -> bool {
         | Rvalue::WeakGet(a) => operand(a),
         Rvalue::Len(place) | Rvalue::Pop(place, _, _) => indexes(place),
         // Every constant was computed before `main` started.
-        Rvalue::Global(_) | Rvalue::HashKey(_) => false,
+        Rvalue::Global(_) | Rvalue::Included(_) | Rvalue::HashKey(_) => false,
     }
 }
 

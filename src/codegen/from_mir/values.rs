@@ -208,6 +208,8 @@ impl<'ctx> Emitter<'_, 'ctx> {
                     .expect(POSITIONED)
                     .into()
             }
+            // Never counted: a write copies it first.
+            Rvalue::Included(bytes) => self.l.included_bytes(bytes).into(),
             // The reader's own holder: a frozen constant's count never
             // changes, but its retain is what codegen's copy does too.
             Rvalue::Global(key) => {

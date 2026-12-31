@@ -78,14 +78,9 @@ impl Lowerer<'_> {
                     bits: 8,
                     signed: false,
                 };
-                let bytes = (included.bytes.iter())
-                    .map(|b| Operand::Const(Const::Int(i128::from(*b), byte)))
-                    .collect();
                 let ty = Ty::Array(Box::new(Ty::Int(byte)));
-                Some(Ok(Some(self.temp(
-                    ty,
-                    Rvalue::Aggregate(super::Aggregate::Array, bytes),
-                ))))
+                let bytes = Rvalue::Included(included.bytes.clone());
+                Some(Ok(Some(self.temp(ty, bytes))))
             }
             ("include_str", [_]) => {
                 let included = self.checked.includes.get(&call.id)?;

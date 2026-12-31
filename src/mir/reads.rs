@@ -76,7 +76,7 @@ pub(super) fn rvalue_reads(rvalue: &Rvalue) -> Vec<Local> {
         }
         Rvalue::Closure(_, env) => operand_reads(env).collect(),
         Rvalue::Len(place) => place_reads(place).collect(),
-        Rvalue::Global(_) | Rvalue::HashKey(_) => Vec::new(),
+        Rvalue::Global(_) | Rvalue::Included(_) | Rvalue::HashKey(_) => Vec::new(),
     }
 }
 
@@ -167,6 +167,10 @@ pub(super) fn rvalue_operands(rvalue: &Rvalue) -> Vec<&Operand> {
         Rvalue::Aggregate(_, operands) | Rvalue::Number(_, _, operands, _) => {
             operands.iter().collect()
         }
-        Rvalue::Pop(..) | Rvalue::Len(_) | Rvalue::Global(_) | Rvalue::HashKey(_) => Vec::new(),
+        Rvalue::Pop(..)
+        | Rvalue::Len(_)
+        | Rvalue::Global(_)
+        | Rvalue::Included(_)
+        | Rvalue::HashKey(_) => Vec::new(),
     }
 }

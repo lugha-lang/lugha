@@ -60,6 +60,10 @@ pub(super) fn evaluate(frame: &mut Frame, heap: &mut Heap, rvalue: &Rvalue) -> R
             let weak = read(frame, heap, a)?;
             heap.weak_get(&weak)
         }
+        Rvalue::Included(bytes) => {
+            let items = bytes.iter().map(|b| Value::Int(i128::from(*b))).collect();
+            Ok(heap.alloc(Contents::Items(items)))
+        }
         // The reader gets a holder of its own.
         Rvalue::Global(key) => {
             let value = (heap.globals.get(key).cloned()).ok_or_else(|| {

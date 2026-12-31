@@ -1,0 +1,8 @@
+const B: u8[] = include_bytes("b.bin");
+fun main(console: Console) {
+    let mut a = include_bytes("b.bin");
+    a[0] = 120;
+    let mut c = B;
+    c.push(100);
+    console.println("{a.len} {a[0]} {B[0]} {c.len} {include_bytes("b.bin")[0]}");
+}

@@ -19,18 +19,23 @@ impl<'ctx> Lowerer<'ctx> {
             let text = std::str::from_utf8(&included.bytes).expect("checked: E0448 otherwise");
             return self.string_literal(text);
         }
-        // One global per file, however many calls name it.
-        let key = std::sync::Arc::as_ptr(&included.bytes) as *const u8 as usize;
+        self.included_bytes(&included.bytes)
+    }
+
+    /// A `u8[]` of `bytes`: a pointer to one read-only global per file,
+    /// however many calls name it.
+    pub(super) fn included_bytes(&mut self, bytes: &std::sync::Arc<[u8]>) -> PointerValue<'ctx> {
+        let key = std::sync::Arc::as_ptr(bytes) as *const u8 as usize;
         if let Some(&ptr) = self.include_globals.get(&key) {
             return ptr;
         }
         let i64_type = self.context.i64_type();
-        let len = included.bytes.len() as u64;
+        let len = bytes.len() as u64;
         let header = [
             i64_type.const_int(len, false).into(),
             // Full; an immortal count makes any write clone it first.
             i64_type.const_int(len, false).into(),
-            self.context.const_string(&included.bytes, false).into(),
+            self.context.const_string(bytes, false).into(),
         ];
         let header = self.immortal_header(header.to_vec());
         let value = self.context.const_struct(&header, false);

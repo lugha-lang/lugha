@@ -292,7 +292,7 @@ impl Rule<'_, '_> {
             }
             Rvalue::Closure(_, env) => self.operand(env),
             Rvalue::Len(place) => self.read_all(place_reads(place)),
-            Rvalue::Global(_) | Rvalue::HashKey(_) => Ok(()),
+            Rvalue::Global(_) | Rvalue::Included(_) | Rvalue::HashKey(_) => Ok(()),
         }
     }
 

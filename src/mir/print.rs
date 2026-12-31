@@ -169,6 +169,7 @@ fn statement(statement: &Statement) -> String {
         Rvalue::Aggregate(kind, ops) => aggregate(kind, ops),
         Rvalue::Closure(name, env) => format!("closure {name}({})", operand(env)),
         Rvalue::Global(key) => format!("global {key}"),
+        Rvalue::Included(bytes) => format!("included {} bytes", bytes.len()),
         Rvalue::ParseInt(a) => format!("parse_i64 {}", operand(a)),
         Rvalue::ParseFloat(a) => format!("parse_f64 {}", operand(a)),
         Rvalue::FromUtf8(a) => format!("string_from_utf8 {}", operand(a)),

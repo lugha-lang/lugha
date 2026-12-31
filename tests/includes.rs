@@ -218,13 +218,17 @@ fn the_bytes_are_a_read_only_global_marked_shared() {
         ),
         ("b.bin", "abc"),
     ]);
-    let out = lughac(&t.0, &["build", "main.la", "--emit=ir"]);
-    let ir = ran(&out);
-    // The object header (no visit function; an immortal count, so it is
-    // never written or freed and any task may read it), then len 3, cap 3
-    // and the bytes.
-    assert!(
-        ir.contains("private unnamed_addr constant { ptr, i64, i64, i64, [3 x i8] } { ptr null, i64 -9223372036854775808, i64 3, i64 3, [3 x i8] c\"abc\" }"),
-        "{ir}"
-    );
+    // Both routes, the one through the MIR too: the bytes are one constant,
+    // not an array built afresh on each use.
+    for via in ["--via=ast", "--via=mir"] {
+        let out = lughac(&t.0, &["build", "main.la", "--emit=ir", via]);
+        let ir = ran(&out);
+        // The object header (no visit function; an immortal count, so it is
+        // never written or freed and any task may read it), then len 3, cap
+        // 3 and the bytes.
+        assert!(
+            ir.contains("private unnamed_addr constant { ptr, i64, i64, i64, [3 x i8] } { ptr null, i64 -9223372036854775808, i64 3, i64 3, [3 x i8] c\"abc\" }"),
+            "{via}: {ir}"
+        );
+    }
 }
