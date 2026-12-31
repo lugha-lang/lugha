@@ -132,6 +132,8 @@ pub enum Op {
     /// `console.read_bytes()`: `()`, giving `Result<u8[], string>`:
     /// everything left on stdin.
     ReadBytes,
+    /// `console.flush()`: `()`; writes out what standard output holds.
+    Flush,
     /// `skip(reason)` in a test: `(reason)`; the runtime ends the test
     /// as skipped, so the call never returns.
     TestSkip,
@@ -234,6 +236,7 @@ impl Op {
             Op::ShieldEnd => "shield_end",
             Op::ReadLine => "read_line",
             Op::ReadBytes => "read_bytes",
+            Op::Flush => "flush",
             Op::TestSkip => "test_skip",
             Op::HeldPut => "held_put",
             Op::HeldGet => "held_get",

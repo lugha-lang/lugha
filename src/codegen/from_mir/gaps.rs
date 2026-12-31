@@ -189,6 +189,7 @@ fn in_op(op: &Op) -> Option<String> {
         | Op::ActorStop { .. }
         | Op::ReadLine
         | Op::ReadBytes
+        | Op::Flush
         | Op::TestSkip
         | Op::HeldPut
         | Op::HeldGet

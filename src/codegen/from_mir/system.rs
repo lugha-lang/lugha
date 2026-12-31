@@ -27,6 +27,10 @@ impl<'ctx> Emitter<'_, 'ctx> {
             }
             Op::ReadLine => self.l.read_line(ty),
             Op::ReadBytes => self.l.read_stdin_bytes(ty),
+            Op::Flush => {
+                self.l.rt("lugha_rt_flush", &[], None, &[]);
+                return None;
+            }
             // The runtime ends the test as skipped, naming where.
             Op::TestSkip => {
                 let reason = self.operand(&args[0]);

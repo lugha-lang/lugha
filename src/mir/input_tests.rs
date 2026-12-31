@@ -78,6 +78,15 @@ fn flush_writes_nothing_more_as_printing_goes_out_at_once() {
     assert_eq!(crate::mir::test_util::ran(src), ("ab\n".into(), 0));
 }
 
+/// A built program keeps standard output in a buffer when it is not a
+/// terminal, so the runtime is asked to write it out.
+#[test]
+fn flush_prints_as_a_runtime_call() {
+    let src = "fun main(console: Console) {\n    console.print(\"a\");\n    console.flush();\n}\n";
+    let printed = print(&bodies(src));
+    assert!(printed.contains("rt.flush()"), "in\n{printed}");
+}
+
 #[test]
 fn a_programs_own_console_is_called_through_its_table() {
     let src = "struct Quiet { n: i64 }\n\

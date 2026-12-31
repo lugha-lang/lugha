@@ -68,7 +68,10 @@ impl Lowerer<'_> {
                 self.value_ty(call)
                     .map(|ty| Some(self.rt(super::Op::ReadBytes, Vec::new(), ty, call.span.start))),
             ),
-            ("flush", []) => Some(Ok(Some(super::lower::unit()))),
+            ("flush", []) => {
+                let flushed = self.rt(super::Op::Flush, Vec::new(), Ty::Unit, call.span.start);
+                Some(Ok(Some(flushed)))
+            }
             ("include_bytes", [_]) => {
                 let included = self.checked.includes.get(&call.id)?;
                 let byte = super::IntTy {

@@ -36,6 +36,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
             Op::Os(_)
             | Op::ReadLine
             | Op::ReadBytes
+            | Op::Flush
             | Op::TestSkip
             | Op::HeldPut
             | Op::HeldGet
