@@ -100,3 +100,25 @@ fn a_box_whose_contents_print_in_lugha_is_held_on_the_runtimes_stack() {
         .expect("the box let go of");
     assert!(enter < own && own < leave, "{main}");
 }
+
+#[test]
+fn a_method_of_a_number_takes_self_by_pointer_and_is_its_tables_slot() {
+    let ir = ir("interface Twice { fun twice(self): i64; }\n\
+         impl Twice for i64 { fun twice(self): i64 = self * 2; }\n\
+         fun main(console: Console) { let t: Twice = 4; console.println(t.twice()); console.println(5.twice()); }");
+    // As the default build's: one function, the receiver a pointer to
+    // the value, the table's slot and the direct call's callee both.
+    assert!(
+        ir.contains("define i64 @\"lugha_fn_Twice@i64.twice\"(ptr %0)"),
+        "{ir}"
+    );
+    let table = (ir.lines())
+        .find(|l| l.starts_with("@lugha_vt_i64.Twice = "))
+        .expect("the table");
+    assert!(table.contains("@\"lugha_fn_Twice@i64.twice\""), "{table}");
+    assert!(!ir.contains("lugha_mir_receive"), "{ir}");
+    assert!(
+        function(&ir, "main").contains("call i64 @\"lugha_fn_Twice@i64.twice\"(ptr"),
+        "{ir}"
+    );
+}

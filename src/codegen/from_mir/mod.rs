@@ -6,6 +6,7 @@
 //! first thing not covered yet stops it before any code is made.
 
 mod actors;
+mod arguments;
 mod body;
 mod channels;
 mod debug;
@@ -196,16 +197,17 @@ fn declare<'ctx>(
         let ty = types.check(&body.locals[i].ty);
         ty.expect("the gap check found every type")
     };
-    // Structs and enums by pointer to the caller's storage, and a `mut`
-    // parameter by pointer to the caller's place, as codegen's.
+    // Structs and enums by pointer to the caller's storage, a `mut`
+    // parameter by pointer to the caller's place, and any `self` by
+    // pointer, as codegen's.
     let ptr = l.context.ptr_type(Default::default());
+    let lent = |i: usize| body.mutable.contains(&crate::mir::Local(i as u32));
+    let pointed = |i: usize| i == 1 && types.by_pointer(&body.name);
     let params: Vec<BasicMetadataTypeEnum> = (1..=body.params as usize)
-        .map(
-            |i| match body.mutable.contains(&crate::mir::Local(i as u32)) {
-                true => ptr.into(),
-                false => l.param_type(&ty(i)),
-            },
-        )
+        .map(|i| match lent(i) || pointed(i) {
+            true => ptr.into(),
+            false => l.param_type(&ty(i)),
+        })
         .collect();
     let fn_type = match ty(0) {
         Type::Unit => l.context.void_type().fn_type(&params, false),

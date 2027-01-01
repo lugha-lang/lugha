@@ -10,11 +10,11 @@ use std::collections::HashMap;
 use inkwell::module::Linkage;
 use inkwell::values::{BasicValueEnum, FunctionValue};
 
-use super::interfaces::{methods, receiving};
+use super::interfaces::methods;
 use super::types::Types;
 use crate::check::symbol;
 use crate::codegen::lower::Lowerer;
-use crate::mir::{Body, Program};
+use crate::mir::Program;
 
 /// Every up-function's body, after every body is compiled, with the
 /// derived tables they reach built from `program`'s tables.
@@ -24,7 +24,6 @@ pub(super) fn finish<'ctx>(
     functions: &HashMap<String, FunctionValue<'ctx>>,
     program: &Program,
 ) {
-    let bodies: HashMap<&str, &Body> = program.iter().map(|b| (b.name.as_str(), b)).collect();
     l.finish_upcasts_with(&mut |l, concrete, root, to| {
         let table = (program.tables.iter())
             .find(|t| types.table(&t.name) == (concrete.clone(), root.clone()))
@@ -42,12 +41,7 @@ pub(super) fn finish<'ctx>(
             let (_, body) = (table.methods.iter())
                 .find(|(m, _)| *m == method.name)
                 .expect("the root table has every method of what it extends");
-            let code = receiving(
-                l,
-                functions[body],
-                bodies[body.as_str()],
-                (concrete, &method),
-            );
+            let code = functions[body];
             slots.push(code.as_global_value().as_pointer_value().into());
         }
         let name = format!(

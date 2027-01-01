@@ -34,7 +34,7 @@ fn symbol_of(
         None => format!("lugha_fn_{}", symbol(name)),
     };
     let found = match &body.origin {
-        Origin::Instance(instance, own) => {
+        Origin::Instance { instance, own, .. } => {
             let plain = l.instance_symbol(units, instance);
             if *own { format!("{plain}.$own") } else { plain }
         }

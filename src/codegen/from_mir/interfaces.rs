@@ -9,16 +9,14 @@ use std::collections::HashMap;
 
 use inkwell::module::Linkage;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType};
-use inkwell::values::{
-    BasicMetadataValueEnum, BasicValueEnum, FunctionValue, PointerValue, ValueKind,
-};
+use inkwell::values::{BasicValueEnum, FunctionValue, PointerValue};
 
 use super::types::Types;
 use crate::check::{InterfaceMethod, Type, symbol};
 use crate::codegen::interfaces::SLOTS;
-use crate::codegen::lower::{Lowerer, POSITIONED};
-use crate::codegen::value::{is_aggregate, llvm_type};
-use crate::mir::{Body, Local, Program};
+use crate::codegen::lower::Lowerer;
+use crate::codegen::value::llvm_type;
+use crate::mir::Program;
 
 /// The methods of interface type `interface`, in its order.
 pub(super) fn methods(l: &Lowerer, interface: &Type) -> Vec<InterfaceMethod> {
@@ -35,7 +33,6 @@ pub(super) fn tables<'ctx>(
     functions: &HashMap<String, FunctionValue<'ctx>>,
     program: &Program,
 ) {
-    let bodies: HashMap<&str, &Body> = program.iter().map(|b| (b.name.as_str(), b)).collect();
     for table in &program.tables {
         let (concrete, interface) = types.table(&table.name);
         let name = table_name(&concrete, &interface);
@@ -50,12 +47,8 @@ pub(super) fn tables<'ctx>(
             let (_, body) = (table.methods.iter())
                 .find(|(m, _)| *m == method.name)
                 .expect("the MIR's table has every method of its interface");
-            let code = receiving(
-                l,
-                functions[body],
-                bodies[body.as_str()],
-                (&concrete, &method),
-            );
+            // Each takes its receiver as a pointer, as the caller passes it.
+            let code = functions[body];
             slots.push(code.as_global_value().as_pointer_value().into());
         }
         let ptr = l.context.ptr_type(Default::default());
@@ -76,58 +69,6 @@ pub(super) fn table_name(concrete: &Type, interface: &Type) -> String {
         symbol(&concrete.to_string()),
         symbol(&interface.to_string())
     )
-}
-
-/// `function`, the slot for `method`, if it takes its receiver as a
-/// pointer to the value (a struct, an enum, or `mut self`); else a small
-/// function taking the box, loading the value, and calling it.
-pub(super) fn receiving<'ctx>(
-    l: &mut Lowerer<'ctx>,
-    function: FunctionValue<'ctx>,
-    body: &Body,
-    (concrete, method): (&Type, &InterfaceMethod),
-) -> FunctionValue<'ctx> {
-    if is_aggregate(concrete) || body.mutable.contains(&Local(1)) {
-        return function;
-    }
-    let ptr = l.context.ptr_type(Default::default());
-    let mut types: Vec<BasicMetadataTypeEnum> = vec![ptr.into()];
-    types.extend(method.params.iter().map(|p| l.param_type(p)));
-    let fn_type = match &method.ret {
-        Type::Unit => l.context.void_type().fn_type(&types, false),
-        ret => llvm_type(l.context, ret).fn_type(&types, false),
-    };
-    let name = format!(
-        "lugha_mir_receive_{}",
-        function.get_name().to_string_lossy()
-    );
-    let slot = l
-        .module
-        .add_function(&name, fn_type, Some(Linkage::Internal));
-    let (block, outer) = (l.builder.get_insert_block(), l.function);
-    l.function = Some(slot);
-    let entry = l.context.append_basic_block(slot, "entry");
-    l.builder.position_at_end(entry);
-    let boxed = slot.get_nth_param(0).expect("the box").into_pointer_value();
-    let mut values: Vec<BasicMetadataValueEnum> = vec![l.load_element(boxed, concrete).into()];
-    values.extend(
-        slot.get_param_iter()
-            .skip(1)
-            .map(BasicMetadataValueEnum::from),
-    );
-    let site = (l.builder)
-        .build_call(function, &values, "call")
-        .expect(POSITIONED);
-    match site.try_as_basic_value() {
-        ValueKind::Basic(value) => l.builder.build_return(Some(&value)),
-        ValueKind::Instruction(_) => l.builder.build_return(None),
-    }
-    .expect(POSITIONED);
-    l.function = outer;
-    if let Some(block) = block {
-        l.builder.position_at_end(block);
-    }
-    slot
 }
 
 /// The table global of the MIR table named `name`.

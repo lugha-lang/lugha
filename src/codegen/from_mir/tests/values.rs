@@ -145,12 +145,13 @@ fn a_conversion_boxes_the_value_with_its_table_and_a_call_goes_through_a_slot() 
         main.contains(slot) && main.contains("%slot(ptr %"),
         "{main}"
     );
-    // `i64`'s `self` by value: a function loading it from the box.
-    let start = ir
-        .find("define internal i64 @\"lugha_mir_receive_")
-        .expect(&ir);
-    let receive = &ir[start..start + ir[start..].find("\n}").expect("its end")];
-    assert!(receive.contains("load i64, ptr %0"), "{receive}");
+    // `i64`'s `self` by pointer, as every method's: the slot is the
+    // method itself, called with the box.
+    assert!(!ir.contains("lugha_mir_receive_"), "{ir}");
+    assert!(
+        ir.contains("i64 @\"lugha_fn_Shape@i64.area\"(ptr %0)"),
+        "{ir}"
+    );
 }
 
 #[test]

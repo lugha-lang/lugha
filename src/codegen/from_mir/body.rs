@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use inkwell::basic_block::BasicBlock;
 use inkwell::types::BasicType;
-use inkwell::values::{BasicMetadataValueEnum, FunctionValue, PointerValue, ValueKind};
+use inkwell::values::{FunctionValue, PointerValue, ValueKind};
 
 use super::places::Mode;
 use super::types::Types;
@@ -96,6 +96,10 @@ pub(super) fn define<'ctx>(
                 .build_memcpy(*slot, 8, param.into_pointer_value(), 8, size)
                 .expect(POSITIONED);
         } else {
+            let param = match i == 1 && types.by_pointer(&body.name) {
+                true => l.load_element(param.into_pointer_value(), ty),
+                false => param,
+            };
             l.builder.build_store(*slot, param).expect(POSITIONED);
         }
     }
@@ -285,7 +289,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
             Callee::Extern { key, at } => return self.call_extern(key, at, args, dest),
         };
         let function = self.functions[name];
-        let values = self.arguments(args, mutable);
+        let values = self.call_arguments(name, args, mutable);
         let site = (self.l.builder)
             .build_call(function, &values, "call")
             .expect(POSITIONED);
@@ -374,38 +378,6 @@ impl<'ctx> Emitter<'_, 'ctx> {
         if let ValueKind::Basic(value) = site.try_as_basic_value() {
             self.store(&Place::local(dest), value);
         }
-    }
-
-    /// A call's arguments: each `mut` one its place's address, the rest as
-    /// `argument` passes them.
-    fn arguments(
-        &mut self,
-        args: &[Operand],
-        mutable: &[u32],
-    ) -> Vec<BasicMetadataValueEnum<'ctx>> {
-        (0u32..)
-            .zip(args)
-            .map(|(i, a)| match (mutable.contains(&i), a) {
-                // Lent: the caller's place, each array on the way made the
-                // caller's own first.
-                (true, Operand::Place(place)) => self.address_for(place, Mode::Write).0.into(),
-                _ => self.argument(a),
-            })
-            .collect()
-    }
-
-    /// `a` as a call passes it: a struct or enum as a pointer to where it
-    /// is, which the callee copies in, so it is never loaded whole.
-    fn argument(&mut self, a: &Operand) -> BasicMetadataValueEnum<'ctx> {
-        let place = match a {
-            Operand::Place(place) => place.clone(),
-            Operand::Move(local) => Place::local(*local),
-            Operand::Const(_) => return self.operand(a).into(),
-        };
-        if is_aggregate(&self.place_type(&place)) {
-            return self.address(&place).0.into();
-        }
-        self.load(&place).into()
     }
 
     /// `print` or `println` to stdout, or to stderr, as codegen's do.

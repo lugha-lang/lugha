@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 
 use crate::check::{Checked, Type};
+use crate::codegen::value::is_aggregate;
 use crate::mir::{FloatTy, IntTy, Ty};
 
 /// How the prelude's scope handles print, before their error type.
@@ -23,6 +24,9 @@ pub(super) struct Types {
     /// Each concrete type an interface value may hold, once, with the
     /// shapes its debug form is built from, when the MIR gives them.
     pub(super) shown: Vec<(Ty, Option<crate::mir::Shapes>)>,
+    /// The methods taking a `self` that is neither a struct nor an enum,
+    /// nor `mut`: see [`Types::by_pointer`].
+    pointed: std::collections::HashSet<String>,
 }
 
 impl Types {
@@ -57,6 +61,7 @@ impl Types {
             values: HashMap::new(),
             tables: HashMap::new(),
             shown: Vec::new(),
+            pointed: Default::default(),
         }
     }
 
@@ -65,8 +70,17 @@ impl Types {
         self.tables[name].clone()
     }
 
+    /// Whether body `name` takes its `self` as a pointer to the value,
+    /// as codegen's methods all do: a struct, an enum or a `mut self`
+    /// already come that way, and this is the rest (`i64`, `string`, a
+    /// function value), for every method and every body a table calls, so
+    /// the table holds the body itself.
+    pub(super) fn by_pointer(&self, name: &str) -> bool {
+        self.pointed.contains(name)
+    }
+
     /// Notes each of `program`'s bodies' types as a function value, and
-    /// each of its tables' types.
+    /// each of its tables' types, and which methods take `self` by pointer.
     pub(super) fn note_values(&mut self, program: &crate::mir::Program) {
         for table in &program.tables {
             let interface =
@@ -78,7 +92,22 @@ impl Types {
                 (self.shown).push((table.concrete.clone(), table.shapes.clone()));
             }
         }
+        // What a table calls, whatever made it: a function value's or a
+        // handle's method too.
+        let slots: std::collections::HashSet<&String> = (program.tables.iter())
+            .flat_map(|t| t.methods.iter().map(|(_, body)| body))
+            .collect();
         for body in program.iter() {
+            let receives = matches!(
+                body.origin,
+                crate::mir::Origin::Instance { receiver: true, .. }
+            );
+            if (receives || slots.contains(&body.name))
+                && !body.mutable.contains(&crate::mir::Local(1))
+                && (self.check(&body.locals[1].ty)).is_ok_and(|t| !is_aggregate(&t))
+            {
+                self.pointed.insert(body.name.clone());
+            }
             let ty = |d: &crate::mir::LocalDecl| self.check(&d.ty);
             let params: Result<Vec<Type>, String> = (body.locals.iter())
                 .skip(2)

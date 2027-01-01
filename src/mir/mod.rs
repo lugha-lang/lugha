@@ -181,13 +181,35 @@ pub struct Body {
     pub origin: Origin,
 }
 
+impl Origin {
+    /// Function or method `key` at type arguments `args`, `(own, receiver)`
+    /// as [`Origin::Instance`] gives them.
+    pub fn instance(
+        key: String,
+        args: Vec<crate::check::Type>,
+        (own, receiver): (bool, bool),
+    ) -> Self {
+        let instance = crate::check::Instance { key, args };
+        Origin::Instance {
+            instance,
+            own,
+            receiver,
+        }
+    }
+}
+
 /// What a body was lowered from: compiled code names its function by it,
 /// as the program's other route does.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Origin {
-    /// Function or method `key` at its type arguments; `true` for the
-    /// owning instance.
-    Instance(crate::check::Instance, bool),
+    /// Function or method `key` at its type arguments.
+    Instance {
+        instance: crate::check::Instance,
+        /// The owning instance, `….$own`.
+        own: bool,
+        /// A method taking `self`, which compiled code takes by pointer.
+        receiver: bool,
+    },
     /// Closure `n` written in the body named first.
     Closure(String, u32),
     /// The body named, used as a value: its wrapper taking an environment.
