@@ -93,3 +93,11 @@ No new diagnostics, runtime or ABI changes, and nothing needing a security revie
 - [ ] The suite's output is unchanged, and `tests/mir_build.rs`'s leak and `-O0`/`-O2` checks pass.
 - [ ] `cargo test --lib` and the touched integration tests pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean.
 - [ ] Every `pub` item documented; spec, CHANGELOG and skill updated where they change.
+
+## RECORD
+
+- **Built as planned,** in one code commit: the iterated value of `for x of e` is walked as a store before the loop (`src/check/liveness/walk.rs`); nothing in the MIR changed.
+- **One test expectation was wrong at first:** looping twice over a parameter keeps it, since the second loop is its last use (the first shares, the second takes over). The liveness test says so; the "read afterwards" case reads the parameter after its loop instead.
+- **Tests that pinned old names:** besides the two unit tests the prototype found, `tests/lazy_std.rs`'s `every_sum_is_one_generic_helper` looked for `iter_sum<T>`; callers now reach `iter_sum<T>.$own`. Found by the branch's CI, fixed in its own commit.
+- **Local:** `cargo test --lib` 1,821 passed; `copy_report`, `lazy_std` and `comments` passed; fmt and clippy clean. The new suite case reports one copy, the first of `twice`'s two loops, and 0 objects live at exit.
+- **CI:** green on the branch (run 53211608839), after the `lazy_std` fix.
