@@ -931,7 +931,7 @@ jobs:
           cargo-nextest nextest run --profile ci -E 'not (binary(leaks) | binary(rc_check)
           | binary(rc_cycles) | test(=run_programs_agree_at_o0_and_o2)
           | test(=every_example_compiles_and_prints_what_the_page_says)
-          | test(=programs_compiled_from_the_mir_match_the_compiled_ones))'
+          | test(=programs_match_their_files_at_both_levels))'
 
   windows:
     name: Windows (${{ matrix.cpu }})
