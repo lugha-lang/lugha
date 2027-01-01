@@ -49,11 +49,12 @@ error: internal: not compiled from the MIR yet: <what>
 - **CI:** the nightly `old-route` job goes, and the runner's `LUGHA_SUITE_VIA`.
 - **Bench:** `bench/run.py`'s `lugha-mir` language and `bench/measure/routes.py` go; `bench/README.md` says so; `bench/RESULTS.md` keeps its history.
 - **Package builds:** the route leaves the fingerprint. A package built by 0.18.45 builds once again, as any fingerprint change does.
+- **Simulated call costs count down without tasks** (added mid-way, approved 2027-01-01). Found while moving the old route's unit tests: `LUGHA_CALL_COSTS=1` (the bench's `lugha-calls` column) did nothing in a program without tasks or boxes, since the MIR places its `tick` points only where tasks run or the cycle collector looks, and MIR lowering never saw the instrument. This was already so on 0.18.45, whose default was the MIR. `mir::lower` takes `counts_calls`: with it, every function entry and loop head ticks, as in a program that spawns; the build passes the instrument, the interpreter and `--emit=mir` pass `false`.
 
 ### Must NOT Do
 
 - **Change what a program does.** Output, exit codes, panics, leak counts and copy reports stay as 0.18.45's default build gives them.
-- **Change the MIR's form, `--emit=mir`, the interpreter or `--emit=tokens|ast|ir`.**
+- **Change the MIR's form, `--emit=mir`, the interpreter or `--emit=tokens|ast|ir`** (beyond the `tick`s a build simulating call costs places).
 - **Move or rename `codegen/from_mir/` or merge it into `codegen/`.** Once the old route is gone that layout could be tidied, but that is a chore of its own; this PRP only deletes.
 - **Rewrite kept codegen** beyond what deleting its AST callers forces (a parameter only the old route passed may go).
 - **Add a crate.**
@@ -68,6 +69,7 @@ Calls I made (for review):
 4. **`tests/mir_build.rs` keeps what needs no second route.** Its comparisons with the old route go; its own checks stay, renamed to say what they check (for example `-O0` and `-O2` agree).
 5. **`codegen/from_mir/` keeps its name for now.** Renaming thousands of lines in the same change as deleting thousands more would make the diff impossible to review. A later chore can fold it in.
 6. **One PRP, one branch, several commits:** the driver and flag; the dead code, in passes; the tests; CI, bench and records. Each commit builds and passes its tests.
+7. **Call costs reach the MIR through `mir::lower`'s flag, seeding the lowerer's count-down cache** (`counts_down`, which was `makes_cells`), carried to closures' and wrappers' lowerers by `nested()`. A field of its own would push `src/mir/lower.rs` past 500 lines, and the cache already answers the same question.
 
 ## TESTS
 
@@ -92,3 +94,10 @@ Calls I made (for review):
   - `bench/README.md`.
 
 ## RECORD
+
+- **Built** (2027-01-01) on `remove-old-route`, in two commits, not the planned several: the driver, dead-code and test changes depend on each other, so they are one commit, and the records another.
+- **Dead code:** about 11,300 lines of `src/codegen/` deleted (89 files touched, 16 deleted whole), found by `cargo build`'s dead-code reports in passes until none were left, then the fields only written; no `#[allow(dead_code)]` added.
+- **Unit tests:** with `test_util` on the MIR, 1,815 of codegen's tests passed as they were. Of the 38 that failed, 35 checked the old route's own IR (its block and value names, its sharing choices, its `lugha_debug_*` helpers) and were deleted with that code; the two counting-helper tests moved to a program that shares; the call-cost test showed the gap below.
+- **Scope grown (approved):** `LUGHA_CALL_COSTS=1` counted nothing without tasks on the MIR route; `mir::lower` now takes `counts_calls`.
+- **Integration tests:** besides the seven files listed, the `mir_build_*` family and the five `test_*` files sharing `common/routes.rs` dropped their second route; `common/run.rs` replaces `routes.rs` with one plain run.
+- **Local:** `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` clean; `cargo test --lib` 1,818 passed; the touched integration files passed (`mir_build` without its whole-suite test, left to CI).
