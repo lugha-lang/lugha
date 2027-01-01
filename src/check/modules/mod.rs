@@ -73,8 +73,9 @@ fn check_with(
         .into_iter()
         .map(|t| t.unwrap_or(Type::Error))
         .collect();
-    // Only values that may hold arrays are worth keeping;
-    // a type parameter may be one, in some instance.
+    // Only values holding counts are worth keeping. Whether one may hold
+    // arrays (a type parameter may, in some instance) decides whether
+    // handing it on frees its place for a later argument.
     let holds = |id: crate::ast::ExprId| match types.get(id.0 as usize) {
         Some(t) if liveness::maybe_deep(t, &structs) => liveness::Holds::Arrays,
         Some(t) if !t.is_scalar() => liveness::Holds::Counts,
@@ -87,13 +88,7 @@ fn check_with(
             types,
             structs,
             enums,
-            moves: live.moves,
-            param_moves: live.param_moves,
-            hands: live.hands,
-            param_hands: live.param_hands,
             keeps: live.keeps,
-            keeps_any_type: live.keeps_any_type,
-            dead_after: live.dead_after,
             borrowing_arms: live.borrowing_arms,
             callees: checker.callees,
             conversions: checker.conversions,

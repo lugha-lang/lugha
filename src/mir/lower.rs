@@ -62,7 +62,7 @@ pub fn lower(
         lowerer.hands_over = true;
         if own {
             name.push_str(OWN);
-            lowerer.kept = checked.keeps_any_type[&key].clone();
+            lowerer.kept = checked.keeps[&key].clone();
         }
         lowerer.name = name.clone();
         // A `@caller_location` function's caller's place comes last.

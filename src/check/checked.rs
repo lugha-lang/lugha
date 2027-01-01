@@ -16,28 +16,12 @@ pub struct Checked {
     pub structs: Structs,
     /// Every enum's variants and payload types in declaration order.
     pub enums: Enums,
-    /// Values read from a place for the last time: stored without a copy.
-    pub moves: HashSet<ExprId>,
-    /// Values stored from a kept parameter on its last use: moved only in
-    /// the function's owning instance.
-    pub param_moves: HashSet<ExprId>,
-    /// Call arguments and receivers read from a `let` local for the last
-    /// time: handed to a kept parameter without a mark.
-    pub hands: HashSet<ExprId>,
-    /// Arguments read from a kept parameter for the last time: handed over
-    /// only in the owning instance.
-    pub param_hands: HashSet<ExprId>,
-    /// Per statement, the `let` locals of its block nothing mentions after
-    /// it: reference counting lets their values go there.
-    pub dead_after: HashMap<crate::span::Span, Vec<String>>,
     /// The bodies (by span) of `match` arms whose bindings borrow.
     pub borrowing_arms: HashSet<crate::span::Span>,
-    /// Which parameters each function or method keeps, by key, receiver
-    /// first for a method; only keys keeping one.
+    /// Which parameters holding counts each function or method keeps, by
+    /// key, receiver first for a method; only keys keeping one. The MIR
+    /// gives a keeping function an owning instance.
     pub keeps: HashMap<String, Vec<bool>>,
-    /// As `keeps`, whatever the parameter's type: the MIR hands over any
-    /// counted value a function keeps; codegen reads `keeps` only.
-    pub keeps_any_type: HashMap<String, Vec<bool>>,
     /// The key of the function or extern each call calls, so
     /// codegen never resolves names itself.
     pub callees: HashMap<ExprId, String>,

@@ -1,7 +1,7 @@
-//! The walk behind move on last use: every store site of a body, in
-//! evaluation order, with the loops around it (`check::liveness` decides each move).
+//! The walk behind keeping: every store site of a body, in evaluation
+//! order, with the loops around it (`check::liveness` decides each one).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::{Dead, Frame, Holds, Liveness, Mention};
 use crate::ast::{Block, Expr, ExprId, ExprKind, ForIter, Part, SelectKind, Stmt, StmtKind};
@@ -15,16 +15,13 @@ pub(super) struct Walk<'a> {
     pub(super) callees: &'a HashMap<ExprId, String>,
     /// The chosen calls of brace literals built as collections.
     pub(super) collections: &'a std::collections::HashSet<ExprId>,
-    /// What a value may hold: only values holding arrays make a parameter
-    /// kept in codegen's tables, any holding counts in the MIR's.
+    /// What a value may hold: only values holding counts make a parameter
+    /// kept.
     pub(super) holds: &'a dyn Fn(ExprId) -> Holds,
     /// The loops enclosing the current point.
     pub(super) loops: Vec<Span>,
     /// How many closures enclose the current point.
     pub(super) closures: usize,
-    /// Enclosing `b = …` statements: `b`'s declaration, where the value
-    /// ends, and the closure depth of the statement.
-    pub(super) overwrites: Vec<(Span, usize, usize)>,
     /// The function being walked.
     pub(super) frame: Option<Frame>,
     /// Where each enclosing block ends, innermost last: a deferred
@@ -34,6 +31,9 @@ pub(super) struct Walk<'a> {
     /// passed: nothing reading them before their call or operator runs is
     /// their last use.
     pub(super) held: Vec<Span>,
+    /// Arguments handing over a parameter holding arrays on its last use:
+    /// reading one holds nothing.
+    pub(super) handed: HashSet<ExprId>,
     pub(super) out: Liveness,
 }
 
@@ -47,7 +47,6 @@ impl Walk<'_> {
             self.expr(tail);
         }
         self.block_ends.pop();
-        self.last_mentions(block);
     }
 
     /// Records the arms of a match on `scrutinee` that never mention it,
@@ -61,48 +60,6 @@ impl Walk<'_> {
             let inside = |p: &usize| arm.span.start <= *p && *p < arm.span.end;
             if !at.is_some_and(|ps| ps.iter().any(inside)) {
                 self.out.borrowing_arms.insert(arm.body.span);
-            }
-        }
-    }
-
-    /// Records, for each `let` local `block` declares, the statement of
-    /// `block` holding its last mention (its own `let` if it has none),
-    /// when later statements or a tail follow that one. A mention in a
-    /// `defer` counts at the block's end; one in the tail leaves the local
-    /// to the block. A local shadowed up to that statement is left too:
-    /// its name would find the newer one.
-    fn last_mentions(&mut self, block: &Block) {
-        let stmts = &block.stmts;
-        for (j, stmt) in stmts.iter().enumerate() {
-            let StmtKind::Let { name, .. } = &stmt.kind else {
-                continue;
-            };
-            let last = self
-                .positions
-                .get(&name.span)
-                .and_then(|p| p.last().copied());
-            let i = match last {
-                None => j,
-                Some(at) => match stmts[j..]
-                    .iter()
-                    .position(|s| s.span.start <= at && at < s.span.end)
-                {
-                    Some(k) => j + k,
-                    None => continue,
-                },
-            };
-            if i + 1 == stmts.len() && block.tail.is_none() {
-                continue;
-            }
-            let shadowed = stmts[j + 1..=i]
-                .iter()
-                .any(|s| matches!(&s.kind, StmtKind::Let { name: n, .. } if n.name == name.name));
-            if !shadowed {
-                self.out
-                    .dead_after
-                    .entry(stmts[i].span)
-                    .or_default()
-                    .push(name.name.clone());
             }
         }
     }
@@ -125,25 +82,9 @@ impl Walk<'_> {
     fn stmt(&mut self, stmt: &Stmt) {
         match &stmt.kind {
             StmtKind::Let { init, .. } => self.store(init),
-            StmtKind::Assign {
-                place, value, op, ..
-            } => {
+            StmtKind::Assign { place, value, .. } => {
                 self.expr(place);
-                // `b = …` overwrites `b` whole.
-                let whole = match (&place.kind, op) {
-                    (ExprKind::Name(_), crate::ast::AssignOp::Assign) => {
-                        self.mentions.get(&place.id)
-                    }
-                    _ => None,
-                };
-                if let Some(m) = whole {
-                    self.overwrites
-                        .push((m.decl, value.span.end, self.closures));
-                }
                 self.store(value);
-                if whole.is_some() {
-                    self.overwrites.pop();
-                }
             }
             StmtKind::Expr { expr, .. } => self.expr(expr),
             StmtKind::Return(value) => value.iter().for_each(|v| self.result(v)),
@@ -195,47 +136,30 @@ impl Walk<'_> {
         }
     }
 
-    /// A value stored into a new place (a copy site): a move if it can be.
+    /// A value stored into a new place: a parameter on its last use is kept.
     fn store(&mut self, value: &Expr) {
-        match self.dead_after(value) {
-            Dead::Local => {
-                self.out.moves.insert(value.id);
-            }
-            Dead::Param(slot, holds) => {
-                let frame = self.frame.as_mut().expect("parameters are a frame's");
-                frame.kept_any_type[slot] |= holds >= Holds::Counts;
-                if holds == Holds::Arrays {
-                    self.out.param_moves.insert(value.id);
-                    frame.kept[slot] = true;
-                }
-            }
-            Dead::No => {}
+        if let Dead::Param(slot, holds) = self.dead_after(value) {
+            let frame = self.frame.as_mut().expect("parameters are a frame's");
+            frame.kept[slot] |= holds >= Holds::Counts;
         }
         self.expr(value);
     }
 
-    /// A function's result: stored by its caller. Only a parameter can
-    /// move here (an owned local's result already moves).
+    /// A function's result: stored by its caller.
     pub(super) fn result(&mut self, value: &Expr) {
         if self.closures == 0
             && let Dead::Param(slot, holds) = self.dead_after(value)
         {
             let frame = self.frame.as_mut().expect("parameters are a frame's");
-            frame.kept_any_type[slot] |= holds >= Holds::Counts;
-            if holds == Holds::Arrays {
-                self.out.param_moves.insert(value.id);
-                frame.kept[slot] = true;
-            }
+            frame.kept[slot] |= holds >= Holds::Counts;
         }
         self.expr(value);
     }
 
-    /// An argument (or receiver, `slot` 0 of a method) of `call`: handed
-    /// over on its root's last use.
     /// Notes that `value`, once read, holds its root local until the
     /// enclosing call or operator runs, unless reading it handed it over.
     fn hold(&mut self, value: &Expr) {
-        if self.out.hands.contains(&value.id) || self.out.param_hands.contains(&value.id) {
+        if self.handed.contains(&value.id) {
             return;
         }
         if let Some(root) = super::root(value)
@@ -245,20 +169,16 @@ impl Walk<'_> {
         }
     }
 
+    /// An argument (or receiver, `slot` 0 of a method) of `call`: a
+    /// parameter on its last use is handed on, kept if the callee keeps it.
     fn argument(&mut self, call: &Expr, slot: usize, value: &Expr) {
-        match self.dead_after(value) {
-            Dead::Local => {
-                self.out.hands.insert(value.id);
+        if let Dead::Param(mine, holds) = self.dead_after(value) {
+            if holds == Holds::Arrays {
+                self.handed.insert(value.id);
             }
-            Dead::Param(mine, holds) => {
-                if holds == Holds::Arrays {
-                    self.out.param_hands.insert(value.id);
-                }
-                let callee = self.callees.get(&call.id).cloned().unwrap_or_default();
-                let frame = self.frame.as_mut().expect("parameters are a frame's");
-                frame.passed.push((mine, callee, slot, value.id, holds));
-            }
-            Dead::No => {}
+            let callee = self.callees.get(&call.id).cloned().unwrap_or_default();
+            let frame = self.frame.as_mut().expect("parameters are a frame's");
+            frame.passed.push((mine, callee, slot, holds));
         }
         self.expr(value);
     }
@@ -338,15 +258,14 @@ impl Walk<'_> {
                 parts.else_.iter().for_each(|e| self.expr(e));
             }
             ExprKind::Block(block) => self.block(block),
-            // Labelled jumps need nothing more: a local moves only when it is
-            // declared inside every enclosing loop (`check::liveness`), so any jump
-            // runs its declaration again first.
+            // Inside any loop nothing is a parameter's last use, so jumps
+            // need nothing more.
             ExprKind::Loop { body, .. } => {
                 self.loops.push(expr.span);
                 self.block(body);
                 self.loops.pop();
             }
-            // A closure's own lets can move; captures never do (`Binding::Param`).
+            // Inside a closure a parameter is a capture: never kept.
             ExprKind::Closure(c) => {
                 self.closures += 1;
                 self.block(&c.body);
