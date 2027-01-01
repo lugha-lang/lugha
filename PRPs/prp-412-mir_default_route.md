@@ -115,23 +115,23 @@ The work goes in five steps, 0 to 4. Each step merges on its own once its branch
 
 ## TESTS
 
-- [ ] `tests/cli.rs`: `--via`'s help lists `mir` as the default; `--via=ast` and `--via=mir` are both accepted by `build`, `run` and `test`; a bad value exits 2.
-- [ ] `tests/test_runner.rs`: a package's `@test` functions pass through `--via=mir` and through `--via=ast`; a failing test fails the same way by both routes.
-- [ ] `tests/target_dir.rs`: a package builds into `target/debug/<name>` through `--via=mir`; built again by the same route it is reused; switching routes rebuilds it.
-- [ ] `--emit=ast` and `--emit=mir` accept `--via` (a `tests/mir.rs` case).
-- [ ] A gap at the default route prints the internal error with the `--via=ast` note, exit 2 (`tests/mir_build_located.rs` or the driver's gap unit test, with a made-up gap as now).
-- [ ] `tests/mir_build.rs` compares against `--via=ast` explicitly once the default flips.
-- [ ] Step 3's full CI run, every job green, run id recorded.
-- [ ] Step 2's measurements, recorded in `bench/RESULTS.md` with each gate's verdict.
+- [x] `tests/cli.rs`: `--via`'s help lists `mir` as the default; `--via=ast` and `--via=mir` are both accepted by `build`, `run` and `test`; a bad value exits 2.
+- [x] `tests/test_runner.rs`: a package's `@test` functions pass through `--via=mir` and through `--via=ast`; a failing test fails the same way by both routes.
+- [x] `tests/target_dir.rs`: a package builds into `target/debug/<name>` through `--via=mir`; built again by the same route it is reused; switching routes rebuilds it.
+- [x] `--emit=ast` and `--emit=mir` accept `--via` (a `tests/mir.rs` case).
+- [x] A gap at the default route prints the internal error with the `--via=ast` note, exit 2 (`tests/mir_build_located.rs` or the driver's gap unit test, with a made-up gap as now).
+- [x] `tests/mir_build.rs` compares against `--via=ast` explicitly once the default flips.
+- [x] Step 3's full CI run, every job green, run id recorded.
+- [x] Step 2's measurements, recorded in `bench/RESULTS.md` with each gate's verdict.
 
 ## ACCEPTANCE
 
-- [ ] `lughac build`, `run` and `test`, a package's build, `--shared`, `--jni` and every `--target` compile from the MIR by default, and from the old route with `--via=ast`.
-- [ ] Every CI job, DEEP and the Mac and Windows "lughac" jobs included, is green with the MIR as the default. The nightly `--via=ast` job is green too.
-- [ ] Step 2's gates hold, or each miss is listed as an exception the user accepted.
-- [ ] The old route's output under `--via=ast` is unchanged.
-- [ ] `cargo test --lib` and the touched integration tests pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean.
-- [ ] Records updated:
+- [x] `lughac build`, `run` and `test`, a package's build, `--shared`, `--jni` and every `--target` compile from the MIR by default, and from the old route with `--via=ast`.
+- [x] Every CI job, DEEP and the Mac and Windows "lughac" jobs included, is green with the MIR as the default. The nightly `--via=ast` job is green too.
+- [x] Step 2's gates hold, or each miss is listed as an exception the user accepted.
+- [x] The old route's output under `--via=ast` is unchanged.
+- [x] `cargo test --lib` and the touched integration tests pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean.
+- [x] Records updated:
   - the spec (section 9's rows, §11 row 396, "Changes since v17");
   - DECISIONS.md (decision 249, and 248's "Not now");
   - CHANGELOG ("Changed": builds compile from the MIR; `--via=ast` for the old route);
@@ -144,3 +144,5 @@ The work goes in five steps, 0 to 4. Each step merges on its own once its branch
 - **Step 0** (2026-12-31): the MIR compiles test programs; merged.
 - **Step 2** (2026-12-31): measured at commit 012f11e (`bench/RESULTS.md`). Benchmarks: worst `nbody` +3.7% (gate 5%). Suite build time: -13.4% at `-O0`, -21.9% at `-O2` (gate +10%). Binary size: none over. Peak memory: `types/weak_refs/collected` +13% (the cycle collector's timing), accepted by the user as the one exception.
 - **Step 1** (2026-12-31): `--via=mir` builds packages and passes `--emit` through; full run 52952721271 green; merged.
+- **Step 3** (2027-01-01): the first full run (52952954546) found items 1–9; each real one fixed on its own branch and merged. With them, the push run 52993736996 and the full manual run 52998605222 (DEEP, the Mac and Windows "lughac" jobs, every cross target, the nightly `--via=ast` job) were green, with no case added to a `known.txt`.
+- **Step 4** (2027-01-01): the default flipped; records written.

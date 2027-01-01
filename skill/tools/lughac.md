@@ -55,6 +55,7 @@ lughac fmt
 | `--target=TRIPLE` | builds for another platform (below) |
 | `--offline` | runs no `git`: every git package must be locked and already fetched |
 | `--emit=tokens`, `ast`, `ir` | `build` only: prints one stage of the compiler and stops |
+| `--via=ast` | `run`, `build` and `test`: builds the old way, from the syntax tree, for one release. Only worth trying when lughac reports `unsupported in MIR`, a bug in lughac worth reporting |
 
 ### Options for test
 
