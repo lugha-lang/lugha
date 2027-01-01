@@ -184,7 +184,8 @@ fn slices_bytes_loops_and_helpers_print_by_name() {
         " = bytes _",
         " = call Countdown.next@Iter<i64>(mut _",
         " = call own $prelude.iter_map<i64, string>.$own(",
-        "fun total(_1: Iter<i64>): i64",
+        // `main` is done with each iterator it passes: `total` takes it.
+        "fun total.$own(_1: Iter<i64>): i64",
         " = call dyn mut _",
     ] {
         assert!(printed.contains(pin), "{pin} in\n{printed}");

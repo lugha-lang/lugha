@@ -206,3 +206,42 @@ fn a_list_a_caller_still_reads_is_retained_for_the_call() {
     assert!(main.contains("retain _"), "{main}");
     assert_eq!(ran(&src), ("45\n46\n".into(), 0));
 }
+
+const TOTAL: &str = "fun total(it: Iter<i64>): i64 {\n\
+        let mut n = 0;\n\
+        for x of it { n += x; }\n\
+        n\n\
+    }\n";
+
+#[test]
+fn an_iterator_a_caller_is_done_with_is_handed_to_the_loop() {
+    let src = format!(
+        "{TOTAL}fun main(console: Console) {{\n\
+            let it = [1, 2, 3].iter();\n\
+            console.println(total([4, 5].iter()) + total(it));\n\
+        }}\n"
+    );
+    let printed = print(&checked(&src));
+    let main = body_of(&printed, "main");
+    assert!(main.contains("call own total.$own(move _"), "{main}");
+    // The loop steps the iterator it was handed, not a shared copy.
+    let owning = body_of(&printed, "total.$own");
+    assert!(owning.contains("= move _1"), "{owning}");
+    assert!(!owning.contains("retain"), "{owning}");
+    assert_eq!(ran(&src), ("15\n".into(), 0));
+}
+
+#[test]
+fn an_iterator_a_caller_still_reads_is_shared_for_the_loop() {
+    let src = format!(
+        "{TOTAL}fun main(console: Console) {{\n\
+            let it = [1, 2, 3].iter();\n\
+            let a = total(it);\n\
+            console.println(a + total(it));\n\
+        }}\n"
+    );
+    let printed = print(&checked(&src));
+    let main = body_of(&printed, "main");
+    assert!(main.contains("retain _"), "{main}");
+    assert_eq!(ran(&src), ("12\n".into(), 0));
+}

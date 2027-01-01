@@ -346,3 +346,27 @@ fn keeping_whatever_the_type_is_a_table_of_its_own() {
     );
     assert_eq!(checked.keeps_any_type.get("total"), None);
 }
+
+#[test]
+fn a_loop_over_a_parameter_on_its_last_use_keeps_it() {
+    let checked = ok(
+        "fun sum(it: Iter<i64>): i64 { let mut n = 0; for x of it { n += x; } n }\n\
+         fun all(xs: string[]): i64 { let mut n = 0; for x of xs { n += x.len; } n }\n\
+         fun twice(it: Iter<i64>): i64 { let mut n = 0; for x of it { n += x; } for x of it { n += x; } n }\n\
+         fun again(xs: string[]): i64 { let mut n = 0; for x of xs { n += x.len; } n + xs.len }\n\
+         fun nested(it: Iter<i64>): i64 { let mut n = 0; while n < 1 { for x of it { n += x; } } n }\n\
+         fun stepped(mut it: Iter<i64>): i64 { let mut n = 0; for x of mut it { n += x; } n }\n\
+         fun main() {}",
+    );
+    // Stored in the loop's own local, once, before the loop: a last use
+    // keeps the parameter, whether an iterator or an array.
+    assert_eq!(checked.keeps_any_type.get("sum"), Some(&vec![true]));
+    assert_eq!(checked.keeps_any_type.get("all"), Some(&vec![true]));
+    // Looped over twice: the second loop is the last use.
+    assert_eq!(checked.keeps_any_type.get("twice"), Some(&vec![true]));
+    // Read after the loop, inside another loop, or stepped in place: not
+    // kept.
+    assert_eq!(checked.keeps_any_type.get("again"), None);
+    assert_eq!(checked.keeps_any_type.get("nested"), None);
+    assert_eq!(checked.keeps_any_type.get("stepped"), None);
+}

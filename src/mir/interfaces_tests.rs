@@ -220,9 +220,13 @@ fn tables_boxes_and_calls_through_values_print_by_name() {
 fn a_generic_instance_at_an_interface_calls_through_its_values() {
     let printed = print(&bodies(OBJECTIVE));
     assert!(
-        printed.contains("fun total<Shape>(_1: Shape[]): f64"),
+        printed.contains("fun total<Shape>.$own(_1: Shape[]): f64"),
         "{printed}"
     );
-    let total = printed.split("fun total<Shape>").nth(1).expect("printed");
+    // `main` is done with its array, so the loop's owning instance runs.
+    let total = printed
+        .split("fun total<Shape>.$own")
+        .nth(1)
+        .expect("printed");
     assert!(total.contains("call dyn"), "{total}");
 }

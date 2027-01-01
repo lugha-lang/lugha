@@ -169,3 +169,21 @@ fn a_panic_still_prints_the_report_after_the_programs_output() {
     let report = text(&out.stderr);
     assert!(report.contains("lugha: copies made by writes to shared values: 1, 3 items\n  1 \u{d7} 3 items  main.la:4:5\n"), "{report}");
 }
+
+#[test]
+fn a_helper_looping_over_a_fresh_iterator_copies_nothing() {
+    let main = "fun main(console: Console) {
+    let mut total = 0;
+    for i in 0..1000 {
+        total += [1, 2, i].iter().sum();
+    }
+    console.println(total);
+}
+";
+    let out = run(main, true);
+    assert_eq!(text(&out.stdout), "502500\n");
+    assert_eq!(
+        text(&out.stderr),
+        "lugha: copies made by writes to shared values: 0, 0 items\n"
+    );
+}

@@ -169,15 +169,21 @@ impl Walk<'_> {
                 }
             }
             StmtKind::For { iter, body, .. } => {
-                // The bounds and the iterated array are evaluated once, but
-                // counting them as inside the loop only errs towards copying.
+                // `for x of e` stores `e` in the loop's own local, once,
+                // before the loop: its last use there hands it over.
+                if let ForIter::Array(xs) = iter {
+                    self.store(xs);
+                }
+                // The bounds are evaluated once, but counting them as
+                // inside the loop only errs towards copying.
                 self.loops.push(stmt.span);
                 match iter {
                     ForIter::Range { start, end, .. } => {
                         self.expr(start);
                         self.expr(end);
                     }
-                    ForIter::Array(xs) | ForIter::MutOf(xs) => self.expr(xs),
+                    ForIter::Array(_) => {}
+                    ForIter::MutOf(xs) => self.expr(xs),
                 }
                 self.block(body);
                 self.loops.pop();
