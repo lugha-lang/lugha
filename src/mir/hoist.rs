@@ -10,8 +10,11 @@
 //! whole, replaces it, or does any of these to a value holding it (the
 //! struct a field path goes through). Reading, writing, counting or
 //! lending its elements, its length, and pushing to it, popping from it
-//! or clearing it all leave it unique. Only arrays reached from a local
-//! by fields alone are hoisted, not those inside other arrays.
+//! or clearing it all leave it unique. An array inside another, `grid[i]`,
+//! is hoisted too when its index is a local the loop never changes and
+//! every array on its way is kept as well; any two indexes are taken to
+//! name the same element, so a row copied whole through another index
+//! stops it.
 
 use std::collections::HashSet;
 
@@ -25,7 +28,8 @@ pub struct Hoist {
     /// The block control enters the loop from, at whose end the array is
     /// made unique.
     pub before: BlockId,
-    /// The array: a local, or a field path into one.
+    /// The array: a local, a field path into one, or an element of such
+    /// an array at an index the loop never changes.
     pub place: Place,
     /// The loop's blocks, in which writes through it skip the test.
     pub blocks: Vec<BlockId>,
@@ -47,19 +51,25 @@ pub fn hoists(body: &Body, mut is_array: impl FnMut(&Place) -> bool) -> Vec<Hois
         in_order.sort_by_key(|b| b.0);
         for b in &in_order {
             for place in written(&body.blocks[b.0 as usize]) {
-                let Some((path, at)) = array_path(place) else {
-                    continue;
-                };
-                if !candidates.iter().any(|(p, _)| *p == path) && is_array(&path) {
-                    candidates.push((path, at));
+                for (path, at) in array_paths(place) {
+                    let known = candidates.iter().any(|(p, _)| same_array(p, &path));
+                    if !known && is_array(&path) {
+                        candidates.push((path, at));
+                    }
                 }
             }
         }
+        let loop_blocks = || blocks.iter().map(|b| &body.blocks[b.0 as usize]);
         for (place, at) in candidates {
-            if blocks
-                .iter()
-                .all(|b| keeps(&body.blocks[b.0 as usize], &place))
-            {
+            // Every array on the way kept, each index the same throughout.
+            let kept = (array_paths(&place).into_iter().map(|(p, _)| p))
+                .chain(std::iter::once(place.clone()))
+                .all(|array| loop_blocks().all(|b| keeps(b, &array)));
+            let steady = (place.projection.iter()).all(|step| match step {
+                Projection::Index(i, _, _) => loop_blocks().all(|b| !assigns(b, *i)),
+                _ => true,
+            });
+            if kept && steady {
                 found.push(Hoist {
                     before,
                     place,
@@ -183,23 +193,47 @@ fn written(block: &Block) -> Vec<&Place> {
     places
 }
 
-/// The first array a write to `place` goes through, when it is reached
-/// by fields alone, and its index's offset.
-fn array_path(place: &Place) -> Option<(Place, usize)> {
+/// The arrays a write to `place` goes through, outermost first, each
+/// reached by fields and indexes alone, with where a copy of it is
+/// reported: its index's `[`, or for an array inside another, where the
+/// written expression starts, as a copy made at the write names it.
+fn array_paths(place: &Place) -> Vec<(Place, usize)> {
+    let mut paths = Vec::new();
     for (n, step) in place.projection.iter().enumerate() {
         match step {
             Projection::Field { .. } => {}
-            Projection::Index(_, at, _) => {
+            Projection::Index(_, open, start) => {
                 let path = Place {
                     local: place.local,
                     projection: place.projection[..n].to_vec(),
                 };
-                return Some((path, *at));
+                let inside = paths.is_empty();
+                paths.push((path, if inside { *open } else { *start }));
             }
-            _ => return None,
+            _ => break,
         }
     }
-    None
+    paths
+}
+
+/// Whether `a` and `b` are the same array's path: the same steps, an
+/// index by the same local wherever it was written.
+pub fn same_array(a: &Place, b: &Place) -> bool {
+    a.local == b.local
+        && a.projection.len() == b.projection.len()
+        && (a.projection.iter().zip(&b.projection)).all(|pair| match pair {
+            (Projection::Index(x, _, _), Projection::Index(y, _, _)) => x == y,
+            (x, y) => x == y,
+        })
+}
+
+/// Whether `block` gives local `local` a new value.
+fn assigns(block: &Block, local: super::Local) -> bool {
+    let dest = match &block.terminator {
+        Terminator::Call { dest, .. } => *dest == local,
+        _ => false,
+    };
+    dest || written(block).iter().any(|p| p.local == local)
 }
 
 /// How a place mentioned relates to the array's.
@@ -220,7 +254,12 @@ fn relation(mentioned: &Place, array: &Place) -> Relation {
         return Relation::Apart;
     }
     let (m, a) = (&mentioned.projection, &array.projection);
-    let common = m.iter().zip(a).take_while(|(x, y)| x == y).count();
+    // Any two indexes may be equal: `grid[k]` may be `grid[i]`.
+    let same = |x: &Projection, y: &Projection| match (x, y) {
+        (Projection::Index(..), Projection::Index(..)) => true,
+        (x, y) => x == y,
+    };
+    let common = m.iter().zip(a).take_while(|(x, y)| same(x, y)).count();
     match (common == m.len(), common == a.len()) {
         (true, true) => Relation::Same,
         (true, false) => Relation::Holds,

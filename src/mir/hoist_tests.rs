@@ -92,3 +92,52 @@ fn a_loop_entered_from_two_blocks_owns_nothing() {
     };
     assert_eq!(hoisted(&body), Vec::<String>::new());
 }
+
+/// `main` writing rows of `grid` in a loop over `j` inside one over `i`,
+/// running `body` in the inner loop.
+fn rows(body: &str) -> String {
+    format!(
+        "fun main(console: Console) {{\n\
+         let mut grid = [[0; 3]; 3];\n\
+         for i in 0..3 {{ for j in 0..3 {{ {body} }} }}\n\
+         console.println(grid[0][0]);\n}}\n"
+    )
+}
+
+/// How many arrays `main`'s loops own once that sit inside another array.
+fn rows_hoisted(body: &Body) -> usize {
+    let is_array = |p: &Place| {
+        let mut ty = &body.locals[p.local.0 as usize].ty;
+        for step in &p.projection {
+            match (step, ty) {
+                (crate::mir::Projection::Index(..), Ty::Array(element)) => ty = element,
+                _ => return false,
+            }
+        }
+        matches!(ty, Ty::Array(_))
+    };
+    (hoists(body, is_array).iter())
+        .filter(|h| !h.place.projection.is_empty())
+        .count()
+}
+
+#[test]
+fn a_row_written_at_an_index_the_loop_keeps_is_owned_once_before_it() {
+    let body = main_of(&rows("grid[i][j] += i + j;"));
+    assert_eq!(rows_hoisted(&body), 1);
+}
+
+#[test]
+fn a_row_at_a_changing_index_or_copied_through_another_is_tested_at_each_write() {
+    for sharing in [
+        // The row changes with each step of the loop.
+        "grid[j][i] = j;",
+        // Another index may name the same row, copied whole.
+        "grid[i][j] = j; let r = grid[j]; grid[i][0] = r[0];",
+        // The rows' array itself shared.
+        "grid[i][j] = j; let g = grid; grid[i][0] = g[0][0];",
+    ] {
+        let body = main_of(&rows(sharing));
+        assert_eq!(rows_hoisted(&body), 0, "{sharing}");
+    }
+}

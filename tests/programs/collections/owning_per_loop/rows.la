@@ -1,0 +1,24 @@
+// Rows written inside a loop over their columns: each row is made the
+// grid's own once, before that loop, and what shares a row keeps its
+// old values.
+fun main(console: Console) {
+    let mut grid = [[0; 3]; 3];
+    let first = grid[1];
+    for i in 0..3 {
+        for j in 0..3 {
+            grid[i][j] += i * 10 + j;
+        }
+    }
+    console.println("{grid.debug()} {first.debug()}");
+    // A row copied through another index inside the loop: it shares the
+    // row being written, so each write still tests it.
+    let mut seen = 0;
+    for i in 0..3 {
+        for j in 0..3 {
+            grid[i][j] += 1;
+            let r = grid[j];
+            seen += r[i];
+        }
+    }
+    console.println("{grid.debug()} {seen}");
+}

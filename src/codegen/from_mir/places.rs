@@ -146,7 +146,11 @@ impl<'ctx> Emitter<'_, 'ctx> {
                         // A copy is reported where the indexed array starts.
                         Mode::Write
                             if !(self.owned.iter()).any(|p| {
-                                p.local == place.local && p.projection[..] == place.projection[..n]
+                                let here = Place {
+                                    local: place.local,
+                                    projection: place.projection[..n].to_vec(),
+                                };
+                                crate::mir::same_array(p, &here)
                             }) =>
                         {
                             self.l.own(at, &ty, *start)
@@ -269,9 +273,51 @@ impl<'ctx> Emitter<'_, 'ctx> {
     /// enters, once: a one-level copy of a shared one.
     pub(super) fn own_before(&mut self, hoists: &[Hoist], here: BlockId) {
         for hoist in hoists.iter().filter(|h| h.before == here) {
-            // Reached by fields alone, so no array is on its way.
-            let (slot, ty, _) = self.address_for(&hoist.place, Mode::Read);
+            let after = self.in_bounds(&hoist.place);
+            // Each array on the way made unique too: the loop writes them.
+            let (slot, ty, _) = self.address_for(&hoist.place, Mode::Write);
             self.l.own_labelled(slot, &ty, ("hoist", hoist.at));
+            if let Some(after) = after {
+                self.l
+                    .builder
+                    .build_unconditional_branch(after)
+                    .expect(POSITIONED);
+                self.l.builder.position_at_end(after);
+            }
         }
+    }
+
+    /// For an array inside others (`grid[i]`), goes on only when each
+    /// index is in bounds, giving the block where the rest goes on;
+    /// otherwise nothing is made unique, and the loop's own write panics
+    /// at the index as it would have. A loop that never runs panics at
+    /// none.
+    fn in_bounds(&mut self, place: &Place) -> Option<inkwell::basic_block::BasicBlock<'ctx>> {
+        let function = self.l.function.expect("inside a body's function");
+        let mut after = None;
+        for (n, step) in place.projection.iter().enumerate() {
+            let Projection::Index(i, _, _) = step else {
+                continue;
+            };
+            let after = *after
+                .get_or_insert_with(|| self.l.context.append_basic_block(function, "hoist.skip"));
+            let outer = Place {
+                local: place.local,
+                projection: place.projection[..n].to_vec(),
+            };
+            let array = self.load(&outer).into_pointer_value();
+            let len = self.l.length(array);
+            let index = self.index(*i);
+            // Unsigned: a negative index is out of bounds too.
+            let ok = (self.l.builder)
+                .build_int_compare(inkwell::IntPredicate::ULT, index, len, "in_bounds")
+                .expect(POSITIONED);
+            let next = self.l.context.append_basic_block(function, "hoist.in");
+            (self.l.builder)
+                .build_conditional_branch(ok, next, after)
+                .expect(POSITIONED);
+            self.l.builder.position_at_end(next);
+        }
+        after
     }
 }
