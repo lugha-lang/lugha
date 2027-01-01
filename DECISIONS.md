@@ -2533,7 +2533,15 @@ Printing sites and `==` reach a type's own plain `show`/`eq` too (`show_instance
 
 **Why:** every suite program lowers and builds from the MIR, compared with the old route on output, exit code, leaks and copies on three systems, and its builds measured level. Keeping the old route a release gives users a way around a bug only the MIR has, and nightly comparison shows when the two drift.
 
-**Not now:** deleting the old route; Cranelift or any other back end.
+**Not now:** deleting the old route; Cranelift or any other back end. Decided since: decision 250.
+
+### 250. The old route is removed; every build compiles from the MIR — milestone 397 (PRP-413)
+
+**Decision:** the user's choice (2027-01-01), approving PRP-413: codegen straight from the syntax tree is deleted with the `--via` flag, in the release after 0.18.45, which made the MIR the default. What only the old route reached goes, found by the compiler's dead-code reports; what the MIR's codegen uses stays, in place. `codegen/from_mir/` keeps its name for now.
+
+**Why:** two routes cost a second implementation of every feature and a nightly job to keep it green, and the MIR route has matched or beaten the old one on every program, system and measure, with a release shipped as the default and the old route as a fallback.
+
+**Not now:** folding `codegen/from_mir/` into `codegen/`, a chore of its own; Cranelift or any other back end.
 
 ## OPEN — Requires human input before implementation
 
