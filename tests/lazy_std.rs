@@ -136,7 +136,15 @@ fn every_sum_is_one_generic_helper() {
         String::from_utf8_lossy(&out.stderr)
     );
     let ir = String::from_utf8_lossy(&out.stdout);
-    assert!(ir.contains("@\"lugha_fn_$prelude/iter_sum<f64>\"("), "{ir}");
-    assert!(ir.contains("@\"lugha_fn_$prelude/iter_sum<i64>\"("), "{ir}");
+    // Each caller is done with its iterator, so it calls the owning
+    // instance, which takes the iterator as its own.
+    assert!(
+        ir.contains("@\"lugha_fn_$prelude/iter_sum<f64>.$own\"("),
+        "{ir}"
+    );
+    assert!(
+        ir.contains("@\"lugha_fn_$prelude/iter_sum<i64>.$own\"("),
+        "{ir}"
+    );
     assert!(!ir.contains("iter_sum_"), "{ir}");
 }
