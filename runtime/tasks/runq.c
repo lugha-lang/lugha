@@ -107,7 +107,11 @@ static void runq_put(Fiber *f) {
         uint32_t head = __atomic_load_n(&w->ring_head, __ATOMIC_ACQUIRE);
         uint32_t tail = w->ring_tail;
         if (tail - head < RUNQ_SIZE) {
-            w->ring[tail % RUNQ_SIZE] = f;
+            // Atomic, though relaxed: a stealer holding an old head may
+            // be reading this slot now. Its compare-and-swap then fails
+            // and it drops what it read, but the read and this write
+            // still overlap. The tail's release publishes the fiber.
+            __atomic_store_n(&w->ring[tail % RUNQ_SIZE], f, __ATOMIC_RELAXED);
             __atomic_store_n(&w->ring_tail, tail + 1, __ATOMIC_RELEASE);
             return;
         }
@@ -171,8 +175,10 @@ static uint32_t runq_grab(Worker *v, Fiber **batch, bool next) {
         if (n > RUNQ_SIZE / 2) {
             continue;
         }
+        // Each slot read atomically: the owner may be filling one again
+        // after the head moved on, when the compare-and-swap below fails.
         for (uint32_t i = 0; i < n; i++) {
-            batch[i] = v->ring[(head + i) % RUNQ_SIZE];
+            batch[i] = __atomic_load_n(&v->ring[(head + i) % RUNQ_SIZE], __ATOMIC_RELAXED);
         }
         if (__atomic_compare_exchange_n(&v->ring_head, &head, head + n, false, __ATOMIC_ACQ_REL,
                                         __ATOMIC_RELAXED)) {
