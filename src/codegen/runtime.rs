@@ -6,14 +6,9 @@ use std::collections::HashMap;
 use inkwell::AddressSpace;
 use inkwell::module::Linkage;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType};
-use inkwell::values::{
-    BasicMetadataValueEnum, BasicValueEnum, FunctionValue, PointerValue, ValueKind,
-};
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue, PointerValue};
 
-use super::CodegenError;
 use super::lower::{Lowerer, POSITIONED};
-use super::value::Value;
-use crate::ast::Expr;
 use crate::check::Type;
 
 /// Interned string-literal globals and the source file name, per module.
@@ -129,96 +124,6 @@ impl<'ctx> Lowerer<'ctx> {
         let ptr = self.past_header(global);
         self.constants.strings.insert(text.to_string(), ptr);
         ptr
-    }
-
-    /// `print`, `println`, `to_string`, `panic`, `swap` or `debug`.
-    pub(super) fn intrinsic(
-        &mut self,
-        call: &Expr,
-        name: &str,
-        args: &[Expr],
-    ) -> Result<Value<'ctx>, CodegenError> {
-        if name == "swap" {
-            return self.swap(args);
-        }
-        if name == "skip" {
-            return self.assertion(call, name, args);
-        }
-        // `debug(x)`: its debug form on stderr, and `x` back.
-        if name == "debug" {
-            let ty = self.ty(&args[0]);
-            let value = self.get(&args[0], &ty)?;
-            if !self.release {
-                self.debug_print(call, &args[0], &ty, value);
-            }
-            return Ok(Value::Val(value));
-        }
-        let arg = match args.first() {
-            Some(arg) => {
-                let ty = self.ty(arg);
-                let value = self.get(arg, &ty)?;
-                // Any value prints as its text.
-                Some(self.printable(ty, value))
-            }
-            None => None,
-        };
-        match (name, arg) {
-            ("print" | "println", arg) => {
-                let line = name == "println";
-                if line {
-                    let begin = self.runtime("lugha_rt_print_begin", &[], None);
-                    self.builder.build_call(begin, &[], "").expect(POSITIONED);
-                }
-                if let Some((ty, value)) = arg {
-                    let print = self.runtime(
-                        &format!("lugha_rt_print_{}", suffix(&ty)),
-                        std::slice::from_ref(&ty),
-                        None,
-                    );
-                    let printed = self.abi_value(&ty, value);
-                    self.builder
-                        .build_call(print, &[printed], "")
-                        .expect(POSITIONED);
-                    if ty == Type::String {
-                        self.rc_drop_string(value);
-                    }
-                }
-                if line {
-                    let newline = self.runtime("lugha_rt_print_newline", &[], None);
-                    self.builder.build_call(newline, &[], "").expect(POSITIONED);
-                    // The text and its newline as one line.
-                    let end = self.runtime("lugha_rt_print_end", &[], None);
-                    self.builder.build_call(end, &[], "").expect(POSITIONED);
-                }
-                Ok(Value::Void)
-            }
-            ("to_string", Some((Type::String, value))) => Ok(Value::Val(value)),
-            ("to_string", Some((ty, value))) => {
-                let convert = self.runtime(
-                    &format!("lugha_rt_to_string_{}", suffix(&ty)),
-                    std::slice::from_ref(&ty),
-                    Some(Type::String),
-                );
-                let value = self.abi_value(&ty, value);
-                let call = self
-                    .builder
-                    .build_call(convert, &[value], "str")
-                    .expect(POSITIONED);
-                match call.try_as_basic_value() {
-                    ValueKind::Basic(result) => Ok(Value::Val(result)),
-                    ValueKind::Instruction(_) => unreachable!("to_string returns a string"),
-                }
-            }
-            ("panic", Some((_, message))) => {
-                // The text is owned: the statement holds it, so unwinding
-                // lets go of it.
-                self.rc_temporary(None, message, &Type::String);
-                // Inside a `@caller_location` function, its caller's place.
-                self.panic_located(message, call.span.start);
-                Ok(Value::Never)
-            }
-            _ => unreachable!("checked: E0405 enforces intrinsic arity"),
-        }
     }
 
     /// The name of the file holding offset `at`, as a C string emitted once

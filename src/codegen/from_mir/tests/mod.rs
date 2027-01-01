@@ -77,7 +77,7 @@ fn compiled_as(src: &str, (target, shared): (Target, bool)) -> Result<String, Co
         check::check_modules
     };
     let (checked, _) = checking(&units).unwrap_or_else(|e| panic!("{src:?}: {e:?}"));
-    let program = crate::mir::lower(&units, &checked, &modules)
+    let program = crate::mir::lower(&units, &checked, &modules, false)
         .unwrap_or_else(|e| panic!("{src:?}: unsupported {e:?}"));
     let names: Vec<String> = (modules.iter())
         .map(|m| m.file.to_string_lossy().into_owned())

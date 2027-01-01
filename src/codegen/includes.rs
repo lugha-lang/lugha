@@ -9,19 +9,8 @@ use inkwell::module::Linkage;
 use inkwell::values::PointerValue;
 
 use super::lower::Lowerer;
-use crate::ast::Expr;
 
 impl<'ctx> Lowerer<'ctx> {
-    /// The value of the include call `call`: a pointer to its global.
-    pub(super) fn included(&mut self, call: &Expr) -> PointerValue<'ctx> {
-        let included = self.includes[&call.id].clone();
-        if included.text {
-            let text = std::str::from_utf8(&included.bytes).expect("checked: E0448 otherwise");
-            return self.string_literal(text);
-        }
-        self.included_bytes(&included.bytes)
-    }
-
     /// A `u8[]` of `bytes`: a pointer to one read-only global per file,
     /// however many calls name it.
     pub(super) fn included_bytes(&mut self, bytes: &std::sync::Arc<[u8]>) -> PointerValue<'ctx> {

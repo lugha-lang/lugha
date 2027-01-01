@@ -1,9 +1,8 @@
-//! The system's calls compiled from the experimental MIR (`--via=mir`),
-//! run with objects counted and freed ones poisoned, at `-O0` and `-O2`:
+//! The system's calls run with objects counted and freed ones poisoned, at `-O0` and `-O2`:
 //! `main`'s capabilities, a program started, files and folders in a
 //! scratch folder, stdin read by line and as bytes, and a program's own
 //! `Console` and the prelude's one-stream ones, called through their
-//! tables as in the default build.
+//! tables.
 
 #[path = "common/cli.rs"]
 mod cli;
@@ -14,7 +13,7 @@ use std::process::{Command, Stdio};
 
 use cli::{TempDir, text};
 
-/// Runs `file` (in `dir`) from the MIR at `-O0` and `-O2`, given `stdin`,
+/// Runs `file` (in `dir`) at `-O0` and `-O2`, given `stdin`,
 /// with objects counted and freed ones poisoned, on one worker as the
 /// suite runs: what it printed, its stderr and code. `prepare` runs
 /// before each, so each starts from the same folder.
@@ -29,7 +28,7 @@ fn counted_run(
         .map(|level| {
             prepare();
             let mut child = Command::new(env!("CARGO_BIN_EXE_lughac"))
-                .args(["run", "--via=mir", level, file])
+                .args(["run", level, file])
                 .current_dir(dir)
                 .env("LUGHA_WORKERS", "1")
                 .env("LUGHA_RC_REPORT", "1")

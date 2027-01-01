@@ -12,7 +12,6 @@ use inkwell::attributes::AttributeLoc;
 use inkwell::module::Linkage;
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue, ValueKind};
 
-use super::CodegenError;
 use super::export_bytes::{bytes_params, bytes_struct};
 use super::externs::converts_from_c;
 use super::lower::{Lowerer, POSITIONED};
@@ -21,16 +20,6 @@ use crate::ast::Item;
 use crate::check::{Type, Unit, export_bytes, export_capability, qualify};
 
 impl<'ctx> Lowerer<'ctx> {
-    /// A C entry for every exported function in `units`.
-    pub(super) fn c_exports(&mut self, units: &[Unit]) -> Result<(), CodegenError> {
-        let targets: std::collections::HashMap<String, FunctionValue<'ctx>> = (self.functions)
-            .iter()
-            .map(|(k, s)| (k.clone(), s.function))
-            .collect();
-        self.c_exports_calling(units, &targets);
-        Ok(())
-    }
-
     /// A C entry for every exported function in `units`, each calling the
     /// Lugha function `targets` holds under its key.
     pub(super) fn c_exports_calling(
@@ -231,7 +220,7 @@ impl<'ctx> Lowerer<'ctx> {
             }
             Value::Val(v) if crate::check::crosses_as_held(ret) => Some(self.held_to_c(v, ret)),
             Value::Val(v) => Some(v),
-            Value::Void | Value::Never => None,
+            Value::Void => None,
         };
         self.c_entry_return(sig.as_ref(), sret, &c_ret, result);
         self.function = saved_function;

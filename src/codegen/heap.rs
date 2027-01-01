@@ -11,10 +11,9 @@ use inkwell::IntPredicate;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue, ValueKind};
 
-use super::CodegenError;
 use super::lower::{Lowerer, POSITIONED};
 use super::value::llvm_type;
-use crate::ast::{BinOp, Expr, Ident};
+use crate::ast::BinOp;
 use crate::check::Type;
 
 /// Bytes before a string's data: the `i64` length.
@@ -212,68 +211,6 @@ impl<'ctx> Lowerer<'ctx> {
             .expect(POSITIONED)
             .into()
     }
-
-    /// `base.len` on a string or an array, or a struct's field.
-    pub(super) fn field(
-        &mut self,
-        base: &Expr,
-        field: &Ident,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let ty = self.ty(base);
-        if matches!(ty, Type::Struct(_, _)) {
-            return self.struct_field(base, field);
-        }
-        if let Type::View(..) = ty {
-            let (_, count) = self.view_of(base, &ty)?;
-            return Ok(count.into());
-        }
-        let object = self.get(base, &ty)?.into_pointer_value();
-        Ok(self.length(object).into())
-    }
-
-    /// `base[index]` — a string's byte or an array's element, bounds-checked
-    /// at the `[` (`at`).
-    pub(super) fn index(
-        &mut self,
-        base: &Expr,
-        at: usize,
-        index: &Expr,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let (address, ty) = self.element_place(base, at, index)?;
-        Ok(self.load_element(address, &ty))
-    }
-
-    /// The bounds-checked address of `base[index]` and its type: `base`,
-    /// then `index`, then the check.
-    pub(super) fn element_place(
-        &mut self,
-        base: &Expr,
-        at: usize,
-        index: &Expr,
-    ) -> Result<(PointerValue<'ctx>, Type), CodegenError> {
-        let base_type = self.ty(base);
-        if let Type::View(..) = base_type {
-            return self.view_element(base, at, index);
-        }
-        let element = match &base_type {
-            Type::String => Type::U8,
-            array => element_of(array),
-        };
-        let object = self.get(base, &base_type)?.into_pointer_value();
-        // Any integer type indexes: widened to `i64` by its signedness.
-        let index_type = self.ty(index);
-        let i = self.get(index, &index_type)?.into_int_value();
-        let i = self.widen_index(i, &index_type);
-        let len = self.length(object);
-        self.bounds_check(len, i, at);
-        let header = if base_type == Type::String {
-            STRING_HEADER
-        } else {
-            ARRAY_HEADER
-        };
-        let size = self.element_size(&element);
-        Ok((self.address_after(object, header, i, size), element))
-    }
 }
 
 #[cfg(test)]
@@ -286,21 +223,5 @@ mod tests {
         assert!(ir.contains("call ptr @lugha_rt_str_concat("), "{ir}");
         assert!(ir.contains("call i32 @lugha_rt_str_eq("), "{ir}");
         assert!(ir.contains("icmp ne i32"), "{ir}");
-    }
-
-    #[test]
-    fn indexing_is_bounds_checked_with_integer_addressing() {
-        let ir = ir("fun main() {\n    let s = \"abc\";\n    let b = s[1];\n}");
-        assert!(ir.contains("icmp ult i64"), "{ir}");
-        assert!(
-            ir.contains("@lugha_rt_panic_bounds(i64 %len, i64 1, ptr @file, i64 3, i64 14)"),
-            "{ir}"
-        );
-        assert!(ir.contains("ptrtoint") && ir.contains("inttoptr"), "{ir}");
-        assert!(ir.contains("load i8"), "{ir}");
-        assert!(
-            !ir.contains("getelementptr inbounds i8"),
-            "no run-time-indexed GEP: {ir}"
-        );
     }
 }

@@ -60,10 +60,10 @@ pub(super) fn build(
     Ok(0)
 }
 
-/// `--emit=mir`: the program lowered to the experimental MIR, or the first
+/// `--emit=mir`: the program lowered to the MIR, or the first
 /// construct it can't lower yet, which is a limitation of lughac (exit 2).
 fn mir(front: &Front) -> Result<String, Failure> {
-    Ok(crate::mir::print(&pipeline::mir_program(front)?))
+    Ok(crate::mir::print(&pipeline::mir_program(front, false)?))
 }
 
 /// `--emit=tokens`: each module's tokens, with lines and columns in its own

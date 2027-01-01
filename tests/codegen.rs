@@ -77,9 +77,12 @@ fn emit(src: &str, opt: OptLevel, cpu: Cpu, object: &Path) {
             text: &m.text,
         })
         .collect();
-    codegen::emit_object_modules(
+    let mir =
+        lugha::mir::lower(&units, &checked, &all, false).unwrap_or_else(|e| panic!("{src}: {e:?}"));
+    codegen::emit_object_from_mir(
         &units,
         &checked,
+        &mir,
         &sources,
         opt,
         (cpu, Target::native(), codegen::Instruments::default()),

@@ -1,6 +1,5 @@
 //! Shields, an `independent(f)` scope's handler, `pinned` scopes and the
-//! debug forms of tasks and channels, compiled from the experimental MIR
-//! (`--via=mir`) and run with objects counted and freed ones poisoned, at
+//! debug forms of tasks and channels, run with objects counted and freed ones poisoned, at
 //! `-O0` and `-O2`.
 
 #[path = "common/cli.rs"]
@@ -11,7 +10,7 @@ use std::process::Command;
 
 use cli::{TempDir, text};
 
-/// Runs `file` (in `dir`) from the MIR at `-O0` and `-O2` with objects
+/// Runs `file` (in `dir`) at `-O0` and `-O2` with objects
 /// counted and freed ones poisoned, on one worker as the suite runs:
 /// what it printed, its stderr and code.
 fn counted_run(dir: &Path, file: &str) -> Vec<(String, String, Option<i32>)> {
@@ -19,7 +18,7 @@ fn counted_run(dir: &Path, file: &str) -> Vec<(String, String, Option<i32>)> {
         .iter()
         .map(|level| {
             let out = Command::new(env!("CARGO_BIN_EXE_lughac"))
-                .args(["run", "--via=mir", level, file])
+                .args(["run", level, file])
                 .current_dir(dir)
                 .env("LUGHA_WORKERS", "1")
                 .env("LUGHA_RC_REPORT", "1")

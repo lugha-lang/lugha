@@ -7,36 +7,14 @@
 use inkwell::values::{BasicValueEnum, FloatValue, IntValue, ValueKind};
 use inkwell::{FloatPredicate, IntPredicate};
 
-use super::CodegenError;
 use super::lower::{Lowerer, POSITIONED};
-use super::value::{Value, int_type, is_signed};
-use crate::ast::Expr;
+use super::value::{int_type, is_signed};
 use crate::check::{Type, int_bits};
 
 /// The panic when a rounded value doesn't fit its target.
 const OUT_OF_RANGE: &str = "conversion out of range";
 
 impl<'ctx> Lowerer<'ctx> {
-    /// `base.method<U>()` for a conversion method; `call` is the whole call,
-    /// whose type is `U` (`Option<U>` for `try_into`).
-    pub(super) fn conversion(
-        &mut self,
-        call: &Expr,
-        base: &Expr,
-        method: &str,
-        at: usize,
-    ) -> Result<Value<'ctx>, CodegenError> {
-        let from = self.ty(base);
-        let result = self.ty(call);
-        let value = self.get(base, &from)?;
-        Ok(Value::Val(self.conversion_of(
-            value,
-            (&from, &result),
-            method,
-            at,
-        )))
-    }
-
     /// `value.method<U>()` for a conversion method, `value` of type `from`
     /// and the call of type `result` (`U`, or `Option<U>` for `try_into`);
     /// a rounding that doesn't fit panics, placed at byte `at`.

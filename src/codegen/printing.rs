@@ -6,45 +6,19 @@
 //! a fixed form for what has no structure to show (`<fun>`, `<task>`). Each
 //! non-inline type's debug form is one `lugha_debug_<type>` helper.
 
-use inkwell::module::Linkage;
-use inkwell::values::{BasicValueEnum, FunctionValue, ValueKind};
+use inkwell::values::{BasicValueEnum, ValueKind};
 
-use super::copy::mangle;
 use super::instances::instance_name;
 use super::lower::{Lowerer, POSITIONED};
 use super::methods::{Method, key};
-use super::value::llvm_type;
-use crate::check::{DEBUG, DISPLAY, Type};
+use crate::check::{DISPLAY, Type};
 
 /// True for the types that print without a helper.
 fn plain(ty: &Type) -> bool {
     ty.is_numeric() || matches!(ty, Type::Bool | Type::String | Type::Char)
 }
 
-/// A type's name as its fixed form shows it: its key's last part.
-fn bare(key: &str) -> &str {
-    key.rsplit('.').next().unwrap_or(key)
-}
-
 impl<'ctx> Lowerer<'ctx> {
-    /// `(ty, value)` ready for a print or conversion intrinsic: unchanged
-    /// for numbers, `bool` and strings, otherwise its `Display` text.
-    pub(super) fn printable(
-        &mut self,
-        ty: Type,
-        value: BasicValueEnum<'ctx>,
-    ) -> (Type, BasicValueEnum<'ctx>) {
-        if plain(&ty) || matches!(ty, Type::Never | Type::Error) {
-            // The text is owned, as made text is.
-            if ty == Type::String {
-                self.rc_hold_string(value);
-            }
-            return (ty, value);
-        }
-        let text = self.text(value, &ty);
-        (Type::String, text)
-    }
-
     /// A value's `Display` text: a string is itself. Under reference
     /// counting the text is owned: a string gets one more holder.
     pub(super) fn text(&mut self, value: BasicValueEnum<'ctx>, ty: &Type) -> BasicValueEnum<'ctx> {
@@ -62,31 +36,6 @@ impl<'ctx> Lowerer<'ctx> {
                     .item_method(ty, DISPLAY, "show")
                     .expect("checked: a printed value implements `Display`");
                 self.call_item(&show, value, ty)
-            }
-        }
-    }
-
-    /// A value's debug form: strings and chars quoted. Always a new
-    /// string or a constant one, so it is owned.
-    pub(super) fn part(&mut self, value: BasicValueEnum<'ctx>, ty: &Type) -> BasicValueEnum<'ctx> {
-        match ty {
-            Type::String => {
-                self.call_runtime_value("lugha_rt_str_quote", &[Type::String], &[value])
-            }
-            Type::Char => self.call_runtime_value("lugha_rt_char_quote", &[Type::Char], &[value]),
-            _ if plain(ty) => self.text_of(ty, value),
-            Type::Unit => self.string_literal("()").into(),
-            Type::Fun(..) | Type::Own(_) => self.string_literal("<fun>").into(),
-            _ => {
-                let helper = self.debug_function(ty);
-                let call = self
-                    .builder
-                    .build_call(helper, &[value.into()], "text")
-                    .expect(POSITIONED);
-                match call.try_as_basic_value() {
-                    ValueKind::Basic(text) => text,
-                    ValueKind::Instruction(_) => unreachable!("debug helpers return a string"),
-                }
             }
         }
     }
@@ -166,81 +115,6 @@ impl<'ctx> Lowerer<'ctx> {
             ValueKind::Basic(text) => text,
             ValueKind::Instruction(_) => unreachable!("`show` and `debug` return a string"),
         }
-    }
-
-    /// `lugha_debug_<mangled>(T) -> string`, generated once per type. Declared
-    /// before its body, so a recursive type's helper can call itself; an
-    /// interface's body comes at the end (`codegen::show_iface`).
-    fn debug_function(&mut self, ty: &Type) -> FunctionValue<'ctx> {
-        let name = format!("lugha_debug_{}", mangle(ty));
-        if let Some(function) = self.module.get_function(&name) {
-            return function;
-        }
-        let ptr = self.context.ptr_type(Default::default());
-        let llvm = llvm_type(self.context, ty);
-        let function = self.module.add_function(
-            &name,
-            ptr.fn_type(&[llvm.into()], false),
-            Some(Linkage::Internal),
-        );
-        if let Type::Interface(..) = ty {
-            self.shows.push((ty.clone(), function));
-            return function;
-        }
-        let (saved_block, saved_function) = (self.builder.get_insert_block(), self.function);
-        self.function = Some(function);
-        self.builder
-            .position_at_end(self.context.append_basic_block(function, "entry"));
-        let value = function.get_nth_param(0).expect("one parameter");
-        let text = match (self.item_method(ty, DEBUG, "debug"), ty) {
-            (Some(m), _) => self.call_item(&m, value, ty),
-            (None, Type::Ref(inner)) => self.show_box(value.into_pointer_value(), inner),
-            // Never the contents: a back-link would print its whole parent.
-            (None, Type::Weak(_)) => self.string_literal("Weak(…)").into(),
-            // A handle shows its type, never its address.
-            (None, Type::Handle(key)) => self.string_literal(&format!("<{}>", bare(key))).into(),
-            (None, Type::Task(_)) => self.string_literal("<task>").into(),
-            (None, Type::Chan(_, _)) => self.string_literal("<chan>").into(),
-            (None, Type::Actor(key, _)) => self
-                .string_literal(&format!("<actor {}>", bare(key)))
-                .into(),
-            // Only C knows a union's live field.
-            (None, _) => self.string_literal("<union>").into(),
-        };
-        self.builder.build_return(Some(&text)).expect(POSITIONED);
-        self.function = saved_function;
-        if let Some(block) = saved_block {
-            self.builder.position_at_end(block);
-        }
-        function
-    }
-
-    /// `debug(x)`: `[file:line] x = <debug form>` on stderr, and `x` back.
-    pub(super) fn debug_print(
-        &mut self,
-        call: &crate::ast::Expr,
-        arg: &crate::ast::Expr,
-        ty: &Type,
-        value: BasicValueEnum<'ctx>,
-    ) {
-        let (file, _) = self.source.file_at(call.span.start);
-        let file = file.name.clone();
-        let (line, _) = self.source.line_col(call.span.start);
-        let written = self
-            .source
-            .written(arg.span.start, arg.span.end)
-            .to_string();
-        let lead: BasicValueEnum = self
-            .string_literal(&format!("[{file}:{line}] {written} = "))
-            .into();
-        let form = self.part(value, ty);
-        let text = self.concat_owned(lead, form);
-        let newline = self.context.i32_type().const_int(1, false);
-        let eprint = self.runtime("lugha_rt_eprint", &[Type::String, Type::I32], None);
-        self.builder
-            .build_call(eprint, &[text.into(), newline.into()], "")
-            .expect(POSITIONED);
-        self.rc_drop_string(text);
     }
 
     /// `x.show()` on interface value `value`, through its table: `None`

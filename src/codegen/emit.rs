@@ -12,8 +12,7 @@ use inkwell::targets::{
     TargetTriple,
 };
 
-use super::{Arch, CodegenError, ModuleSource, SourceInfo, Target, frames, lower};
-use crate::ast::Program;
+use super::{Arch, CodegenError, ModuleSource, Target, frames};
 use crate::check::{Checked, Unit};
 
 /// What a build adds for measuring or checking the program, never for
@@ -27,10 +26,6 @@ pub struct Instruments {
     /// The owner check can run (`LUGHA_RC_CHECK=1`): writes to an array
     /// see a checked count of one as their own, rather than copying.
     pub rc_check: bool,
-    /// Compiled from the experimental MIR instead of the syntax tree
-    /// (`--via=mir`): the driver lowers the program to MIR and calls the
-    /// `_from_mir` entries.
-    pub mir: bool,
 }
 
 /// Optimisation level for the LLVM pass pipeline.
@@ -60,67 +55,13 @@ pub enum Cpu {
     Native,
 }
 
-/// Lowers a checked `program` to verified LLVM IR text.
+/// Compiles a checked program of several modules (the main file first),
+/// lowered to the MIR, to verified LLVM IR text for `target`.
 ///
 /// # Errors
 ///
-/// [`CodegenError::Verify`] if the generated IR is invalid.
-pub fn emit_ir(
-    program: &Program,
-    checked: &Checked,
-    source: &SourceInfo,
-) -> Result<String, CodegenError> {
-    emit_ir_modules(
-        &[Unit {
-            path: &[],
-            program,
-            imports: &[],
-            ffi_denied: None,
-            package: None,
-            origin: None,
-        }],
-        checked,
-        &[single(source)],
-    )
-}
-
-/// Lowers a checked program of several modules (the main file first) to
-/// verified LLVM IR text.
-///
-/// # Errors
-///
-/// As [`emit_ir`].
-pub fn emit_ir_modules(
-    units: &[Unit],
-    checked: &Checked,
-    sources: &[ModuleSource],
-) -> Result<String, CodegenError> {
-    emit_ir_for(units, checked, sources, Target::default())
-}
-
-/// [`emit_ir_for`] with `memory`'s way of managing memory.
-///
-/// # Errors
-///
-/// As [`emit_ir`].
-pub fn emit_ir_with(
-    units: &[Unit],
-    checked: &Checked,
-    sources: &[ModuleSource],
-    (target, costs): (Target, Instruments),
-) -> Result<String, CodegenError> {
-    let context = Context::create();
-    let module = lower::lower(&context, units, checked, (sources, target, costs, false))?;
-    Ok(ir_text(&context, &module, target))
-}
-
-/// [`emit_ir_with`] for a program lowered to the MIR: compiled from its
-/// bodies instead of the syntax tree.
-///
-/// # Errors
-///
-/// As [`emit_ir`], plus [`CodegenError::NotFromMir`] for what isn't
-/// compiled from the MIR yet.
+/// [`CodegenError::Verify`] if the generated IR is invalid, and
+/// [`CodegenError::NotFromMir`] for what isn't compiled from the MIR yet.
 pub fn emit_ir_from_mir(
     units: &[Unit],
     checked: &Checked,
@@ -145,89 +86,13 @@ fn ir_text<'ctx>(
     module.print_to_string().to_string()
 }
 
-/// [`emit_ir_modules`] for `target`: extern structs
-/// cross to C by that target's rules.
+/// Compiles a checked program lowered to the MIR, optimises it at `opt`
+/// for `cpu` on `target`, and writes a native object file to `path`.
 ///
 /// # Errors
 ///
-/// As [`emit_ir`].
-pub fn emit_ir_for(
-    units: &[Unit],
-    checked: &Checked,
-    sources: &[ModuleSource],
-    target: Target,
-) -> Result<String, CodegenError> {
-    emit_ir_with(units, checked, sources, (target, Instruments::default()))
-}
-
-/// A one-file program's source at offset 0.
-fn single<'a>(source: &SourceInfo<'a>) -> ModuleSource<'a> {
-    ModuleSource {
-        name: source.name,
-        base: 0,
-        text: source.text,
-    }
-}
-
-/// Lowers a checked `program`, optimises it at `opt` for `cpu` on `target`,
-/// and writes a native object file to `path`.
-///
-/// # Errors
-///
-/// As [`emit_ir`], plus [`CodegenError::Emit`] if LLVM can't target the host
-/// or write the file.
-pub fn emit_object(
-    program: &Program,
-    checked: &Checked,
-    source: &SourceInfo,
-    opt: OptLevel,
-    (cpu, target): (Cpu, Target),
-    path: &Path,
-) -> Result<(), CodegenError> {
-    let units = [Unit {
-        path: &[],
-        program,
-        imports: &[],
-        ffi_denied: None,
-        package: None,
-        origin: None,
-    }];
-    emit_object_modules(
-        &units,
-        checked,
-        &[single(source)],
-        opt,
-        (cpu, target, Instruments::default()),
-        path,
-    )
-}
-
-/// [`emit_object`] for a program of several modules, the main file first.
-///
-/// # Errors
-///
-/// As [`emit_object`].
-pub fn emit_object_modules(
-    units: &[Unit],
-    checked: &Checked,
-    sources: &[ModuleSource],
-    opt: OptLevel,
-    (cpu, target, costs): (Cpu, Target, Instruments),
-    path: &Path,
-) -> Result<(), CodegenError> {
-    let context = Context::create();
-    let release = opt == OptLevel::O2;
-    let module = lower::lower(&context, units, checked, (sources, target, costs, release))?;
-    write_object(&context, &module, (opt, false), (cpu, target), path)
-}
-
-/// [`emit_object_modules`] for a program lowered to the MIR: compiled
-/// from its bodies instead of the syntax tree.
-///
-/// # Errors
-///
-/// As [`emit_object`], plus [`CodegenError::NotFromMir`] for what isn't
-/// compiled from the MIR yet.
+/// As [`emit_ir_from_mir`], plus [`CodegenError::Emit`] if LLVM can't
+/// target the machine or write the file.
 pub fn emit_object_from_mir(
     units: &[Unit],
     checked: &Checked,
@@ -241,7 +106,7 @@ pub fn emit_object_from_mir(
     let opts = (sources, target, costs, opt == OptLevel::O2);
     let module = super::from_mir::lower(&context, (units, checked), program, opts)?;
     // Every MIR local is a slot, temporaries too: kept at -O0, its frames
-    // would be twice codegen's, and a recursion that fits there overflow.
+    // would be twice as large, and deep recursion would overflow.
     // Splitting struct slots (`sroa`) turns what it can into registers.
     write_object(&context, &module, (opt, true), (cpu, target), path)
 }

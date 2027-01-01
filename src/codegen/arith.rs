@@ -9,69 +9,12 @@ use inkwell::intrinsics::Intrinsic;
 use inkwell::values::{BasicValueEnum, IntValue, ValueKind};
 use inkwell::{FloatPredicate, IntPredicate};
 
-use super::CodegenError;
 use super::lower::{Lowerer, POSITIONED};
 use super::value::is_signed;
-use crate::ast::{BinOp, Expr};
+use crate::ast::BinOp;
 use crate::check::Type;
 
 impl<'ctx> Lowerer<'ctx> {
-    /// `lhs op rhs` for arithmetic and comparison operators; `at` is the
-    /// operator's source offset, where a panic points.
-    pub(super) fn binary(
-        &mut self,
-        op: BinOp,
-        at: usize,
-        lhs: &Expr,
-        rhs: &Expr,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        // Both operands share one type; a diverging side has no type of its own.
-        let ty = [self.ty(lhs), self.ty(rhs)]
-            .into_iter()
-            .find(|t| !matches!(t, Type::Never | Type::Error))
-            .unwrap_or(Type::I64);
-        let a = self.get(lhs, &ty)?;
-        let b = self.get(rhs, &ty)?;
-        if ty == Type::String {
-            return Ok(self.string_binary(op, a, b));
-        }
-        if op == BinOp::Add && matches!(ty, Type::Array(_)) {
-            return Ok(self.join_arrays(a, b, &ty));
-        }
-        let composite = matches!(
-            ty,
-            Type::Struct(_, _)
-                | Type::Enum(_, _)
-                | Type::Option(_)
-                | Type::Array(_)
-                | Type::Handle(_)
-        );
-        // `<` on tuples: element by element; on a struct or enum, its
-        // `cmp`.
-        let ordered =
-            crate::check::tuple_elements(&ty).is_some() || super::ordering::user_ordered(&ty);
-        if ordered && !matches!(op, BinOp::Eq | BinOp::Ne) {
-            return Ok(self.tuple_order(op, a, b, &ty).into());
-        }
-        if composite && matches!(op, BinOp::Eq | BinOp::Ne) {
-            let equal = self.equal(a, b, &ty);
-            return Ok(if op == BinOp::Eq {
-                equal.into()
-            } else {
-                self.builder
-                    .build_not(equal, "ne")
-                    .expect(POSITIONED)
-                    .into()
-            });
-        }
-        Ok(match op {
-            BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge | BinOp::Eq | BinOp::Ne => {
-                self.compare(op, ty, a, b).into()
-            }
-            _ => self.arithmetic(op, ty, a, b, at),
-        })
-    }
-
     /// `+ - * / %` on values of type `ty`, panicking at `at` on integer
     /// overflow or a bad divisor.
     pub(super) fn arithmetic(
@@ -243,18 +186,6 @@ impl<'ctx> Lowerer<'ctx> {
             .build_int_compare(predicate, a, b, "icmp")
             .expect(POSITIONED)
     }
-}
-
-/// The method an overloadable operator calls: `+` is `add`.
-pub(super) fn method_of(op: BinOp) -> Option<&'static str> {
-    Some(match op {
-        BinOp::Add => "add",
-        BinOp::Sub => "sub",
-        BinOp::Mul => "mul",
-        BinOp::Div => "div",
-        BinOp::Rem => "rem",
-        _ => return None,
-    })
 }
 
 #[cfg(test)]

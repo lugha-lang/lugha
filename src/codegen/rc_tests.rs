@@ -98,9 +98,12 @@ fn values_crossing_to_another_task_are_marked_shared() {
     );
 }
 
+/// A program sharing an array, so it counts through `lugha_rc_inc`.
+const SHARED: &str = "fun main(console: Console) { let xs = [\"a\"]; let ys = xs; console.println(xs.len + ys.len); }";
+
 #[test]
 fn a_plain_count_is_one_unsigned_compare() {
-    let ir = ir_rc("fun main() { let xs = [\"a\"]; let ys = xs; }");
+    let ir = ir_rc(SHARED);
     let inc = &ir[ir
         .find("define internal void @lugha_rc_inc(")
         .expect("defined")..];
@@ -124,21 +127,8 @@ fn a_fresh_value_through_an_if_or_match_moves_out() {
 }
 
 #[test]
-fn a_local_goes_after_its_last_use_not_at_its_block_end() {
-    let ir = ir_rc(
-        "fun main(console: Console) { let xs = [\"a\"]; let n = xs.len; console.println(n); }",
-    );
-    let main = body(&ir, "main");
-    // The last read of `xs`'s slot releases it, before the printing call.
-    let last = &main[main.rfind("= load ptr, ptr %xs,").expect("read")..];
-    let released = last.find("call void @lugha_rc_dec(").expect("released");
-    let printed = last.find("call void %slot(").expect("printed");
-    assert!(released < printed, "{main}");
-}
-
-#[test]
 fn counts_are_read_and_written_as_unordered_atomics() {
-    let ir = ir_rc("fun main() { let xs = [\"a\"]; let ys = xs; }");
+    let ir = ir_rc(SHARED);
     let inc = &ir[ir
         .find("define internal void @lugha_rc_inc(")
         .expect("defined")..];

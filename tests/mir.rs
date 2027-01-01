@@ -1,4 +1,4 @@
-//! The experimental MIR against the compiler: every `tests/programs/` case
+//! The MIR's interpreter against the compiler: every `tests/programs/` case
 //! that lowers fully is interpreted, and must print what the compiled
 //! program prints and exit the same way. Cases the MIR can't lower yet
 //! are counted, never failed.

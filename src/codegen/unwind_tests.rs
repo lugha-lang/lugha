@@ -46,19 +46,6 @@ fn a_call_with_a_pending_defer_unwinds_to_a_pad_running_it() {
 }
 
 #[test]
-fn a_call_with_a_counted_local_unwinds_to_a_pad_releasing_it() {
-    let ir = ir_raw(
-        "fun f(n: i64): i64 { let xs = [\"a\" + \"b\"]; g(n) + xs.len }\n\
-         fun g(n: i64): i64 = n * 2;\n\
-         fun main() { let x = f(1); }",
-    );
-    let f = body(&ir, "f");
-    assert!(f.contains("invoke i64 @lugha_fn_g("), "{f}");
-    let pad = &f[f.find("landingpad").expect("a pad")..];
-    assert!(pad.contains("@lugha_rc_dec("), "{f}");
-}
-
-#[test]
 fn every_function_has_unwind_tables() {
     let ir = ir_raw("fun main() { }");
     assert!(ir.contains("uwtable"), "{ir}");

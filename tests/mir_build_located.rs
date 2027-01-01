@@ -1,6 +1,5 @@
-//! `@caller_location` compiled from the experimental MIR (`--via=mir`) at
-//! `-O0` and `-O2`: a marked function's panic reports its caller's place,
-//! as the default build's does.
+//! `@caller_location` at `-O0` and `-O2`: a marked function's panic
+//! reports its caller's place.
 
 #[path = "common/cli.rs"]
 mod cli;
@@ -10,35 +9,28 @@ use std::process::Command;
 
 use cli::{TempDir, text};
 
-/// Runs `file` (in `dir`) at `-O0` and `-O2`, from the MIR and then by
-/// default: what each printed, its stderr and code.
-fn runs(dir: &Path, file: &str) -> Vec<[(String, String, Option<i32>); 2]> {
-    let run = |via: &[&str], level: &str| {
+/// Runs `file` (in `dir`) at `-O0` and `-O2`: what each printed, its
+/// stderr and code.
+fn runs(dir: &Path, file: &str) -> Vec<(String, String, Option<i32>)> {
+    let run = |level: &str| {
         let out = Command::new(env!("CARGO_BIN_EXE_lughac"))
-            .arg("run")
-            .args(via)
-            .args([level, file])
+            .args(["run", level, file])
             .current_dir(dir)
             .env("LUGHA_WORKERS", "1")
             .output()
             .expect("lughac starts");
         (text(&out.stdout), text(&out.stderr), out.status.code())
     };
-    ["-O0", "-O2"]
-        .iter()
-        .map(|level| [run(&["--via=mir"], level), run(&[], level)])
-        .collect()
+    ["-O0", "-O2"].iter().map(|level| run(level)).collect()
 }
 
-/// `src` as `main.la`, from the MIR: prints `out`, then panics with
-/// `panic`, as the default build does.
+/// `src` as `main.la`: prints `out`, then panics with `panic`.
 fn panics_as_compiled(src: &str, out: &str, panic: &str) {
     let dir = TempDir::with(&[("main.la", src.as_bytes())]);
-    for [mir, default] in runs(&dir.0, "main.la") {
+    for mir in runs(&dir.0, "main.la") {
         assert_eq!(mir.0, out, "{}", mir.1);
         assert!(mir.1.contains(panic), "{panic} in {}", mir.1);
         assert_eq!(mir.2, Some(101));
-        assert_eq!(mir, default);
     }
 }
 
@@ -75,10 +67,9 @@ fn a_marked_method_and_assert_eq_report_their_callers_from_the_mir() {
 fn a_missing_key_in_a_marked_function_reports_its_own_place_from_the_mir() {
     let src = "@caller_location\nfun price(m: Map<string, i64>, k: string): i64 = m[k];\n\nfun main(console: Console) {\n    let m = Map { \"tea\": 3 };\n    console.println(price(m, \"tea\"));\n    console.println(price(m, \"cake\"));\n}\n";
     let dir = TempDir::with(&[("main.la", src.as_bytes())]);
-    for [mir, default] in runs(&dir.0, "main.la") {
+    for mir in runs(&dir.0, "main.la") {
         assert_eq!(mir.0, "3\n", "{}", mir.1);
         assert!(mir.1.contains("at main.la:2:51"), "{}", mir.1);
-        assert_eq!(mir, default);
     }
 }
 

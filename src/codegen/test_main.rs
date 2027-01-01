@@ -12,22 +12,6 @@ use crate::check::Type;
 pub(super) type EntryTest<'ctx> = (String, bool, (FunctionValue<'ctx>, Vec<Type>));
 
 impl<'ctx> Lowerer<'ctx> {
-    /// `main(argc, argv)` for the tests `names` of the main file, in order,
-    /// each with whether it is an integration test.
-    pub(super) fn c_test_main(&mut self, names: &[(String, bool)]) {
-        let tests: Vec<_> = (names.iter())
-            .map(|(name, integration)| {
-                let test = self
-                    .functions
-                    .get(name)
-                    .expect("checked: a listed test is a declared function");
-                let test = (test.function, test.params.clone());
-                (name.clone(), *integration, test)
-            })
-            .collect();
-        self.c_test_main_calling(&tests);
-    }
-
     /// `main(argc, argv)` for `tests`, in order. Both routes call it,
     /// codegen's and the MIR's.
     pub(super) fn c_test_main_calling(&mut self, tests: &[EntryTest<'ctx>]) {

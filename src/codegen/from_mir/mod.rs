@@ -1,8 +1,7 @@
-//! Compiling a program from the experimental MIR instead of the syntax
-//! tree (`--via=mir`). The MIR has already decided everything but the
-//! instructions; this walks its bodies with codegen's own `Lowerer`, so
-//! layouts, symbols, runtime calls and the module-wide passes are the
-//! ones every build uses. A program is compiled whole or not at all: the
+//! Compiling a program from its MIR, as every build does. The MIR has
+//! already decided everything but the instructions; this walks its bodies
+//! with codegen's `Lowerer`, which holds the layouts, symbols, runtime
+//! calls and module-wide passes. A program is compiled whole or not at all: the
 //! first thing not covered yet stops it before any code is made.
 
 mod actors;
@@ -155,14 +154,10 @@ fn failure_reports<'ctx>(l: &mut Lowerer<'ctx>, functions: &HashMap<String, Func
             function,
             params: vec![plain.clone()],
             ret: None,
-            is_extern: false,
             c_type: None,
             c_sig: None,
         };
-        let method = super::methods::Method {
-            signature,
-            receiver: None,
-        };
+        let method = super::methods::Method { signature };
         l.monos.insert(key, method);
     }
 }
@@ -232,14 +227,10 @@ fn plain_method(function: FunctionValue<'_>) -> super::methods::Method<'_> {
         function,
         params: Vec::new(),
         ret: None,
-        is_extern: false,
         c_type: None,
         c_sig: None,
     };
-    super::methods::Method {
-        signature,
-        receiver: None,
-    }
+    super::methods::Method { signature }
 }
 
 /// `lugha_const_init()`, as codegen's: each constant's body run in the

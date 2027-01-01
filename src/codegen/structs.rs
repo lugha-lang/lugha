@@ -8,9 +8,7 @@
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::BasicValueEnum;
 
-use super::CodegenError;
 use super::lower::{Lowerer, POSITIONED};
-use crate::ast::{Expr, Ident};
 use crate::check::{Enums, Structs, Type};
 
 /// True if a struct's fields in `Checked.structs` are an `extern union`'s:
@@ -115,116 +113,6 @@ impl<'ctx> Lowerer<'ctx> {
                 .structs
                 .get(&ty.to_string())
                 .is_some_and(|f| is_union_fields(f))
-    }
-
-    /// The position and type of `field` in struct type `ty`.
-    pub(super) fn field_index(&self, ty: &Type, field: &str) -> (u32, Type) {
-        let Type::Struct(..) = ty else {
-            unreachable!("checked: {ty} is a struct")
-        };
-        let name = ty.to_string();
-        let (index, (_, field_ty)) = self.structs[&name]
-            .iter()
-            .enumerate()
-            .find(|(_, (f, _))| f == field)
-            .unwrap_or_else(|| unreachable!("checked: `{name}` has `{field}`"));
-        (
-            u32::try_from(index).expect("field count fits in u32"),
-            field_ty.clone(),
-        )
-    }
-
-    /// `S { f: e, … }`: fields evaluated in source order, places
-    /// copied, then assembled in declaration order.
-    pub(super) fn struct_literal(
-        &mut self,
-        expr: &Expr,
-        given: &[(Ident, Expr)],
-        base: Option<&Expr>,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let ty = self.ty(expr);
-        let mut values = Vec::with_capacity(given.len());
-        for (field, value) in given {
-            let (index, field_ty) = self.field_index(&ty, &field.name);
-            let written = self.value_for_store(value, &field_ty)?;
-            // C's own integer: narrowed here, where a value too big panics.
-            let written = self.c_int_out(written, &field_ty, value.span);
-            values.push((index, self.stored_form(written, &field_ty)));
-        }
-        // `..base`: evaluated once, after the written fields, and stored
-        // like any value (copied from a place, moved on its last use); the
-        // written fields then replace its own.
-        let start = match base {
-            Some(base) => Some(self.value_for_store(base, &ty)?.into_struct_value()),
-            None => None,
-        };
-        let Type::Struct(..) = &ty else {
-            unreachable!("checked: a literal has its struct type")
-        };
-        // A union's literal: zeroed bytes with its one field written.
-        if self.is_union(&ty) {
-            let slot = self.entry_alloca(&ty, "union");
-            let zero = super::value::llvm_type(self.context, &ty).const_zero();
-            self.builder.build_store(slot, zero).expect(POSITIONED);
-            // The value is already in element layout, as a field is stored.
-            if let Some((_, value)) = values.first() {
-                self.builder.build_store(slot, *value).expect(POSITIONED);
-            }
-            let llvm = super::value::llvm_type(self.context, &ty);
-            return Ok(self
-                .builder
-                .build_load(llvm, slot, "union")
-                .expect(POSITIONED));
-        }
-        let struct_type = self
-            .context
-            .get_struct_type(&ty.to_string())
-            .expect("declared before lowering");
-        let mut aggregate = start.unwrap_or_else(|| struct_type.get_undef());
-        // The base's own value of each written
-        // field is let go of: the written one replaces it.
-        if start.is_some() {
-            let fields = self.structs[&ty.to_string()].clone();
-            for (index, _) in &values {
-                let field_ty = &fields[*index as usize].1;
-                let old = self
-                    .builder
-                    .build_extract_value(aggregate, *index, "replaced")
-                    .expect("field exists");
-                self.rc_release(old, field_ty);
-            }
-        }
-        for (index, value) in values {
-            aggregate = self
-                .builder
-                .build_insert_value(aggregate, value, index, "lit")
-                .expect(POSITIONED)
-                .into_struct_value();
-        }
-        Ok(aggregate.into())
-    }
-
-    /// `base.field` on a struct value.
-    pub(super) fn struct_field(
-        &mut self,
-        base: &Expr,
-        field: &Ident,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let ty = self.ty(base);
-        let (index, field_ty) = self.field_index(&ty, &field.name);
-        // A union's field is its bytes read as that field's type.
-        if self.is_union(&ty) {
-            let value = self.get(base, &ty)?;
-            let slot = self.entry_alloca(&ty, "union");
-            self.builder.build_store(slot, value).expect(POSITIONED);
-            return Ok(self.load_element(slot, &field_ty));
-        }
-        let aggregate = self.get(base, &ty)?.into_struct_value();
-        let raw = self
-            .builder
-            .build_extract_value(aggregate, index, &field.name)
-            .expect("checked: the field exists");
-        Ok(self.loaded_form(raw, &field_ty))
     }
 
     /// A value as it is held in memory: `bool` widened to `i8`, `Option` of

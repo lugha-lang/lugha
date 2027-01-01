@@ -5,7 +5,7 @@
 //! so every method behaves as it did through `J`.
 
 use inkwell::module::Linkage;
-use inkwell::values::{BasicValueEnum, FunctionValue, PointerValue, StructValue, ValueKind};
+use inkwell::values::{FunctionValue, PointerValue, StructValue, ValueKind};
 
 use super::lower::{Lowerer, POSITIONED};
 use crate::check::{Type, symbol};
@@ -42,17 +42,6 @@ impl<'ctx> Upcasts<'ctx> {
             interface: interface.clone(),
             global,
         });
-    }
-
-    /// Every concrete type with a table serving `interface`, once each.
-    pub(super) fn concretes(&self, interface: &crate::check::Type) -> Vec<crate::check::Type> {
-        let mut found: Vec<crate::check::Type> = Vec::new();
-        for t in self.tables.iter().filter(|t| t.interface == *interface) {
-            if !found.contains(&t.concrete) {
-                found.push(t.concrete.clone());
-            }
-        }
-        found
     }
 
     /// The table of `concrete` built as `root` that serves `interface`.
@@ -108,13 +97,6 @@ impl<'ctx> Lowerer<'ctx> {
         function
     }
 
-    /// At the end of lowering, when every table is known: the derived
-    /// tables each conversion can reach (repeated until none is new, for
-    /// chains), then each up-function's body.
-    pub(super) fn finish_upcasts(&mut self) {
-        self.finish_upcasts_with(&mut |l, concrete, root, to| l.derived_table(concrete, root, to));
-    }
-
     /// [`Self::finish_upcasts`], with `derive` building each derived table
     /// (`concrete`'s `root` table serving `to`) and recording it.
     pub(super) fn finish_upcasts_with(
@@ -142,45 +124,6 @@ impl<'ctx> Lowerer<'ctx> {
         for (from, to, function) in std::mem::take(&mut self.upcasts.functions) {
             self.up_body(&from, &to, function);
         }
-    }
-
-    /// `lugha_vt_<C>.<root>.<to>`: `C`'s identity and copy, and for each
-    /// item of `to` the function `C`'s `root` table has for it.
-    fn derived_table(&mut self, concrete: &Type, root: &Type, to: &Type) {
-        let (Type::Interface(root_key, root_args), Type::Interface(key, _)) = (root, to) else {
-            unreachable!("checked: tables are for interface types")
-        };
-        let mut slots: Vec<BasicValueEnum> = vec![
-            self.type_id(concrete).into(),
-            self.box_copy(concrete)
-                .as_global_value()
-                .as_pointer_value()
-                .into(),
-        ];
-        let root_methods = self.interfaces[root_key].methods_at(root_args);
-        for m in self.interfaces[key].methods.clone() {
-            // Whatever the root table has for the item: the root's own, or
-            // an ancestor's block or default.
-            let (owner, args) = match root_methods.iter().find(|r| r.name == m.name) {
-                Some(r) => (r.owner.clone(), r.owner_args.clone()),
-                None => (root_key.clone(), root_args.clone()),
-            };
-            let method = self.method_of(concrete, &owner, &args, &m.name);
-            slots.push(method.as_global_value().as_pointer_value().into());
-        }
-        let name = format!(
-            "lugha_vt_{}.{}.{}",
-            symbol(&concrete.to_string()),
-            symbol(&root.to_string()),
-            symbol(&to.to_string())
-        );
-        let table_type = self.table_type(key);
-        let global = self.module.add_global(table_type, None, &name);
-        global.set_initializer(&table_type.const_named_struct(&slots));
-        global.set_constant(true);
-        global.set_linkage(Linkage::Internal);
-        self.upcasts
-            .add(concrete, root, to, global.as_pointer_value());
     }
 
     /// The body of `lugha_up_<from>.<to>`: the `to` table of whichever

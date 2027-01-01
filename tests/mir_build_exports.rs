@@ -1,9 +1,8 @@
-//! Functions C calls by name compiled from the experimental MIR
-//! (`--via=mir`) at `-O0` and `-O2`: a shared library and its header,
-//! called by a C host built with `cc`, prints and exits as the default
-//! build's does; values held for C, scopes C opens, capabilities an export
-//! is given, an executable whose C calls its export, a WebAssembly module
-//! and a library Java loads all build from the MIR.
+//! Functions C calls by name, at `-O0` and `-O2`: a shared library and
+//! its header, called by a C host built with `cc`, prints and exits;
+//! values held for C, scopes C opens, capabilities an export is given, an
+//! executable whose C calls its export, a WebAssembly module and a
+//! library Java loads all build.
 
 #![cfg(unix)]
 
@@ -27,15 +26,11 @@ fn lughac(dir: &Path, args: &[&str]) -> std::process::Output {
         .expect("lughac starts")
 }
 
-/// `lib` built as `libwords.so` (from the MIR when `mir`) at `level`,
-/// and `host` (C, including `lib.h`) against it, run: what it printed,
-/// its stderr and code.
-fn hosted(lib: &str, host: &str, mir: bool, level: &str) -> (String, String, Option<i32>) {
+/// `lib` built as `libwords.so` at `level`, and `host` (C, including
+/// `lib.h`) against it, run: what it printed, its stderr and code.
+fn hosted(lib: &str, host: &str, level: &str) -> (String, String, Option<i32>) {
     let dir = TempDir::with(&[("lib.la", lib.as_bytes()), ("host.c", host.as_bytes())]);
-    let mut args = vec!["build", "--shared", level, "lib.la", "-o", "libwords.so"];
-    if mir {
-        args.insert(1, "--via=mir");
-    }
+    let args = ["build", "--shared", level, "lib.la", "-o", "libwords.so"];
     let built = lughac(&dir.0, &args);
     assert_eq!(built.status.code(), Some(0), "{}", text(&built.stderr));
     let cc = Command::new("cc")
@@ -52,26 +47,17 @@ fn hosted(lib: &str, host: &str, mir: bool, level: &str) -> (String, String, Opt
     (text(&out.stdout), text(&out.stderr), out.status.code())
 }
 
-/// `lib` and `host` from the MIR and by default, at `-O0` and `-O2`:
-/// both print `out` and exit with `code`, and their panics, if any, say
-/// the same.
+/// `lib` and `host` at `-O0` and `-O2`: each prints `out` and exits
+/// with `code`.
 fn hosts_as_compiled(lib: &str, host: &str, (out, code): (&str, i32)) {
-    let panic = |stderr: &str| {
-        (stderr.lines())
-            .find(|l| l.contains("panic"))
-            .map(str::to_string)
-    };
     for level in ["-O0", "-O2"] {
-        let mir = hosted(lib, host, true, level);
-        let default = hosted(lib, host, false, level);
+        let run = hosted(lib, host, level);
         assert_eq!(
-            (mir.0.as_str(), mir.2),
+            (run.0.as_str(), run.2),
             (out, Some(code)),
             "{level}: {}",
-            mir.1
+            run.1
         );
-        assert_eq!((&mir.0, mir.2), (&default.0, default.2), "{level}");
-        assert_eq!(panic(&mir.1), panic(&default.1), "{level}");
     }
 }
 
@@ -235,7 +221,7 @@ fn an_executables_c_calls_its_export_from_the_mir() {
     let home = dir.0.to_str().expect("a UTF-8 temp path");
     for level in ["-O0", "-O2"] {
         let built = Command::new(env!("CARGO_BIN_EXE_lughac"))
-            .args(["build", "--via=mir", level, "main.la", "-o", "prog"])
+            .args(["build", level, "main.la", "-o", "prog"])
             .current_dir(&dir.0)
             .env("HOME", home)
             .output()
@@ -259,10 +245,7 @@ fn a_webassembly_module_builds_from_the_mir() {
     let lib = "extern fun sum_to(n: i64): i64 {\n    let mut t = 0;\n    for i in 1..n + 1 { t += i; }\n    t\n}\n";
     let dir = TempDir::with(&[("lib.la", lib.as_bytes())]);
     let target = "--target=wasm32-unknown-unknown";
-    let built = lughac(
-        &dir.0,
-        &["build", "--via=mir", "--shared", target, "lib.la"],
-    );
+    let built = lughac(&dir.0, &["build", "--shared", target, "lib.la"]);
     assert_eq!(built.status.code(), Some(0), "{}", text(&built.stderr));
     let module = dir.0.join("lib.wasm");
     assert!(module.exists(), "the module is written");
@@ -282,23 +265,22 @@ fn a_webassembly_module_builds_from_the_mir() {
 }
 
 #[test]
-fn a_library_java_loads_builds_from_the_mir_with_the_same_glue() {
+fn a_library_java_loads_builds_with_its_glue() {
     let lib = "extern fun add(a: i64, b: i64): i64 = a + b;\nextern fun greet(name: string): string = \"hi {name}\";\n";
-    let glue = |mir: bool| {
-        let dir = TempDir::with(&[("lib.la", lib.as_bytes())]);
-        let mut args = vec!["build", "--shared", "--jni", "com.example.Words", "lib.la"];
-        if mir {
-            args.insert(1, "--via=mir");
-        }
-        let built = lughac(&dir.0, &args);
-        assert_eq!(built.status.code(), Some(0), "{}", text(&built.stderr));
-        let name = if cfg!(target_os = "macos") {
-            "liblib.dylib"
-        } else {
-            "liblib.so"
-        };
-        assert!(dir.0.join(name).exists(), "the library is written");
-        std::fs::read_to_string(dir.0.join("com/example/Words.kt")).expect("the class is written")
+    let dir = TempDir::with(&[("lib.la", lib.as_bytes())]);
+    let args = ["build", "--shared", "--jni", "com.example.Words", "lib.la"];
+    let built = lughac(&dir.0, &args);
+    assert_eq!(built.status.code(), Some(0), "{}", text(&built.stderr));
+    let name = if cfg!(target_os = "macos") {
+        "liblib.dylib"
+    } else {
+        "liblib.so"
     };
-    assert_eq!(glue(true), glue(false));
+    assert!(dir.0.join(name).exists(), "the library is written");
+    let class =
+        std::fs::read_to_string(dir.0.join("com/example/Words.kt")).expect("the class is written");
+    assert!(
+        class.contains("fun add(") && class.contains("fun greet("),
+        "{class}"
+    );
 }

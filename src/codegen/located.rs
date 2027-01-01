@@ -6,10 +6,9 @@
 //! unmarked caller. `panic(…)` inside a marked function reports it.
 
 use inkwell::types::BasicMetadataTypeEnum;
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue};
+use inkwell::values::{BasicValueEnum, FunctionValue};
 
-use super::lower::{Lowerer, POSITIONED};
-use crate::check::Type;
+use super::lower::Lowerer;
 
 impl<'ctx> Lowerer<'ctx> {
     /// The hidden parameters' types, after a marked function's own.
@@ -39,22 +38,6 @@ impl<'ctx> Lowerer<'ctx> {
         }
     }
 
-    /// On entering `function`'s body: its hidden parameters, when it has
-    /// them, become the place its calls and `panic` report.
-    pub(super) fn enter_located(&mut self, function: FunctionValue<'ctx>) {
-        if !self.located_functions.contains(&function) {
-            return;
-        }
-        let count = function.count_params();
-        let param = |n: u32| {
-            function
-                .get_nth_param(n)
-                .expect("a marked function's place")
-        };
-        let place = [param(count - 3), param(count - 2), param(count - 1)];
-        self.location = Some((function, place));
-    }
-
     /// The place a call at source offset `at` passes to a marked callee:
     /// the current function's own place when it is marked, else `at`'s.
     pub(super) fn place(&mut self, at: usize) -> [BasicValueEnum<'ctx>; 3] {
@@ -71,33 +54,5 @@ impl<'ctx> Lowerer<'ctx> {
             i64_type.const_int(line as u64, false).into(),
             i64_type.const_int(col as u64, false).into(),
         ]
-    }
-
-    /// `values` with the place added when `function` is marked.
-    pub(super) fn with_place(
-        &mut self,
-        function: FunctionValue<'ctx>,
-        mut values: Vec<BasicMetadataValueEnum<'ctx>>,
-        at: usize,
-    ) -> Vec<BasicMetadataValueEnum<'ctx>> {
-        if self.located_functions.contains(&function) {
-            values.extend(self.place(at).map(BasicMetadataValueEnum::from));
-        }
-        values
-    }
-
-    /// `panic(message)` at source offset `at`, reporting the caller's place
-    /// inside a marked function.
-    pub(super) fn panic_located(&mut self, message: BasicValueEnum<'ctx>, at: usize) {
-        let [file, line, col] = self.place(at);
-        let panic = self.runtime(
-            "lugha_rt_panic",
-            &[Type::String, Type::String, Type::I64, Type::I64],
-            None,
-        );
-        let args = [message.into(), file.into(), line.into(), col.into()];
-        self.builder.build_call(panic, &args, "").expect(POSITIONED);
-        self.builder.build_unreachable().expect(POSITIONED);
-        self.start_dead_block("after.panic");
     }
 }

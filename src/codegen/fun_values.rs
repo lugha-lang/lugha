@@ -5,103 +5,13 @@
 
 use inkwell::module::Linkage;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType};
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue, ValueKind};
+use inkwell::values::{BasicMetadataValueEnum, FunctionValue, ValueKind};
 
-use super::CodegenError;
-use super::instances::instance_name;
 use super::lower::{Lowerer, POSITIONED};
-use super::value::{Value, is_aggregate, llvm_type};
-use crate::ast::Expr;
-use crate::check::{Type, symbol};
+use super::value::{Value, llvm_type};
+use crate::check::Type;
 
 impl<'ctx> Lowerer<'ctx> {
-    /// A function or associated function used as a value: `{ wrapper, null }`.
-    pub(super) fn function_value(&mut self, expr: &Expr) -> BasicValueEnum<'ctx> {
-        let target = self.value_target(expr);
-        let wrapper = self.wrapper(target);
-        let ptr = self.context.ptr_type(Default::default());
-        let pair = self.context.struct_type(&[ptr.into(), ptr.into()], false);
-        let code = wrapper.as_global_value().as_pointer_value();
-        pair.const_named_struct(&[code.into(), ptr.const_null().into()])
-            .into()
-    }
-
-    /// A variant used as a function value:
-    /// `{ lugha_ref_<Enum>.<Variant>, null }`.
-    pub(super) fn variant_function_value(&mut self, expr: &Expr) -> BasicValueEnum<'ctx> {
-        let (ty, variant) = self.variant_values[&expr.id].clone();
-        let ty = self.concrete(&ty);
-        let wrapper = self.variant_wrapper(&ty, &variant);
-        let ptr = self.context.ptr_type(Default::default());
-        let pair = self.context.struct_type(&[ptr.into(), ptr.into()], false);
-        let code = wrapper.as_global_value().as_pointer_value();
-        pair.const_named_struct(&[code.into(), ptr.const_null().into()])
-            .into()
-    }
-
-    /// `lugha_ref_<Enum>.<Variant>`: takes an environment, then the payloads,
-    /// and builds the variant as a construction does. Emitted once.
-    fn variant_wrapper(&mut self, ty: &Type, variant: &str) -> FunctionValue<'ctx> {
-        let name = format!("lugha_ref_{}.{variant}", symbol(&ty.to_string()));
-        if let Some(existing) = self.module.get_function(&name) {
-            return existing;
-        }
-        let (_, payloads) = self.variant(ty, variant);
-        let ptr = self.context.ptr_type(Default::default());
-        let mut params: Vec<BasicMetadataTypeEnum> = vec![ptr.into()];
-        params.extend(payloads.iter().map(|p| self.param_type(p)));
-        let fn_type = llvm_type(self.context, ty).fn_type(&params, false);
-        let wrapper = self
-            .module
-            .add_function(&name, fn_type, Some(Linkage::Internal));
-        // Build the body elsewhere, then come back to where lowering was.
-        let (saved_block, saved_function) = (self.builder.get_insert_block(), self.function);
-        self.function = Some(wrapper);
-        self.builder
-            .position_at_end(self.context.append_basic_block(wrapper, "entry"));
-        let mut values = Vec::with_capacity(payloads.len());
-        for (param, payload) in wrapper.get_param_iter().skip(1).zip(&payloads) {
-            // Aggregates arrive as a pointer to the caller's copy, as for any call.
-            let value = if is_aggregate(payload) {
-                let llvm = llvm_type(self.context, payload);
-                self.builder
-                    .build_load(llvm, param.into_pointer_value(), "payload")
-                    .expect(POSITIONED)
-            } else {
-                param
-            };
-            // Stored as a function body stores a parameter: deep values copied.
-            let value = self.deep_copy(value, payload);
-            values.push(value);
-        }
-        let built = self.construct_values(ty, variant, values);
-        self.builder.build_return(Some(&built)).expect(POSITIONED);
-        self.function = saved_function;
-        if let Some(block) = saved_block {
-            self.builder.position_at_end(block);
-        }
-        wrapper
-    }
-
-    /// The function `expr` names, as the checker recorded it: an instance,
-    /// a function or an associated function.
-    fn value_target(&self, expr: &Expr) -> FunctionValue<'ctx> {
-        let key = &self.callees[&expr.id];
-        if let Some(args) = self.instances.get(&expr.id) {
-            let args: Vec<Type> = args.iter().map(|a| self.concrete(a)).collect();
-            return self.monos[&instance_name(key, &args)].signature.function;
-        }
-        // A std function is a listed instance at no arguments.
-        match self
-            .functions
-            .get(key)
-            .or_else(|| self.monos.get(key).map(|m| &m.signature))
-        {
-            Some(signature) => signature.function,
-            None => self.methods[key].signature.function,
-        }
-    }
-
     /// `lugha_ref_<symbol>`: `target` with an environment pointer first,
     /// emitted once.
     pub(super) fn wrapper(&mut self, target: FunctionValue<'ctx>) -> FunctionValue<'ctx> {
@@ -139,22 +49,6 @@ impl<'ctx> Lowerer<'ctx> {
             self.builder.position_at_end(block);
         }
         wrapper
-    }
-
-    /// `callee(args)` where `callee` is a function value: its code, called
-    /// with its environment first, then the arguments as for any call.
-    pub(super) fn call_value(
-        &mut self,
-        callee: &Expr,
-        args: &[Expr],
-    ) -> Result<Value<'ctx>, CodegenError> {
-        let ty = self.ty(callee);
-        let Type::Fun(params, ret) = &ty else {
-            unreachable!("checked: only function values are called this way")
-        };
-        let pair = self.get(callee, &ty)?.into_struct_value();
-        let values = self.arguments(args, params, false)?;
-        Ok(self.call_pair(pair, (params, ret), values))
     }
 
     /// Calls function value `pair` (`{ code, env }`) of parameter types
@@ -196,22 +90,6 @@ impl<'ctx> Lowerer<'ctx> {
 #[cfg(test)]
 mod tests {
     use crate::codegen::test_util::ir;
-
-    #[test]
-    fn named_functions_become_wrapper_pairs() {
-        let ir = ir("fun double(x: i64): i64 = x * 2;\n\
-                     fun max<T: Ord>(a: T, b: T): T = if a > b { a } else { b };\n\
-                     fun main() { let f = double; let g = double; let m: fun(i64, i64): i64 = max; let n = f(1) + m(2, 3); }");
-        assert_eq!(
-            ir.matches("define internal i64 @lugha_ref_double(ptr")
-                .count(),
-            1,
-            "{ir}"
-        );
-        // The pair is split into its fields: the code pointer is the wrapper.
-        assert!(ir.contains("ptr @lugha_ref_double"), "{ir}");
-        assert!(ir.contains("@\"lugha_ref_max<i64>\""), "{ir}");
-    }
 
     #[test]
     fn a_variant_value_has_one_wrapper() {

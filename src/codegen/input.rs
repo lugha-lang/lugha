@@ -6,41 +6,10 @@
 use inkwell::IntPredicate;
 use inkwell::values::{BasicValueEnum, ValueKind};
 
-use super::CodegenError;
 use super::lower::{Lowerer, POSITIONED};
-use super::value::Value;
-use crate::ast::{Expr, Part};
 use crate::check::Type;
 
 impl<'ctx> Lowerer<'ctx> {
-    /// `"a {x} b"`: each part as a string, left to right, concatenated.
-    pub(super) fn interpolation(
-        &mut self,
-        parts: &[Part],
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let mut joined: Option<BasicValueEnum<'ctx>> = None;
-        for part in parts {
-            let piece: BasicValueEnum<'ctx> = match part {
-                Part::Text(text) if text.is_empty() => continue,
-                Part::Text(text) => self.string_literal(text).into(),
-                Part::Expr(e, format) => {
-                    let ty = self.ty(e);
-                    let value = self.get(e, &ty)?;
-                    match format {
-                        // `{x:spec}`.
-                        Some(f) => self.formatted(value, &ty, &f.text),
-                        None => self.text(value, &ty),
-                    }
-                }
-            };
-            joined = Some(match joined {
-                None => piece,
-                Some(left) => self.concat_owned(left, piece),
-            });
-        }
-        Ok(joined.unwrap_or_else(|| self.string_literal("").into()))
-    }
-
     /// A number or `bool` as text, exactly as `to_string` gives it.
     pub(super) fn text_of(
         &mut self,
@@ -90,57 +59,6 @@ impl<'ctx> Lowerer<'ctx> {
         }
     }
 
-    /// `parse_i64(s)`, `parse_u64(s)` or `string_from_utf8(bytes)`: a call
-    /// of `helper`, the prelude function that implements it.
-    pub(super) fn prelude_intrinsic(
-        &mut self,
-        helper: &str,
-        args: &[Expr],
-    ) -> Result<Value<'ctx>, CodegenError> {
-        let key = crate::check::qualify(&[crate::modules::PRELUDE_PATH.to_string()], helper);
-        let method = self
-            .monos
-            .get(&key)
-            .cloned()
-            .unwrap_or_else(|| panic!("checked: `{key}` is listed where it is used"));
-        let values = self.arguments(args, &method.signature.params, false)?;
-        let site = self
-            .builder
-            .build_call(method.signature.function, &values, helper)
-            .expect(POSITIONED);
-        match site.try_as_basic_value() {
-            ValueKind::Basic(value) => Ok(Value::Val(value)),
-            ValueKind::Instruction(_) => unreachable!("`{helper}` returns a value"),
-        }
-    }
-
-    /// `$string.from_bytes(bytes)` in the prelude: bytes already
-    /// checked as UTF-8, copied into a new string.
-    pub(super) fn string_from_bytes(
-        &mut self,
-        args: &[Expr],
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let bytes = self.get(&args[0], &Type::Array(Box::new(Type::U8)))?;
-        Ok(self.call_runtime_value("lugha_rt_str_from_bytes", &[Type::String], &[bytes]))
-    }
-
-    /// `args()` or `parse_f64(s)`.
-    pub(super) fn input_intrinsic(
-        &mut self,
-        name: &str,
-        args: &[Expr],
-    ) -> Result<Value<'ctx>, CodegenError> {
-        if name == "args" {
-            return Ok(Value::Val(self.call_runtime_value(
-                "lugha_rt_args",
-                &[],
-                &[],
-            )));
-        }
-        let text = self.get(&args[0], &Type::String)?;
-        Ok(Value::Val(self.parse_f64(text)))
-    }
-
     /// `parse_f64(text)`: `Some` with the number the runtime read, else
     /// `None`.
     pub(super) fn parse_f64(&mut self, text: BasicValueEnum<'ctx>) -> BasicValueEnum<'ctx> {
@@ -178,20 +96,6 @@ impl<'ctx> Lowerer<'ctx> {
         self.builder
             .build_select(parsed, some, none, "option")
             .expect(POSITIONED)
-    }
-
-    /// `s.slice(from, to)`: a new string through `lugha_rt_str_slice`,
-    /// which panics at `at` unless `0 <= from <= to <= s.len`.
-    pub(super) fn string_slice(
-        &mut self,
-        base: &Expr,
-        args: &[Expr],
-        at: usize,
-    ) -> Result<Value<'ctx>, CodegenError> {
-        let text = self.get(base, &Type::String)?;
-        let from = self.get(&args[0], &Type::I64)?;
-        let to = self.get(&args[1], &Type::I64)?;
-        Ok(Value::Val(self.slice_values(text, from, to, at)))
     }
 
     /// A new string of `text`'s bytes `from..to`, panicking at `at` unless

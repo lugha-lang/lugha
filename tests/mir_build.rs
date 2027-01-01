@@ -1,10 +1,8 @@
-//! Compiling from the experimental MIR (`--via=mir`) against the files the
-//! compiled programs are checked with: every `tests/programs/` case the
-//! MIR path compiles is built, at `-O0` and `-O2`, run as the suite runs
-//! it, and must print the same and exit the same way. Each runs with the
-//! counting checks on (a freed object used panics), and must leave no more
-//! objects live at exit than codegen's build of it. Cases it doesn't cover
-//! yet are counted, never failed. Then the command line's own cases.
+//! Every `tests/programs/` case built at `-O0` and `-O2` and run as the
+//! suite runs it, with the counting checks on (a freed object used
+//! panics): each must print and exit as its files say, report the same
+//! panic places, and leave no more objects live at `-O2` than at `-O0`.
+//! Then the command line's own cases.
 
 // Only the runner's discovery is used here: running processes isn't.
 #[allow(dead_code, unused_imports)]
@@ -23,7 +21,7 @@ use lugha::driver::{FromMir, build_from_mir};
 use support::runner::{Mode, discover, format_malformed};
 
 #[test]
-fn programs_compiled_from_the_mir_match_the_compiled_ones() {
+fn programs_match_their_files_at_both_levels() {
     let workdir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let cases = match discover(&workdir.join("tests/programs")) {
         Ok(cases) => cases,
@@ -31,12 +29,6 @@ fn programs_compiled_from_the_mir_match_the_compiled_ones() {
     };
     let scratch = TempDir::with(&[]);
     let (mut lowered, mut built, mut matched) = (0, 0, 0);
-    // Objects allocated by the MIR's builds and by codegen's, then copies
-    // made by writes to shared arrays, and the programs where the MIR's
-    // build copies more.
-    let (mut from_mir, mut from_ast) = (0, 0);
-    let (mut copied_mir, mut copied_ast) = (0, 0);
-    let mut copies_more = Vec::new();
     let mut failures = Vec::new();
     let mut gaps: BTreeMap<String, usize> = BTreeMap::new();
     for case in &cases {
@@ -55,6 +47,8 @@ fn programs_compiled_from_the_mir_match_the_compiled_ones() {
         // as the suite runs them, so the places panics name match.
         let path = slashed(case.path.strip_prefix(workdir).unwrap_or(&case.path));
         let path = path.as_path();
+        // What the `-O0` build counted, which `-O2`'s must not exceed.
+        let mut unoptimised: Option<Counted> = None;
         for optimised in [false, true] {
             let exe = scratch.0.join("prog");
             match build_from_mir(path, &exe, optimised) {
@@ -73,7 +67,7 @@ fn programs_compiled_from_the_mir_match_the_compiled_ones() {
             if !optimised {
                 (lowered, built) = (lowered + 1, built + 1);
             }
-            let (out, code, mir_rc, err) =
+            let (out, code, counted, err) =
                 run(&exe, workdir, &case.extras.args, &case.extras.stdin);
             // What a panic or a deadlock report says, places included; the
             // counting reports follow it. A warning is printed by the
@@ -89,40 +83,14 @@ fn programs_compiled_from_the_mir_match_the_compiled_ones() {
                 ));
             }
             if !optimised {
-                let ast = scratch.0.join("prog-ast");
-                let built = Command::new(env!("CARGO_BIN_EXE_lughac"))
-                    .args(["build", "--via=ast", "-O0", "-o"])
-                    .arg(&ast)
-                    .arg(path)
-                    .current_dir(workdir)
-                    .output()
-                    .expect("lughac starts");
-                assert!(
-                    built.status.success(),
-                    "{}: codegen's build failed",
-                    case.name
-                );
-                let (_, _, ast_rc, _) = run(&ast, workdir, &case.extras.args, &case.extras.stdin);
-                match (mir_rc, ast_rc) {
-                    (Some(mir), Some(ast)) if mir.live <= ast.live => {
-                        (from_mir, from_ast) = (from_mir + mir.allocated, from_ast + ast.allocated);
-                        (copied_mir, copied_ast) =
-                            (copied_mir + mir.copies, copied_ast + ast.copies);
-                        if mir.copies > ast.copies {
-                            copies_more.push(format!(
-                                "{} ({} against {})",
-                                case.name, mir.copies, ast.copies
-                            ));
-                        }
-                    }
-                    // A program ending without the runtime's exit (its
-                    // `exit` code given to the system) reports nothing.
-                    (None, None) => {}
-                    (mir, ast) => failures.push(format!(
-                        "{}: counted {mir:?} from the MIR, {ast:?} from the AST",
-                        case.name
-                    )),
-                }
+                unoptimised = counted;
+            } else if let (Some(o0), Some(o2)) = (unoptimised, counted)
+                && o2.live > o0.live
+            {
+                failures.push(format!(
+                    "{}: {} objects live at -O2, {} at -O0",
+                    case.name, o2.live, o0.live
+                ));
             }
             if out == *stdout && code == *exit {
                 matched += usize::from(!optimised);
@@ -139,14 +107,7 @@ fn programs_compiled_from_the_mir_match_the_compiled_ones() {
     }
     let mut common: Vec<_> = gaps.into_iter().collect();
     common.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    eprintln!(
-        "mir: {built} of {lowered} lowered programs compile from the MIR; {matched} of {built} match"
-    );
-    eprintln!("mir: they allocate {from_mir} objects; codegen's builds {from_ast}");
-    eprintln!("mir: writes copy {copied_mir} shared arrays; codegen's builds {copied_ast}");
-    for program in &copies_more {
-        eprintln!("  copies more: {program}");
-    }
+    eprintln!("mir: {built} of {lowered} lowered programs build; {matched} of {built} match");
     for (what, count) in common.iter().take(10) {
         eprintln!("  {count:4}  {what}");
     }
@@ -157,10 +118,7 @@ fn programs_compiled_from_the_mir_match_the_compiled_ones() {
 /// What the runtime's reports counted at exit.
 #[derive(Debug, Clone, Copy)]
 struct Counted {
-    allocated: u64,
     live: u64,
-    /// Arrays copied because a write found them shared.
-    copies: u64,
 }
 
 /// Runs `exe` in `workdir` as the suite runs a case (one worker, its
@@ -180,7 +138,6 @@ fn run(
         .env("LUGHA_WORKERS", "1")
         .env("LUGHA_RC_REPORT", "1")
         .env("LUGHA_RC_POISON", "1")
-        .env("LUGHA_COPY_REPORT", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -192,11 +149,7 @@ fn run(
     }
     let output = child.wait_with_output().expect("the program ends");
     let stderr = text(&output.stderr);
-    let copies = (stderr.lines())
-        .find_map(|l| l.strip_prefix("lugha: copies made by writes to shared values: "))
-        .and_then(|rest| rest.split(',').next()?.parse().ok())
-        .unwrap_or(0);
-    let counted = (stderr.lines().rev().find_map(counted)).map(|c| Counted { copies, ..c });
+    let counted = stderr.lines().rev().find_map(counted);
     let code = exit_code(output.status);
     (output.stdout, code, counted, stderr)
 }
@@ -215,10 +168,8 @@ fn counted(line: &str) -> Option<Counted> {
     let words: Vec<&str> = line.strip_prefix("rc: ")?.split(' ').collect();
     match words[..] {
         // Cycles collected may follow on the same line.
-        [allocated, "allocated,", _, "freed,", live, ..] => Some(Counted {
-            allocated: allocated.parse().ok()?,
+        [_, "allocated,", _, "freed,", live, ..] => Some(Counted {
             live: live.parse().ok()?,
-            copies: 0,
         }),
         _ => None,
     }
@@ -248,15 +199,13 @@ fun main(console: Console) {
 #[test]
 fn a_program_runs_the_same_from_the_mir() {
     let dir = TempDir::with(&[("shapes.la", SHAPES.as_bytes())]);
-    let ast = lughac(&dir.0, &["run", "--via=ast", "shapes.la"]);
-    let mir = lughac(&dir.0, &["run", "--via=mir", "shapes.la"]);
+    let mir = lughac(&dir.0, &["run", "shapes.la"]);
     assert_eq!(
         text(&mir.stdout),
         "0\n3\n6\ndone\n",
         "{}",
         text(&mir.stderr)
     );
-    assert_eq!(mir.stdout, ast.stdout);
     assert_eq!(mir.status.code(), Some(0));
 }
 
@@ -280,15 +229,14 @@ fn blocks_for_another_modules_types_run_the_same_from_the_mir() {
         ("shapes.la", shapes.as_bytes()),
         ("main.la", main.as_bytes()),
     ]);
-    let ast = lughac(&dir.0, &["run", "--via=ast", "main.la"]);
-    let mir = lughac(&dir.0, &["run", "--via=mir", "main.la"]);
+    let mir = lughac(&dir.0, &["run", "main.la"]);
     assert_eq!(
         text(&mir.stdout),
         "4.0 3.0 shape\n4.0\n2.0\n",
         "{}",
         text(&mir.stderr)
     );
-    assert_eq!((mir.stdout, mir.status.code()), (ast.stdout, Some(0)));
+    assert_eq!(mir.status.code(), Some(0));
 }
 
 #[test]
@@ -297,7 +245,7 @@ fn an_overflow_from_the_mir_panics() {
                   fun main(console: Console) {\n    let mut v: i32 = 1;\n    \
                   loop { v = grow(v); console.println(v); }\n}\n";
     let dir = TempDir::with(&[("over.la", source.as_bytes())]);
-    let out = lughac(&dir.0, &["run", "--via=mir", "over.la"]);
+    let out = lughac(&dir.0, &["run", "over.la"]);
     assert_eq!(text(&out.stdout), "1000\n1000000\n1000000000\n");
     assert!(
         text(&out.stderr).contains("integer overflow"),
@@ -311,7 +259,7 @@ fn an_overflow_from_the_mir_panics() {
 fn a_panic_from_the_mir_names_its_place() {
     let source = "fun main(console: Console) {\n    console.println(1);\n    panic(\"boom\");\n}\n";
     let dir = TempDir::with(&[("p.la", source.as_bytes())]);
-    let out = lughac(&dir.0, &["run", "--via=mir", "p.la"]);
+    let out = lughac(&dir.0, &["run", "p.la"]);
     assert_eq!(text(&out.stdout), "1\n");
     assert!(
         text(&out.stderr).contains("panic: boom at p.la:3:5"),
@@ -322,57 +270,35 @@ fn a_panic_from_the_mir_names_its_place() {
 }
 
 #[test]
-fn the_stages_before_codegen_print_the_same_by_either_route() {
-    let dir = TempDir::with(&[("a.la", cli::ARITH.as_bytes())]);
-    for stage in ["--emit=tokens", "--emit=ast", "--emit=mir"] {
-        let ast = lughac(&dir.0, &["build", "--via=ast", stage, "a.la"]);
-        let mir = lughac(&dir.0, &["build", "--via=mir", stage, "a.la"]);
-        assert_eq!(mir.status.code(), Some(0), "{stage}: {}", text(&mir.stderr));
-        assert_eq!(text(&mir.stdout), text(&ast.stdout), "{stage}");
-    }
-}
-
-#[test]
-fn build_run_and_test_take_either_route_and_refuse_another() {
+fn build_run_and_test_take_no_route() {
     let test = "@test fun adds() { assert_eq(1 + 1, 2); }\n";
     let dir = TempDir::with(&[("a.la", cli::ARITH.as_bytes()), ("t.la", test.as_bytes())]);
-    for route in ["--via=ast", "--via=mir"] {
-        let built = lughac(&dir.0, &["build", route, "a.la", "-o", "a.out"]);
-        assert!(built.status.success(), "{route}: {}", text(&built.stderr));
-        let ran = lughac(&dir.0, &["run", route, "a.la"]);
-        assert_eq!(
-            ran.status.code(),
-            Some(14),
-            "{route}: {}",
-            text(&ran.stderr)
-        );
-        let tested = lughac(&dir.0, &["test", route, "t.la"]);
-        assert_eq!(
-            tested.status.code(),
-            Some(0),
-            "{route}: {}",
-            text(&tested.stdout)
-        );
-    }
-    for command in ["build", "run", "test"] {
-        let bad = lughac(&dir.0, &[command, "--via=llvm", "a.la"]);
-        assert_eq!(
-            bad.status.code(),
-            Some(2),
-            "{command}: {}",
-            text(&bad.stderr)
-        );
+    let ran = lughac(&dir.0, &["run", "a.la"]);
+    assert_eq!(ran.status.code(), Some(14), "{}", text(&ran.stderr));
+    let tested = lughac(&dir.0, &["test", "t.la"]);
+    assert_eq!(tested.status.code(), Some(0), "{}", text(&tested.stdout));
+    // One route: the option that chose between two is gone.
+    for (command, file) in [("build", "a.la"), ("run", "a.la"), ("test", "t.la")] {
+        for route in ["--via=ast", "--via=mir"] {
+            let refused = lughac(&dir.0, &[command, route, file]);
+            assert_eq!(refused.status.code(), Some(2), "{command} {route}");
+            let err = text(&refused.stderr);
+            assert!(
+                err.contains("unexpected argument '--via"),
+                "{command} {route}: {err}"
+            );
+        }
     }
 }
 
 #[test]
-fn emit_ir_via_mir_prints_the_mirs_ir() {
+fn emit_ir_prints_the_mirs_ir() {
     let dir = TempDir::with(&[("a.la", cli::ARITH.as_bytes())]);
-    let out = lughac(&dir.0, &["build", "--via=mir", "--emit=ir", "a.la"]);
+    let out = lughac(&dir.0, &["build", "--emit=ir", "a.la"]);
     let ir = text(&out.stdout);
     assert!(ir.contains("define i32 @lugha_fn_main()"), "{ir}");
     assert!(ir.contains("llvm.smul.with.overflow.i32"), "{ir}");
-    let run = lughac(&dir.0, &["run", "--via=mir", "a.la"]);
+    let run = lughac(&dir.0, &["run", "a.la"]);
     assert_eq!(run.status.code(), Some(14));
 }
 
@@ -388,14 +314,9 @@ fn a_box_whose_contents_print_in_lugha_prints_the_same_from_the_mir() {
                console.println([Ref.new(P { x: 2 })].debug());\n\
                let mut c = r.get(); c.me = None; r.set(c);\n}\n";
     let dir = TempDir::with(&[("cycle.la", src.as_bytes())]);
-    let ast = lughac(&dir.0, &["run", "--via=ast", "cycle.la"]);
-    assert_eq!(
-        text(&ast.stdout),
-        "Ref(N { p: p1, me: Some(Ref(…)) })\n[Ref(p2)]\n"
-    );
     for level in ["-O0", "-O2"] {
         let out = Command::new(env!("CARGO_BIN_EXE_lughac"))
-            .args(["run", "--via=mir", level, "cycle.la"])
+            .args(["run", level, "cycle.la"])
             .current_dir(&dir.0)
             .env("LUGHA_RC_REPORT", "1")
             .env("LUGHA_RC_POISON", "1")
@@ -403,16 +324,20 @@ fn a_box_whose_contents_print_in_lugha_prints_the_same_from_the_mir() {
             .expect("lughac starts");
         let err = text(&out.stderr);
         assert_eq!(
-            (&out.stdout, out.status.code()),
-            (&ast.stdout, Some(0)),
+            (text(&out.stdout).as_str(), out.status.code()),
+            ("Ref(N { p: p1, me: Some(Ref(…)) })\n[Ref(p2)]\n", Some(0)),
             "{err}"
         );
         assert!(err.contains(" 0 live"), "{err}");
     }
 }
 
+/// What the program owning its arrays once per loop prints.
+const OWNED_OUT: &str =
+    "[1, 2, 3] [11, 21, 31] [[11, 20, 30], [11, 21, 30], [11, 21, 31]] [16, 26, 36]\n";
+
 #[test]
-fn arrays_owned_once_per_loop_copy_as_the_default_build_does() {
+fn arrays_owned_once_per_loop_copy_alike_at_both_levels() {
     // `xs` is shared before the first loop and copied once before it; the
     // second loop shares it partway, so each of its writes is tested.
     let src = "struct Grid { cells: i64[] }\n\
@@ -427,10 +352,9 @@ fn arrays_owned_once_per_loop_copy_as_the_default_build_does() {
                fill(mut g, 5);\n\
                console.println(\"{before.debug()} {xs.debug()} {kept.debug()} {g.cells.debug()}\");\n}\n";
     let dir = TempDir::with(&[("owned.la", src.as_bytes())]);
-    let report = |via: &[&str], level: &str| {
+    let report = |level: &str| {
         let out = Command::new(env!("CARGO_BIN_EXE_lughac"))
             .args(["run", level, "owned.la"])
-            .args(via)
             .current_dir(&dir.0)
             .env("LUGHA_RC_REPORT", "1")
             .env("LUGHA_RC_POISON", "1")
@@ -443,13 +367,12 @@ fn arrays_owned_once_per_loop_copy_as_the_default_build_does() {
             .map(str::to_string);
         (text(&out.stdout), out.status.code(), copies, err)
     };
-    for level in ["-O0", "-O2"] {
-        let (out, code, copies, _) = report(&[], level);
-        let (mir_out, mir_code, mir_copies, err) = report(&["--via=mir"], level);
-        assert_eq!((mir_out, mir_code), (out, code), "{err}");
-        assert_eq!(mir_copies, copies, "{err}");
-        assert!(err.contains(" 0 live"), "{err}");
-    }
+    let (out, code, copies, err) = report("-O0");
+    assert_eq!((out.as_str(), code), (OWNED_OUT, Some(0)), "{err}");
+    assert!(err.contains(" 0 live"), "{err}");
+    let (o2_out, o2_code, o2_copies, err) = report("-O2");
+    assert_eq!((o2_out, o2_code, o2_copies), (out, code, copies), "{err}");
+    assert!(err.contains(" 0 live"), "{err}");
 }
 
 /// `path` written with `/`: Windows takes either separator, and the

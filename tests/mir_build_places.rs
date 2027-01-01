@@ -1,6 +1,4 @@
-//! The places the MIR's own panics name, compiled from the experimental
-//! MIR (`--via=mir`) at `-O0` and `-O2`: the same reports the default
-//! build gives.
+//! The places the MIR's own panics name, at `-O0` and `-O2`.
 
 #[path = "common/cli.rs"]
 mod cli;
@@ -10,35 +8,29 @@ use std::process::Command;
 
 use cli::{TempDir, text};
 
-/// Runs `file` (in `dir`) at `-O0` and `-O2`, from the MIR and then by
-/// default: what each printed, its stderr and code.
-fn runs(dir: &Path, file: &str) -> Vec<[(String, String, Option<i32>); 2]> {
-    let run = |via: &[&str], level: &str| {
+/// Runs `file` (in `dir`) at `-O0` and `-O2`: what each printed, its
+/// stderr and code.
+fn runs(dir: &Path, file: &str) -> Vec<(String, String, Option<i32>)> {
+    let run = |level: &str| {
         let out = Command::new(env!("CARGO_BIN_EXE_lughac"))
-            .arg("run")
-            .args(via)
-            .args([level, file])
+            .args(["run", level, file])
             .current_dir(dir)
             .env("LUGHA_WORKERS", "1")
             .output()
             .expect("lughac starts");
         (text(&out.stdout), text(&out.stderr), out.status.code())
     };
-    ["-O0", "-O2"]
-        .iter()
-        .map(|level| [run(&["--via=mir"], level), run(&[], level)])
-        .collect()
+    ["-O0", "-O2"].iter().map(|level| run(level)).collect()
 }
 
 #[test]
 fn a_negative_narrow_index_names_its_place_from_the_mir() {
     let dir = TempDir::with(&[("places.la", OBJECTIVE.as_bytes())]);
-    for [mir, default] in runs(&dir.0, "places.la") {
+    for mir in runs(&dir.0, "places.la") {
         assert_eq!(mir.0, "3\n");
         let want =
             "panic: index out of bounds: the length is 3 but the index is -1 at places.la:5:23";
         assert!(mir.1.contains(want), "{}", mir.1);
-        assert_eq!(mir, default);
     }
 }
 
@@ -56,9 +48,8 @@ fn each_operation_that_panics_names_its_own_place_from_the_mir() {
     ] {
         let src = OPERATIONS.replace("{N}", n);
         let dir = TempDir::with(&[("ops.la", src.as_bytes())]);
-        for [mir, default] in runs(&dir.0, "ops.la") {
+        for mir in runs(&dir.0, "ops.la") {
             assert!(mir.1.contains(want), "{n}: {}", mir.1);
-            assert_eq!(mir, default, "{n}");
         }
     }
 }
@@ -80,9 +71,8 @@ fn two_indexes_in_a_write_and_an_argument_name_their_own_places_from_the_mir() {
     ] {
         let src = GRID.replace("{I}", i).replace("{J}", j);
         let dir = TempDir::with(&[("grid.la", src.as_bytes())]);
-        for [mir, default] in runs(&dir.0, "grid.la") {
+        for mir in runs(&dir.0, "grid.la") {
             assert!(mir.1.contains(want), "{i} {j}: {}", mir.1);
-            assert_eq!(mir, default, "{i} {j}");
         }
     }
 }

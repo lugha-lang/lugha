@@ -6,29 +6,11 @@
 use inkwell::intrinsics::Intrinsic;
 use inkwell::values::{BasicValueEnum, IntValue, ValueKind};
 
-use super::CodegenError;
 use super::lower::{Lowerer, POSITIONED};
 use super::value::{int_type, is_signed, llvm_type};
-use crate::ast::Expr;
 use crate::check::Type;
 
 impl<'ctx> Lowerer<'ctx> {
-    /// `inner as T`, where `cast` is the whole cast expression.
-    pub(super) fn cast(
-        &mut self,
-        cast: &Expr,
-        inner: &Expr,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let (from, to) = (self.ty(inner), self.ty(cast));
-        let from = if matches!(from, Type::Never | Type::Error) {
-            to.clone()
-        } else {
-            from
-        };
-        let value = self.get(inner, &from)?;
-        Ok(self.convert(value, &from, &to))
-    }
-
     /// `value` of type `from` as a `to`: integers truncate or extend by the
     /// source's signedness, integers become the nearest float, floats
     /// become integers toward zero, clamped, NaN as 0, and an integer

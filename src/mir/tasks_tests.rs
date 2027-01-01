@@ -2,7 +2,7 @@
 //! lughac prints running it on one worker (`LUGHA_WORKERS=1`).
 
 use crate::mir::print;
-use crate::mir::test_util::{bodies, ran};
+use crate::mir::test_util::{bodies, counting_calls, ran};
 
 const HANDLES: &str = r#"fun square(x: i64): i64 = x * x;
 
@@ -391,4 +391,26 @@ fn loops_tick_where_the_cycle_collector_may_have_boxes_to_look_at() {
     };
     assert!(looped("Node { next: None }"));
     assert!(!looped("i"));
+}
+
+#[test]
+fn every_entry_and_loop_ticks_when_call_costs_are_simulated() {
+    // No tasks and no boxes: only the simulation counts down.
+    let src = "fun fib(n: i64): i64 = if n < 2 { n } else { fib(n - 1) + fib(n - 2) };\n\
+               fun main(console: Console) {\n\
+               let mut i = 0;\n\
+               while i < 3 { i += 1; }\n\
+               console.println(fib(i));\n}\n";
+    assert!(!print(&bodies(src)).contains("tick -> bb"));
+    let printed = print(&counting_calls(src));
+    let fib = &printed[printed.find("fun fib(").expect("fib lowered")..];
+    // Printed bodies are separated by a blank line.
+    let fib = &fib[..fib.find("\n\n").unwrap_or(fib.len())];
+    assert!(fib.contains("tick -> bb"), "{fib}");
+    let main = &printed[printed.find("fun main(").expect("main lowered")..];
+    let main = &main[..main.find("\n\n").unwrap_or(main.len())];
+    assert!(
+        main.matches("tick -> bb").count() >= 2,
+        "entry and loop: {main}"
+    );
 }

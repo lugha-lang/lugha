@@ -18,7 +18,8 @@ pub fn library(src: &str) -> Program {
 /// `src` as a test executable, whose roots are its tests, lowered; it
 /// must type-check.
 pub fn tested(src: &str) -> Program {
-    lowered_with(src, check::check_tests).unwrap_or_else(|e| panic!("{src:?}: unsupported {e:?}"))
+    lowered_with(src, check::check_tests, false)
+        .unwrap_or_else(|e| panic!("{src:?}: unsupported {e:?}"))
 }
 
 /// [`lowered`], checked as a shared library's when `shared`.
@@ -28,7 +29,13 @@ fn lowered_as(src: &str, shared: bool) -> Result<Program, Unsupported> {
     } else {
         check::check_modules
     };
-    lowered_with(src, checking)
+    lowered_with(src, checking, false)
+}
+
+/// `src` lowered with call costs simulated, which must succeed.
+pub fn counting_calls(src: &str) -> Program {
+    lowered_with(src, check::check_modules, true)
+        .unwrap_or_else(|e| panic!("{src:?}: unsupported {e:?}"))
 }
 
 /// The checker's result for a program's units, or its errors.
@@ -39,8 +46,9 @@ type Checking = for<'a> fn(
     Vec<crate::diagnostic::Diagnostic>,
 >;
 
-/// `src` checked by `checking`, then lowered.
-fn lowered_with(src: &str, checking: Checking) -> Result<Program, Unsupported> {
+/// `src` checked by `checking`, then lowered, counting calls when
+/// `counts_calls`.
+fn lowered_with(src: &str, checking: Checking, counts_calls: bool) -> Result<Program, Unsupported> {
     let (tokens, _) = lexer::lex(src).expect("test source lexes");
     let (mut program, _) = parser::parse(&tokens).expect("test source parses");
     crate::modules::impls::name_impls(&mut program, "");
@@ -71,7 +79,7 @@ fn lowered_with(src: &str, checking: Checking) -> Result<Program, Unsupported> {
         })
         .collect();
     let (checked, _) = checking(&units).unwrap_or_else(|e| panic!("{src:?}: {e:?}"));
-    super::lower(&units, &checked, &modules)
+    super::lower(&units, &checked, &modules, counts_calls)
 }
 
 /// `src` lowered, which must succeed.

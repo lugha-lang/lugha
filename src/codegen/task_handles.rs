@@ -6,11 +6,9 @@
 use inkwell::IntPredicate;
 use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
 
-use super::CodegenError;
 use super::lower::{Lowerer, POSITIONED};
 use super::task_scopes::{ENDED_FAILED, ENDED_OK, ENDED_PANICKED};
-use super::value::{Value, llvm_type};
-use crate::ast::Expr;
+use super::value::llvm_type;
 use crate::check::Type;
 
 /// How a task's cancellation came about, as the runtime numbers it.
@@ -30,29 +28,6 @@ fn result_parts(ty: &Type) -> Option<(&Type, &Type)> {
 }
 
 impl<'ctx> Lowerer<'ctx> {
-    /// `t.join()`, `t.cancel(why)` or `t.name(text)`.
-    pub(super) fn task_method(
-        &mut self,
-        call: &Expr,
-        base: &Expr,
-        name: &str,
-        args: &[Expr],
-    ) -> Result<Value<'ctx>, CodegenError> {
-        let ty = self.ty(base);
-        let task = self.get(base, &ty)?;
-        let runtime = match name {
-            "join" => {
-                let joined = self.ty(call);
-                return Ok(Value::Val(self.join(&joined, &ty, task, call.span.start)));
-            }
-            "cancel" => "lugha_rt_task_cancel",
-            _ => "lugha_rt_task_name",
-        };
-        let text = self.get(&args[0], &Type::String)?;
-        self.rt(runtime, &[Type::String, Type::String], None, &[task, text]);
-        Ok(Value::Void)
-    }
-
     /// Waits for `task`, of type `ty`, then its value or how it stopped:
     /// a `joined`, `Result<T, Stopped>`; `at` is where it waits.
     pub(super) fn join(

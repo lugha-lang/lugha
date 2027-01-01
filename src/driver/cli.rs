@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
 
-pub(super) use super::cli_values::{CpuLevel, Emit, Format, JniLang, TargetArg, Via, opt_level};
+pub(super) use super::cli_values::{CpuLevel, Emit, Format, JniLang, TargetArg, opt_level};
 use crate::codegen::{Cpu, Instruments, OptLevel, Target};
 use crate::modules::fetch::Mode;
 
@@ -187,9 +187,6 @@ pub(super) enum Command {
         /// Run plain tests with ready tasks picked at random from SEED (drawn if not given)
         #[arg(long, value_name = "SEED", num_args = 0..=1, require_equals = true)]
         shuffle: Option<Option<u64>>,
-        /// What the tests are compiled from: the mid-level IR, or for one release the syntax tree (`ast`)
-        #[arg(long, value_enum, default_value = "mir")]
-        via: Via,
     },
     /// Explain an error or warning code, or list every code
     Explain {
@@ -298,19 +295,13 @@ pub(super) struct Options {
     /// Run no `git`: every git package must be locked and cached
     #[arg(long)]
     pub(super) offline: bool,
-    /// What the program is compiled from: the mid-level IR, or for one release the syntax tree (`ast`)
-    #[arg(long, value_enum, default_value = "mir")]
-    pub(super) via: Via,
 }
 
 impl Options {
-    /// What the build adds for measuring or checking: the variables', and
-    /// `--via`'s route.
+    /// What the build adds for measuring or checking, from the
+    /// environment's variables.
     pub(super) fn instruments(&self) -> Instruments {
-        Instruments {
-            mir: self.via == Via::Mir,
-            ..instruments_from_env()
-        }
+        instruments_from_env()
     }
 
     pub(super) fn mode(&self) -> Mode {
@@ -342,7 +333,6 @@ pub(super) fn instruments_from_env() -> Instruments {
     Instruments {
         call_costs: set("LUGHA_CALL_COSTS"),
         rc_check: set("LUGHA_RC_CHECK"),
-        mir: false,
     }
 }
 

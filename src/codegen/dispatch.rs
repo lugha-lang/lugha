@@ -2,17 +2,9 @@
 //! a value's table, and copies through its copy slot. Building them is in
 //! `codegen::interfaces`.
 
-use inkwell::IntPredicate;
-use inkwell::basic_block::BasicBlock;
-use inkwell::types::{BasicMetadataTypeEnum, BasicType};
 use inkwell::values::{BasicValueEnum, PointerValue, StructValue, ValueKind};
 
-use super::CodegenError;
-use super::interfaces::SLOTS;
 use super::lower::{Lowerer, POSITIONED};
-use super::value::{Value, llvm_type};
-use crate::ast::{Expr, Type as Annotation};
-use crate::check::Type;
 
 impl<'ctx> Lowerer<'ctx> {
     /// A copy of interface value `pair`: the same table, and a new box from
@@ -61,99 +53,6 @@ impl<'ctx> Lowerer<'ctx> {
             .build_load(ptr, at, "slot")
             .expect(POSITIONED)
             .into_pointer_value()
-    }
-
-    /// `base.name(args)` on an interface value: the method from its table,
-    /// called with the box first, then the arguments as for any call.
-    pub(super) fn dynamic_call(
-        &mut self,
-        base: &Expr,
-        interface: &Type,
-        name: &str,
-        args: &[Expr],
-    ) -> Result<Value<'ctx>, CodegenError> {
-        let Type::Interface(key, targs) = interface else {
-            unreachable!("checked: a dynamic call is on an interface value")
-        };
-        // A generic interface's signatures at its arguments.
-        let methods = self.interfaces[key].methods_at(targs);
-        let index = methods.iter().position(|m| m.name == name);
-        let index = index.expect("checked: the interface declares the method");
-        let method = methods[index].clone();
-        let ty = self.ty(base);
-        // A `mut self` method writes the box in place, so the receiver is
-        // reached as a place, making each array on the way unique:
-        // an array cloned that way copies its interface values' boxes.
-        // Like any `mut self` call, the place's indexes
-        // come first and the place itself after the arguments.
-        let (plan, early) = if method.mutable {
-            (Some(self.place_plan(base)?), None)
-        } else {
-            (None, Some(self.get(base, &ty)?.into_struct_value()))
-        };
-        let arguments = self.arguments(args, &method.params, false)?;
-        let pair = if let Some(plan) = &plan {
-            let (address, place_ty, element) = self.place_commit(base, plan);
-            let pair = if element {
-                self.load_element(address, &place_ty)
-            } else {
-                let llvm = llvm_type(self.context, &place_ty);
-                self.builder
-                    .build_load(llvm, address, "receiver")
-                    .expect(POSITIONED)
-            }
-            .into_struct_value();
-            // A box with other holders is copied
-            // before the method writes it.
-            self.rc_own_box(pair, (address, &place_ty, element), base.span.start)
-        } else {
-            early.expect("a `self` receiver was read before the arguments")
-        };
-        let (table, boxed) = self.parts(pair);
-        let slot = u32::try_from(index).expect("method count fits in u32") + SLOTS;
-        let code = self.slot(table, slot);
-        let mut values = vec![boxed.into()];
-        values.extend(arguments);
-        let ptr = self.context.ptr_type(Default::default());
-        let mut types: Vec<BasicMetadataTypeEnum> = vec![ptr.into()];
-        // A `mut` argument (the checker matched it to a `mut` parameter) is
-        // a pointer to its place.
-        types.extend(args.iter().zip(&method.params).map(|(a, p)| match &a.kind {
-            crate::ast::ExprKind::Pass(crate::ast::PassMode::Mut, _) => ptr.into(),
-            _ => self.param_type(p),
-        }));
-        let fn_type = match &method.ret {
-            Type::Unit => self.context.void_type().fn_type(&types, false),
-            ret => llvm_type(self.context, ret).fn_type(&types, false),
-        };
-        let site = self
-            .builder
-            .build_indirect_call(fn_type, code, &values, "dyn")
-            .expect(POSITIONED);
-        Ok(match site.try_as_basic_value() {
-            ValueKind::Basic(result) => Value::Val(result),
-            ValueKind::Instruction(_) => Value::Void,
-        })
-    }
-
-    /// A type pattern `name: T` against interface value `pair`: continues
-    /// when the table's identity is `T`'s, else jumps to `next`. Gives the
-    /// box's value and `T`, for a binding (`_: T` ignores them).
-    pub(super) fn type_test(
-        &mut self,
-        pair: StructValue<'ctx>,
-        written: &Annotation,
-        next: BasicBlock<'ctx>,
-    ) -> (BasicValueEnum<'ctx>, Type) {
-        let ty = self.annotation_type(written);
-        let (table, boxed) = self.parts(pair);
-        let identity = self.slot(table, 0);
-        let same = self
-            .builder
-            .build_int_compare(IntPredicate::EQ, identity, self.type_id(&ty), "is.type")
-            .expect(POSITIONED);
-        self.or_next(same, next, "type.ok");
-        (self.load_element(boxed, &ty), ty)
     }
 }
 

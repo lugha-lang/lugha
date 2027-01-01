@@ -5,10 +5,8 @@
 use inkwell::IntPredicate;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
-use super::CodegenError;
 use super::lower::{Lowerer, POSITIONED};
-use super::value::{Value, llvm_type};
-use crate::ast::{AssignOp, BinOp, Expr};
+use super::value::llvm_type;
 use crate::check::Type;
 
 impl<'ctx> Lowerer<'ctx> {
@@ -46,16 +44,6 @@ impl<'ctx> Lowerer<'ctx> {
         (pointer.into_pointer_value(), count.into_int_value())
     }
 
-    /// The pointer and count of view `expr`, of type `ty`.
-    pub(super) fn view_of(
-        &mut self,
-        expr: &Expr,
-        ty: &Type,
-    ) -> Result<(PointerValue<'ctx>, IntValue<'ctx>), CodegenError> {
-        let view = self.get(expr, ty)?;
-        Ok(self.view_parts(view))
-    }
-
     /// The address of element `i` of the view at `pointer`, unchecked.
     pub(super) fn view_address(
         &self,
@@ -64,85 +52,6 @@ impl<'ctx> Lowerer<'ctx> {
         element: &Type,
     ) -> PointerValue<'ctx> {
         self.address_after(pointer, 0, i, self.element_size(element))
-    }
-
-    /// The bounds-checked address of `base[index]` for a view `base`.
-    pub(super) fn view_element(
-        &mut self,
-        base: &Expr,
-        at: usize,
-        index: &Expr,
-    ) -> Result<(PointerValue<'ctx>, Type), CodegenError> {
-        let ty = self.ty(base);
-        let Type::View(_, element) = &ty else {
-            unreachable!("checked: a view")
-        };
-        let (pointer, count) = self.view_of(base, &ty)?;
-        let index_type = self.ty(index);
-        let i = self.get(index, &index_type)?.into_int_value();
-        let i = self.widen_index(i, &index_type);
-        self.bounds_check(count, i, at);
-        Ok((self.view_address(pointer, i, element), (**element).clone()))
-    }
-
-    /// `v[i] op= value` through a `MutView`: the element in C's memory.
-    pub(super) fn view_assign(
-        &mut self,
-        op: (AssignOp, Option<BinOp>),
-        (at, open): (usize, usize),
-        (base, index): (&Expr, &Expr),
-        value: &Expr,
-    ) -> Result<(), CodegenError> {
-        let (address, element) = self.view_element(base, open, index)?;
-        // A C integer is worked on as the `i64` or `u64` Lugha sees.
-        let seen = super::c_ints::lugha_view(&element);
-        let new = match op.1 {
-            None => self.get(value, &seen)?,
-            Some(bin) => {
-                let current = self.load_element(address, &element);
-                let rhs = self.get(value, &seen)?;
-                self.arithmetic(bin, seen.clone(), current, rhs, at)
-            }
-        };
-        // One C's width can't hold panics, as an argument would.
-        let new = self.c_int_out(new, &element, value.span);
-        self.store_element(address, &element, new);
-        Ok(())
-    }
-
-    /// `v.slice(from, to)`, `v.to_array()` and `m.copy_from(xs)`.
-    pub(super) fn view_method(
-        &mut self,
-        base: &Expr,
-        name: &str,
-        args: &[Expr],
-        at: usize,
-    ) -> Result<Value<'ctx>, CodegenError> {
-        let ty = self.ty(base);
-        let Type::View(_, element) = &ty else {
-            unreachable!("checked: a view")
-        };
-        let view = self.view_of(base, &ty)?;
-        Ok(Value::Val(match name {
-            "slice" => {
-                let from = self.get(&args[0], &Type::I64)?.into_int_value();
-                let to = self.get(&args[1], &Type::I64)?.into_int_value();
-                self.view_slice(view, element, (from, to), at)
-            }
-            "to_array" => self.view_to_array(view, element).into(),
-            "copy_from" => {
-                let seen = super::c_ints::lugha_view(element);
-                let array = self.get(&args[0], &Type::Array(Box::new(seen)))?;
-                self.view_copy_from(
-                    view,
-                    element,
-                    array.into_pointer_value(),
-                    (at, args[0].span),
-                );
-                return Ok(Value::Void);
-            }
-            _ => unreachable!("checked: a view's methods"),
-        }))
     }
 
     /// `v.slice(from, to)` of the view `(pointer, count)` of `element`s:
@@ -242,29 +151,6 @@ impl<'ctx> Lowerer<'ctx> {
         self.builder
             .build_memmove(pointer, 1, first, 1, bytes)
             .expect(POSITIONED);
-    }
-
-    /// `p.view(n, f)`: `f` called with a view of `n` `T`s at `p`. A null `p`
-    /// gives an empty view only; one not aligned for `T` panics.
-    pub(super) fn cptr_view(
-        &mut self,
-        base: &Expr,
-        args: &[Expr],
-        at: usize,
-    ) -> Result<Value<'ctx>, CodegenError> {
-        let fun_type = self.ty(&args[1]);
-        let Type::Fun(params, ret) = &fun_type else {
-            unreachable!("checked: a function of one view")
-        };
-        let Type::View(_, element) = &params[0] else {
-            unreachable!("checked: a function of one view")
-        };
-        let cptr = Type::Handle("CPtr".to_string());
-        let pointer = self.get(base, &cptr)?.into_pointer_value();
-        let count = self.get(&args[0], &Type::U64)?.into_int_value();
-        let f = self.get(&args[1], &fun_type)?;
-        let view = self.checked_view(pointer, count, element, at);
-        Ok(self.call_pair(f.into_struct_value(), (params, ret), vec![view.into()]))
     }
 
     /// The view of `count` `element`s at C's `pointer`: a length too

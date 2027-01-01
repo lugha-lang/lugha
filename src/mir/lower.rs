@@ -13,8 +13,9 @@ use crate::ast::{Expr, ExprKind, FunDecl};
 use crate::check::{Checked, Type, Unit};
 use crate::span::Span;
 
-/// `main` and every function it reaches, `main` first, each lowered to a
-/// body, and the tables its interface values use.
+/// `main` and every function it reaches, `main` first, as bodies, and the
+/// tables its interface values use; each entry and loop counts down with
+/// `counts_calls` (simulated call costs).
 ///
 /// # Errors
 ///
@@ -23,6 +24,7 @@ pub fn lower(
     units: &[Unit],
     checked: &Checked,
     sources: &[crate::modules::Module],
+    counts_calls: bool,
 ) -> Result<super::Program, Unsupported> {
     let funs = super::lower_calls::callables(units, checked);
     let externs = super::lower_externs::externs(units);
@@ -48,6 +50,7 @@ pub fn lower(
         let callable = &funs[&key];
         let decl = callable.decl;
         let mut lowerer = Lowerer::new(checked, (&funs, &externs), sources);
+        lowerer.counts_down = counts_calls.then_some(true);
         // A method's block's parameters come first, then its own.
         let params = callable.block.iter().cloned();
         let params = params.chain(decl.type_params.iter().map(|p| p.name.name.clone()));
@@ -133,9 +136,8 @@ pub(super) struct Lowerer<'a> {
     /// The offset a call being lowered reports to a `@caller_location`
     /// callee, when not the call's own: a method's name.
     pub call_place: Option<usize>,
-    /// Whether the program may make a box the cycle collector looks at,
-    /// once asked.
-    pub makes_cells: Option<bool>,
+    /// Whether compiled code counts down, once asked (see `tick`).
+    pub counts_down: Option<bool>,
     pub locals: Vec<LocalDecl>,
     /// Blocks being built: a block gets its terminator when it ends.
     pub blocks: Vec<(Vec<Statement>, Option<Terminator>)>,
@@ -219,7 +221,7 @@ impl<'a> Lowerer<'a> {
             sources,
             located: None,
             call_place: None,
-            makes_cells: None,
+            counts_down: None,
             locals: Vec::new(),
             blocks: Vec::new(),
             current: None,

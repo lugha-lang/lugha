@@ -7,34 +7,13 @@
 use inkwell::module::Linkage;
 use inkwell::values::BasicValueEnum;
 
-use super::CodegenError;
 use super::lower::{Lowerer, POSITIONED};
-use crate::ast::Expr;
 use crate::check::Type;
 
 /// The runtime's two-word key, filled as it starts.
 const KEY: &str = "lugha_rt_hash_key";
 
 impl<'ctx> Lowerer<'ctx> {
-    /// `$hash.key(i)` or `$hash.chunk(s, i)`, as a `u64`.
-    pub(super) fn hash_call(
-        &mut self,
-        op: &str,
-        args: &[Expr],
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        if op == "key" {
-            // The prelude asks for word 0 or 1, written as a literal.
-            let index = match args[0].kind {
-                crate::ast::ExprKind::Int(1) => 1,
-                _ => 0,
-            };
-            return Ok(self.hash_key(index));
-        }
-        let s = self.get(&args[0], &Type::String)?.into_pointer_value();
-        let from = self.get(&args[1], &Type::I64)?.into_int_value();
-        Ok(self.hash_chunk(s, from))
-    }
-
     /// Word `index` (0 or 1) of the runtime's hash key.
     pub(super) fn hash_key(&mut self, index: u32) -> BasicValueEnum<'ctx> {
         let i64_type = self.context.i64_type();

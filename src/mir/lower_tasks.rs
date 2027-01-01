@@ -64,15 +64,15 @@ impl Lowerer<'_> {
         }
     }
 
-    /// A preemption point, in a program that spawns or may make a box
-    /// the cycle collector looks at.
+    /// A preemption point, in a program that spawns, may make a box the
+    /// cycle collector looks at, or simulates call costs.
     pub(super) fn tick(&mut self) {
         // Compiled code counts down where tasks may run, and where the
         // cycle collector may have boxes to look at, as it runs there.
         let c = self.checked;
-        let counts_down = c.uses_tasks
-            || *(self.makes_cells)
-                .get_or_insert_with(|| crate::check::makes_cells(&c.types, &c.structs, &c.enums));
+        let counts_down = *self.counts_down.get_or_insert_with(|| {
+            c.uses_tasks || crate::check::makes_cells(&c.types, &c.structs, &c.enums)
+        });
         if counts_down && self.current.is_some() {
             let next = self.block();
             self.terminate(Terminator::Tick { next });

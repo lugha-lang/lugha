@@ -46,7 +46,7 @@ pub(super) struct Request<'a> {
     pub target: Target,
     /// `--shuffle`: plain tests pick ready tasks at random from this seed.
     pub shuffle: Option<u64>,
-    /// What the build adds: the variables', and `--via`'s route.
+    /// What the build adds: the variables'.
     pub instruments: crate::codegen::Instruments,
 }
 

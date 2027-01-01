@@ -156,7 +156,6 @@ pub use c_ints::{CInt, CIntKind};
 pub use callbacks::{CParam, CParams};
 pub use channels::{CHAN_NEW, CHAN_UNBOUNDED, RING_NEW};
 pub use checked::Checked;
-pub(crate) use concat::CONCAT;
 pub use conversions::{CONVERSIONS, int_bits};
 pub use defaults::SELF;
 pub use derive::{Block as DeriveBlock, Covers, DEBUG, DISPLAY, Derives, EQ, ORD};

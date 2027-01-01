@@ -302,7 +302,6 @@ where
                 cpu,
                 target,
                 shuffle,
-                via,
                 ..
             } => Ok(test::test(
                 &test::Request {
@@ -316,10 +315,7 @@ where
                     cpu: cpu.map_or(Cpu::default(), Into::into),
                     target: target.map_or(Target::native(), Into::into),
                     shuffle: shuffle.map(|seed| seed.unwrap_or_else(test::draw_seed)),
-                    instruments: crate::codegen::Instruments {
-                        mir: *via == cli::Via::Mir,
-                        ..cli::instruments_from_env()
-                    },
+                    instruments: cli::instruments_from_env(),
                 },
                 &mut out,
             )),

@@ -5,10 +5,8 @@
 use inkwell::intrinsics::Intrinsic;
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, ValueKind};
 
-use super::CodegenError;
 use super::lower::{Lowerer, POSITIONED};
 use super::value::llvm_type;
-use crate::ast::Expr;
 use crate::check::Type;
 
 /// The LLVM intrinsic behind built-in `op`.
@@ -19,23 +17,6 @@ fn intrinsic_name(op: &str) -> String {
 }
 
 impl<'ctx> Lowerer<'ctx> {
-    /// `$float.op(args)` at the call's float type.
-    pub(super) fn float_call(
-        &mut self,
-        call: &Expr,
-        op: &str,
-        args: &[Expr],
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let ty = self.ty(call);
-        // `from_f64` takes an `f64`; the others the call's float type.
-        let arg_ty = if op == "from_f64" { &Type::F64 } else { &ty };
-        let mut values = Vec::with_capacity(args.len());
-        for arg in args {
-            values.push(self.get(arg, arg_ty)?);
-        }
-        Ok(self.float_values(op, &ty, &values))
-    }
-
     /// `$float.op(values)` at float type `ty`: LLVM's intrinsic of that
     /// name, or `from_f64`, an `f64` rounded to `ty`.
     pub(super) fn float_values(

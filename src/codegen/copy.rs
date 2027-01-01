@@ -7,36 +7,13 @@ use inkwell::module::Linkage;
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, FunctionValue, PointerValue, StructValue, ValueKind};
 
-use super::CodegenError;
 use super::heap::element_of;
 use super::interfaces::length_prefixed;
 use super::lower::{Lowerer, POSITIONED};
 use super::value::llvm_type;
-use crate::ast::Expr;
 use crate::check::Type;
 
 impl<'ctx> Lowerer<'ctx> {
-    /// Lowers `expr` for storing into a place, which holds the result: a
-    /// fresh value's temporary is taken over, a last use moves, and any
-    /// other value gets one more holder.
-    pub(super) fn value_for_store(
-        &mut self,
-        expr: &Expr,
-        ty: &Type,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        self.rc_value_for_store(expr, ty)
-    }
-
-    /// Lowers a `return` value or function tail, which the caller holds: an
-    /// owned local moves out, anything else not fresh gets a holder.
-    pub(super) fn value_for_return(
-        &mut self,
-        expr: &Expr,
-        ty: &Type,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        self.rc_value_for_return(expr, ty)
-    }
-
     /// A copy of `value` at a copy site: one more holder of everything it
     /// holds. Arrays are copy-on-write: the first write to one with other
     /// holders clones it (`codegen::cow`).
@@ -218,58 +195,10 @@ mod tests {
     }
 
     #[test]
-    fn returning_a_parameter_shares_but_a_local_moves() {
-        let src = "fun p(a: i64[]): i64[] = a;\nfun l(): i64[] { let a = [1]; a }\nfun main() { let x = p([1]); let y = l(); }";
-        let ir = ir(src);
-        assert!(body(&ir, "p").contains("@lugha_rc_inc("), "{ir}");
-        assert!(!body(&ir, "l").contains("@lugha_rc_inc("), "{ir}");
-    }
-
-    #[test]
     fn arguments_and_fresh_values_are_not_copied() {
         let ir = ir(
             "fun f(a: i64[]): i64 = a.len;\nfun main() { let n = f([1, 2]); let xs = [3]; let m = f(xs); }",
         );
         assert!(!body(&ir, "main").contains("memcpy"), "{ir}");
-    }
-
-    #[test]
-    fn structs_holding_arrays_are_held_through_glue() {
-        let src = "struct Wrap { data: i64[] }\nstruct P { x: i64 }\n\
-                   fun main(console: Console) { let w = Wrap { data: [1] }; let w2 = w; let p = P { x: 1 }; let q = p; console.println(w.data[0]); }";
-        let ir = ir(src);
-        assert!(
-            body(&ir, "main").contains("call void @lugha_rc_retain_at_4Wrap("),
-            "{ir}"
-        );
-        assert!(
-            !ir.contains("lugha_rc_retain_at_1P"),
-            "plain structs copy by store: {ir}"
-        );
-    }
-
-    #[test]
-    fn recursive_glue_is_generated_once() {
-        let src = "struct Node { value: i64, kids: Node[] }\n\
-                   fun main() { let n = Node { value: 1, kids: [] }; let m = n; let o = n; }";
-        let ir = ir(src);
-        assert_eq!(
-            ir.matches("define internal void @lugha_rc_retain_at_4Node(")
-                .count(),
-            1,
-            "{ir}"
-        );
-        // `kids` only gets a holder: no clone until something writes.
-        assert!(!ir.contains("@lugha_copy_4Node_arr("), "{ir}");
-    }
-
-    #[test]
-    fn a_dead_source_moves_and_a_live_one_shares() {
-        let dead = ir("fun f() { let xs = [1, 2]; let ys = xs; }\nfun main() {}");
-        assert!(!body(&dead, "f").contains("@lugha_rc_inc("), "{dead}");
-        let live = ir(
-            "fun f(console: Console) { let xs = [1, 2]; let ys = xs; console.println(xs[0]); }\nfun main() {}",
-        );
-        assert!(body(&live, "f").contains("@lugha_rc_inc("), "{live}");
     }
 }

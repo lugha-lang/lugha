@@ -2,8 +2,8 @@
 //! environment, seeded randomness and a loopback-only network; the real world
 //! only to `@test(integration)` tests, under `--integration`.
 
-#[path = "common/routes.rs"]
-mod routes;
+#[path = "common/run.rs"]
+mod run;
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -34,9 +34,9 @@ impl Drop for Temp {
     }
 }
 
-/// `lughac` in `cwd`; a `lughac test` is compared by both routes.
+/// `lughac` in `cwd`.
 fn lughac(cwd: &Path, args: &[&str]) -> Output {
-    routes::lughac(cwd, args, &[])
+    run::lughac(cwd, args, &[])
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -190,7 +190,7 @@ fn on_windows_the_report_says_the_test_folder_is_writable() {
                }\n\
                fun main() {}\n";
     let t = Temp::with(&[("r.la", src)]);
-    let out = routes::lughac(&t.0, &["test", "r.la"], &[("LUGHA_LOCKDOWN", "report")]);
+    let out = run::lughac(&t.0, &["test", "r.la"], &[("LUGHA_LOCKDOWN", "report")]);
     let stdout = text(&out.stdout);
     // It wrote, then failed on purpose, so its report is shown.
     assert!(

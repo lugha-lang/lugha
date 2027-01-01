@@ -10,9 +10,8 @@ use inkwell::context::Context;
 use inkwell::types::{BasicTypeEnum, IntType};
 use inkwell::values::BasicValueEnum;
 
-use super::CodegenError;
 use super::lower::Lowerer;
-use crate::ast::{Expr, Type as Annotation};
+use crate::ast::Type as Annotation;
 use crate::check::Type;
 
 /// The result of lowering an expression.
@@ -21,9 +20,6 @@ pub(super) enum Value<'ctx> {
     Val(BasicValueEnum<'ctx>),
     /// Statements, blocks without a tail, `if` without `else`, void calls.
     Void,
-    /// Control never gets here: after `return`, `break` or `continue`, or an
-    /// `if` whose branches all do that.
-    Never,
 }
 
 /// The LLVM type of a value of type `ty`.
@@ -114,44 +110,9 @@ impl<'ctx> Lowerer<'ctx> {
         let ty = self.annotations.get(&ty.span);
         self.concrete(ty.expect("checked: every written type is resolved"))
     }
-
-    /// The type of the value `expr` produces: the checker's type for it, or
-    /// the interface it is converted to.
-    pub(super) fn ty(&self, expr: &Expr) -> Type {
-        let id = expr.id;
-        let ty = self
-            .conversions
-            .get(&id)
-            .unwrap_or(&self.types[id.0 as usize]);
-        self.concrete(ty)
-    }
-
-    /// Lowers `expr` where a value of type `ty` is needed. In code that never
-    /// finishes there is no value; an `undef` keeps the IR well-formed.
-    pub(super) fn get(
-        &mut self,
-        expr: &Expr,
-        ty: &Type,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        Ok(match self.expr(expr)? {
-            Value::Val(value) => value,
-            Value::Never => undef(self.context, ty),
-            // A statement-like expression used as a value is `()`.
-            Value::Void => unit_value(self.context),
-        })
-    }
 }
 
 /// `()`'s one value: the empty struct `{}`.
 pub(super) fn unit_value(context: &Context) -> BasicValueEnum<'_> {
     context.const_struct(&[], false).into()
-}
-
-fn undef<'ctx>(context: &'ctx Context, ty: &Type) -> BasicValueEnum<'ctx> {
-    match llvm_type(context, ty) {
-        BasicTypeEnum::FloatType(t) => t.get_undef().into(),
-        BasicTypeEnum::PointerType(t) => t.get_undef().into(),
-        BasicTypeEnum::StructType(t) => t.get_undef().into(),
-        other => other.into_int_type().get_undef().into(),
-    }
 }

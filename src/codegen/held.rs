@@ -7,30 +7,10 @@
 use inkwell::module::Linkage;
 use inkwell::values::{BasicValueEnum, PointerValue};
 
-use super::CodegenError;
 use super::lower::{Lowerer, POSITIONED};
-use crate::ast::Expr;
 use crate::check::Type;
 
 impl<'ctx> Lowerer<'ctx> {
-    /// `$os.held_put(value)` or `$os.held_get(held)`.
-    pub(super) fn held_call(
-        &mut self,
-        op: &str,
-        args: &[Expr],
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let arg_ty = self.ty(&args[0]);
-        if op == "held_put" {
-            let value = self.value_for_store(&args[0], &arg_ty)?;
-            return Ok(self.held_put_value(value, &arg_ty, args[0].span.start));
-        }
-        let Type::Struct(_, kept) = &arg_ty else {
-            unreachable!("checked: `held_get` takes a `Held`")
-        };
-        let held = self.get(&args[0], &arg_ty)?;
-        Ok(self.held_get_value(held, &kept[0]))
-    }
-
     /// The word of a handle to `value`, of type `arg_ty`, which the
     /// table now holds: `value` is given, its count the table's. A box
     /// the cycle collector watches is made at `at`.

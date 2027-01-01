@@ -3,8 +3,8 @@
 //! and in `--json`; a test without cycles gets none, and the note is never
 //! a failure.
 
-#[path = "common/routes.rs"]
-mod routes;
+#[path = "common/run.rs"]
+mod run;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -35,7 +35,7 @@ impl Drop for Temp {
 /// `lughac test t.la` in `dir` with `args`: its stdout and exit code.
 fn test(dir: &Path, args: &[&str]) -> (String, Option<i32>) {
     let args: Vec<&str> = ["test", "t.la"].iter().chain(args).copied().collect();
-    let out = routes::lughac(dir, &args, &[]);
+    let out = run::lughac(dir, &args, &[]);
     (
         String::from_utf8_lossy(&out.stdout).into_owned(),
         out.status.code(),

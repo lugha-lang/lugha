@@ -1,8 +1,7 @@
-//! C calls compiled from the experimental MIR (`--via=mir`) at `-O0`
-//! and `-O2`: C's strings, integers, handles and structs, pointer
-//! parameters, arrays, callbacks and `blocking` calls cross, and views
-//! of C's memory and unions read and write it, as in the default build, with the same objects left live (none) and the same
-//! exit when C ends the program. A package's own C file takes part
+//! C calls at `-O0` and `-O2`: C's strings, integers, handles and
+//! structs, pointer parameters, arrays, callbacks and `blocking` calls
+//! cross, and views of C's memory and unions read and write it, with no
+//! object left live, and C may end the program. A package's own C file takes part
 //! through a build with `-o`. C's `out` argument may be an element a
 //! type's own `index` gives, handed back through `set_index`.
 
@@ -15,14 +14,11 @@ use std::process::Command;
 use cli::{TempDir, text};
 
 /// Runs `file` (in `dir`) at `-O0` and `-O2`, counting and poisoning
-/// freed objects, from the MIR and then by default: what each printed,
-/// its stderr and code.
-fn runs(dir: &Path, file: &str) -> Vec<[(String, String, Option<i32>); 2]> {
-    let run = |via: &[&str], level: &str| {
+/// freed objects: what each printed, its stderr and code.
+fn runs(dir: &Path, file: &str) -> Vec<(String, String, Option<i32>)> {
+    let run = |level: &str| {
         let out = Command::new(env!("CARGO_BIN_EXE_lughac"))
-            .arg("run")
-            .args(via)
-            .args([level, file])
+            .args(["run", level, file])
             .current_dir(dir)
             .env("LUGHA_WORKERS", "1")
             .env("LUGHA_RC_REPORT", "1")
@@ -31,25 +27,16 @@ fn runs(dir: &Path, file: &str) -> Vec<[(String, String, Option<i32>); 2]> {
             .expect("lughac starts");
         (text(&out.stdout), text(&out.stderr), out.status.code())
     };
-    ["-O0", "-O2"]
-        .iter()
-        .map(|level| [run(&["--via=mir"], level), run(&[], level)])
-        .collect()
+    ["-O0", "-O2"].iter().map(|level| run(level)).collect()
 }
 
-/// `src` as `main.la`, from the MIR: prints `out` and exits 0 leaving
-/// nothing live, as the default build does.
+/// `src` as `main.la`: prints `out` and exits 0 leaving nothing live.
 fn runs_as_compiled(src: &str, out: &str) {
     let dir = TempDir::with(&[("main.la", src.as_bytes())]);
-    for [mir, default] in runs(&dir.0, "main.la") {
+    for mir in runs(&dir.0, "main.la") {
         assert_eq!(mir.0, out, "{}", mir.1);
         assert_eq!(mir.2, Some(0));
-        // The MIR may make fewer objects than the default build: what
-        // matters is that both free every one.
-        for stderr in [&mir.1, &default.1] {
-            assert!(stderr.contains(" 0 live"), "{stderr}");
-        }
-        assert_eq!((mir.0, mir.2), (default.0, default.2));
+        assert!(mir.1.contains(" 0 live"), "{}", mir.1);
     }
 }
 
@@ -83,16 +70,15 @@ fn a_handle_is_a_map_key_from_the_mir() {
 }
 
 #[test]
-fn a_signal_from_c_ends_the_program_as_by_default() {
+fn a_signal_from_c_ends_the_program() {
     let src = "extern fun raise(sig: i32): i32;\n\
                fun main(console: Console) {\n    raise(11);\n    console.println(\"not reached\");\n}\n";
     let dir = TempDir::with(&[("main.la", src.as_bytes())]);
-    for [mir, default] in runs(&dir.0, "main.la") {
+    for mir in runs(&dir.0, "main.la") {
         // SIGSEGV's exit on Unix; on Windows, C's `raise` ends the program
         // with exit 3, as `abort` does.
         let code = if cfg!(windows) { 3 } else { 139 };
         assert_eq!((mir.0.as_str(), mir.2), ("", Some(code)), "{}", mir.1);
-        assert_eq!((mir.0, mir.2), (default.0, default.2));
     }
 }
 
@@ -214,28 +200,21 @@ fn a_views_panics_match_from_the_mir() {
     for (body, message) in VIEW_PANICS {
         let src = format!("{head}    {body}\n}}\n");
         let dir = TempDir::with(&[("main.la", src.as_bytes())]);
-        for [mir, default] in runs(&dir.0, "main.la") {
+        for mir in runs(&dir.0, "main.la") {
             assert_eq!(
                 (mir.0.as_str(), mir.2),
                 ("made\n", Some(101)),
                 "{body}: {}",
                 mir.1
             );
-            let panic = |stderr: &str| {
-                (stderr.lines())
-                    .find(|l| l.contains("panic"))
-                    .map(str::to_string)
-            };
             assert!(mir.1.contains(message), "{body}: {}", mir.1);
-            assert_eq!(panic(&mir.1), panic(&default.1), "{body}");
-            assert_eq!((mir.0, mir.2), (default.0, default.2), "{body}");
         }
     }
 }
 
-/// `main` and its C file `side` as a package, built from the MIR with
-/// `-o` and run, then run by default, at `-O0` and `-O2`: both print
-/// `out`, exit 0 and leave nothing live.
+/// `main` and its C file `side` as a package, built with `-o` and run,
+/// then run through `lughac run`, at `-O0` and `-O2`: both print `out`,
+/// exit 0 and leave nothing live.
 fn package_runs_as_compiled(main: &str, out: &str) {
     let dir = TempDir::with(&[
         ("main.la", main.as_bytes()),
@@ -251,24 +230,24 @@ fn package_runs_as_compiled(main: &str, out: &str) {
     ];
     for level in ["-O0", "-O2"] {
         let built = Command::new(env!("CARGO_BIN_EXE_lughac"))
-            .args(["build", "--via=mir", level, "main.la", "-o", "prog"])
+            .args(["build", level, "main.la", "-o", "prog"])
             .current_dir(&dir.0)
             .envs(env)
             .output()
             .expect("lughac starts");
         assert_eq!(built.status.code(), Some(0), "{}", text(&built.stderr));
-        let mir = Command::new(dir.0.join("prog"))
+        let built_run = Command::new(dir.0.join("prog"))
             .current_dir(&dir.0)
             .envs(env)
             .output()
             .expect("the program starts");
-        let default = Command::new(env!("CARGO_BIN_EXE_lughac"))
+        let ran = Command::new(env!("CARGO_BIN_EXE_lughac"))
             .args(["run", level, "main.la"])
             .current_dir(&dir.0)
             .envs(env)
             .output()
             .expect("lughac starts");
-        for run in [&mir, &default] {
+        for run in [&built_run, &ran] {
             let stderr = text(&run.stderr);
             assert_eq!(
                 (text(&run.stdout).as_str(), run.status.code()),

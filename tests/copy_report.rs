@@ -8,25 +8,18 @@ use std::process::{Command, Output};
 
 use cli::{TempDir, text};
 
-/// Runs `main.la` through `lughac run`, the report on when `report`, by
-/// each route: both must report the same copies at the same places.
+/// Runs `main.la` through `lughac run`, the report on when `report`.
 fn run(main: &str, report: bool) -> Output {
     let dir = TempDir::with(&[("main.la", main.as_bytes())]);
-    let by = |via: &str| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_lughac"));
-        command
-            .args(["run", via, "main.la"])
-            .current_dir(&dir.0)
-            .env_remove("LUGHA_COPY_REPORT");
-        if report {
-            command.env("LUGHA_COPY_REPORT", "1");
-        }
-        command.output().expect("lughac runs")
-    };
-    let (mir, ast) = (by("--via=mir"), by("--via=ast"));
-    let seen = |o: &Output| (o.status.code(), text(&o.stdout), text(&o.stderr));
-    assert_eq!(seen(&mir), seen(&ast), "the MIR's route, then the old one");
-    mir
+    let mut command = Command::new(env!("CARGO_BIN_EXE_lughac"));
+    command
+        .args(["run", "main.la"])
+        .current_dir(&dir.0)
+        .env_remove("LUGHA_COPY_REPORT");
+    if report {
+        command.env("LUGHA_COPY_REPORT", "1");
+    }
+    command.output().expect("lughac runs")
 }
 
 const LEDGER: &str = "struct Ledger { records: i64[] }

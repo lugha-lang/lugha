@@ -45,16 +45,6 @@ impl<'ctx> Lowerer<'ctx> {
         }
     }
 
-    /// Declares every function of `unit` as `lugha_fn_<symbol>`, in source
-    /// order. In a module the symbol starts with the module's path:
-    /// `lugha_fn_geometry/origin`.
-    pub(super) fn declare_functions(&mut self, unit: &Unit) -> Result<(), CodegenError> {
-        for item in &unit.program.items {
-            self.declare_function(unit, item)?;
-        }
-        Ok(())
-    }
-
     /// Declares `item` of `unit`, if it is a function declared up front.
     pub(super) fn declare_function(
         &mut self,
@@ -174,14 +164,10 @@ impl<'ctx> Lowerer<'ctx> {
                 .create_string_attribute(super::c_stack::PINNED, "");
             function.add_attribute(AttributeLoc::Function, mark);
         }
-        if !is_extern {
-            self.declare_owning(&key, function, &params, false);
-        }
         let signature = Signature {
             function,
             params,
             ret,
-            is_extern,
             // A struct-passing extern's calls go through `c_sig` alone.
             c_type: c_type.filter(|_| c_sig.is_none()),
             c_sig,

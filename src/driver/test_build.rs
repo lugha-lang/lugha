@@ -15,7 +15,7 @@ use crate::codegen::{Cpu, OptLevel, Target};
 use crate::modules::{self, fetch::Mode};
 
 /// What test executables are built for: a CPU level, a target, and what
-/// the build adds (`--via`'s route among it).
+/// the build adds.
 pub(super) type Machine = (Cpu, Target, crate::codegen::Instruments);
 
 /// A test of a built executable: its key (what `LUGHA_TEST` names), its

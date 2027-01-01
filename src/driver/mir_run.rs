@@ -57,7 +57,7 @@ fn interpret_inner(path: &Path, input: mir::Input) -> Interpreted {
         return Interpreted::Rejected;
     };
     let units = pipeline::units(&front.modules);
-    let bodies = match mir::lower(&units, pipeline::checked(&front), &front.modules) {
+    let bodies = match mir::lower(&units, pipeline::checked(&front), &front.modules, false) {
         Ok(bodies) => bodies,
         Err(e) => return Interpreted::Unsupported(e.what),
     };
@@ -78,7 +78,7 @@ fn interpret_inner(path: &Path, input: mir::Input) -> Interpreted {
     }
 }
 
-/// What compiling a program from the MIR gave (`--via=mir`).
+/// What compiling a program from the MIR gave.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FromMir {
     /// The executable is built.
@@ -108,7 +108,7 @@ pub fn build_from_mir(path: &Path, exe: &Path, optimised: bool) -> FromMir {
         return FromMir::Rejected;
     };
     let units = pipeline::units(&front.modules);
-    let program = match mir::lower(&units, pipeline::checked(&front), &front.modules) {
+    let program = match mir::lower(&units, pipeline::checked(&front), &front.modules, false) {
         Ok(program) => program,
         Err(e) => return FromMir::Unsupported(e.what),
     };
@@ -120,10 +120,7 @@ pub fn build_from_mir(path: &Path, exe: &Path, optimised: bool) -> FromMir {
     } else {
         crate::codegen::OptLevel::O0
     };
-    let instruments = crate::codegen::Instruments {
-        mir: true,
-        ..Default::default()
-    };
+    let instruments = crate::codegen::Instruments::default();
     let code = (
         opt,
         Default::default(),

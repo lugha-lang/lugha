@@ -4,26 +4,10 @@
 
 use inkwell::values::BasicValueEnum;
 
-use super::instances::instance_name;
 use super::lower::Lowerer;
-use super::methods::Method;
-use crate::ast::Expr;
 use crate::check::Type;
 
 impl<'ctx> Lowerer<'ctx> {
-    /// The default's instance a call through a bound reaches for a
-    /// receiver of type `ty` without its own method.
-    /// A generic interface's default takes the interface's arguments after
-    /// the receiver's type.
-    pub(super) fn default_method(&self, call: &Expr, ty: &Type) -> Option<Method<'ctx>> {
-        let callee = self.callees.get(&call.id)?;
-        let own = self.default_args.get(&call.id).into_iter().flatten();
-        let args: Vec<Type> = std::iter::once(ty.clone())
-            .chain(own.map(|t| self.concrete(t)))
-            .collect();
-        self.monos.get(&instance_name(callee, &args)).cloned()
-    }
-
     /// `value`, of concrete type `ty`, boxed as a value of interface `to`.
     pub(super) fn box_as(
         &mut self,

@@ -6,12 +6,9 @@
 
 use inkwell::values::{BasicValueEnum, FunctionValue, PointerValue};
 
-use super::CodegenError;
 use super::copy::mangle;
 use super::lower::{Lowerer, POSITIONED};
 use super::rc::RcOp;
-use super::value::Value;
-use crate::ast::Expr;
 use crate::check::Type;
 
 /// True if the program, by its expressions' `types`, makes weak
@@ -76,20 +73,6 @@ impl<'ctx> Lowerer<'ctx> {
         }))
     }
 
-    /// `Weak.new(r)`, `call` being the whole call.
-    pub(super) fn weak_new(
-        &mut self,
-        call: &Expr,
-        args: &[Expr],
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let Type::Weak(inner) = self.ty(call) else {
-            unreachable!("checked: `Weak.new` makes a `Weak`")
-        };
-        let box_ty = Type::Ref(inner.clone());
-        let box_ptr = self.get(&args[0], &box_ty)?;
-        Ok(self.weak_new_value(box_ptr, &inner))
-    }
-
     /// `Weak.new(r)` of box `box_ptr`, holding a `contents`: its cell, held
     /// once more for the new `Weak`.
     pub(super) fn weak_new_value(
@@ -107,17 +90,6 @@ impl<'ctx> Lowerer<'ctx> {
             .i64_type()
             .const_int(self.weak_slot(contents), false);
         self.call_basic(new, &[box_ptr, slot.into()], "weak")
-    }
-
-    /// `w.get()`: `Some` box, held for the caller, or `None` once freed.
-    pub(super) fn weak_get(
-        &mut self,
-        base: &Expr,
-        inner: &Type,
-    ) -> Result<Value<'ctx>, CodegenError> {
-        let weak_ty = Type::Weak(Box::new(inner.clone()));
-        let cell = self.get(base, &weak_ty)?;
-        Ok(Value::Val(self.weak_get_value(cell, inner)))
     }
 
     /// `w.get()` of the `Weak` `cell` to a box holding an `inner`: `Some`

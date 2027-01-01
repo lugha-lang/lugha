@@ -24,7 +24,6 @@ mod callbacks;
 mod cast;
 mod channels;
 mod closures;
-mod concat;
 mod conditional;
 mod construct;
 mod consts;
@@ -35,7 +34,6 @@ mod cow;
 mod cycles;
 mod declare;
 mod defaults;
-mod derive;
 mod derive_pairs;
 mod dispatch;
 mod emit;
@@ -57,7 +55,6 @@ mod hashing;
 mod heap;
 mod held;
 mod hoist;
-mod hoist_scan;
 mod impls;
 mod includes;
 mod input;
@@ -71,34 +68,25 @@ mod iterators;
 mod located;
 mod lower;
 mod lower_setup;
-mod maps;
 mod matching;
 mod methods;
 mod net;
 mod operators;
 mod or_patterns;
-mod ordering;
 mod os;
 mod out_params;
-mod owning;
 mod patterns;
-mod places;
 mod printing;
 mod rc;
 mod rc_at;
 mod rc_objects;
-mod rc_sites;
 mod rc_slots;
-mod rc_temps;
 mod rebuild;
 mod refs;
-mod results;
 mod runtime;
 mod scope;
 mod scope_failures;
 mod select;
-mod shields;
-mod show_iface;
 mod source;
 mod spawned_callbacks;
 mod split;
@@ -122,10 +110,7 @@ mod views;
 mod weak;
 
 pub use self::c_layout::{CLayout, c_layout};
-pub use self::emit::{
-    Cpu, Instruments, OptLevel, emit_ir, emit_ir_for, emit_ir_from_mir, emit_ir_modules,
-    emit_ir_with, emit_object, emit_object_from_mir, emit_object_modules,
-};
+pub use self::emit::{Cpu, Instruments, OptLevel, emit_ir_from_mir, emit_object_from_mir};
 pub use self::from_mir::gap as mir_gap;
 pub use self::targets::{Arch, Target};
 
@@ -183,16 +168,19 @@ pub enum CodegenError {
 
 #[cfg(test)]
 pub(crate) mod test_util {
-    use super::emit_ir;
     use crate::{check, lexer, parser};
 
-    /// The IR for `src`, which must lex, parse, type-check and lower, with
-    /// the prelude as every program has it (`==` on a struct comes from
-    /// it).
+    /// The IR for `src`, which must lex, parse, type-check, lower to the
+    /// MIR and compile, with the prelude as every program has it (`==` on
+    /// a struct comes from it).
     /// Calls that unwind to a landing pad (`invoke`) read as plain calls:
     /// tests check what is called, `ir_raw` how.
     pub fn ir(src: &str) -> String {
-        calls(ir_in(src, super::Instruments::default()))
+        calls(ir_in(
+            src,
+            (super::Target::default(), Default::default()),
+            false,
+        ))
     }
 
     /// `ir` (counting is how every program is lowered).
@@ -202,29 +190,35 @@ pub(crate) mod test_util {
 
     /// `ir`, with the simulated per-call costs.
     pub fn ir_calls(src: &str) -> String {
-        calls(ir_in(
-            src,
-            super::Instruments {
-                call_costs: true,
-                ..Default::default()
-            },
-        ))
+        let costs = super::Instruments {
+            call_costs: true,
+            ..Default::default()
+        };
+        calls(ir_in(src, (super::Target::default(), costs), false))
     }
 
     /// `ir`, built for the owner check.
     pub fn ir_rc_check(src: &str) -> String {
-        calls(ir_in(
-            src,
-            super::Instruments {
-                rc_check: true,
-                ..Default::default()
-            },
-        ))
+        let costs = super::Instruments {
+            rc_check: true,
+            ..Default::default()
+        };
+        calls(ir_in(src, (super::Target::default(), costs), false))
     }
 
     /// The IR for `src` exactly as lowered, invokes and all.
     pub fn ir_raw(src: &str) -> String {
-        ir_in(src, super::Instruments::default())
+        ir_in(src, (super::Target::default(), Default::default()), false)
+    }
+
+    /// The IR for `src` lowered for `target`.
+    pub fn ir_for(src: &str, target: super::Target) -> String {
+        ir_in(src, (target, Default::default()), false)
+    }
+
+    /// The IR of `src` built for `lughac test`.
+    pub fn test_ir(src: &str) -> String {
+        ir_in(src, (super::Target::default(), Default::default()), true)
     }
 
     /// `ir` with every `invoke` written as a `call`.
@@ -233,7 +227,13 @@ pub(crate) mod test_util {
             .replace("= invoke ", "= call ")
     }
 
-    fn ir_in(src: &str, costs: super::Instruments) -> String {
+    /// `src` with the prelude, checked (as tests when `tests`), lowered to
+    /// the MIR and compiled for `target` with `costs`.
+    fn ir_in(
+        src: &str,
+        (target, costs): (super::Target, super::Instruments),
+        tests: bool,
+    ) -> String {
         let (tokens, _) = lexer::lex(src).expect("test source lexes");
         let (mut program, _) = parser::parse(&tokens).expect("test source parses");
         crate::modules::impls::name_impls(&mut program, "");
@@ -263,8 +263,14 @@ pub(crate) mod test_util {
                 origin: check::Origin::of(m),
             })
             .collect();
-        let (checked, _) =
-            check::check_modules(&units).unwrap_or_else(|e| panic!("{src:?}: {e:?}"));
+        let checking = if tests {
+            check::check_tests
+        } else {
+            check::check_modules
+        };
+        let (checked, _) = checking(&units).unwrap_or_else(|e| panic!("{src:?}: {e:?}"));
+        let mir = crate::mir::lower(&units, &checked, &modules, costs.call_costs)
+            .unwrap_or_else(|e| panic!("{src:?}: unsupported {e:?}"));
         let names: Vec<String> = modules
             .iter()
             .map(|m| m.file.to_string_lossy().into_owned())
@@ -278,54 +284,7 @@ pub(crate) mod test_util {
                 text: &m.text,
             })
             .collect();
-        super::emit_ir_with(
-            &units,
-            &checked,
-            &sources,
-            (super::Target::default(), costs),
-        )
-        .unwrap_or_else(|e| panic!("{src:?}: {e}"))
-    }
-
-    /// The IR for `src` lowered for `target`.
-    pub fn ir_for(src: &str, target: super::Target) -> String {
-        let (tokens, _) = lexer::lex(src).expect("test source lexes");
-        let (program, _) = parser::parse(&tokens).expect("test source parses");
-        let (checked, _) = check::check(&program).unwrap_or_else(|e| panic!("{src:?}: {e:?}"));
-        let unit = check::Unit {
-            path: &[],
-            program: &program,
-            imports: &[],
-            ffi_denied: None,
-            package: None,
-            origin: None,
-        };
-        let source = super::ModuleSource {
-            name: "test.la",
-            base: 0,
-            text: src,
-        };
-        super::emit_ir_for(&[unit], &checked, &[source], target)
+        super::emit_ir_from_mir(&units, &checked, &mir, &sources, (target, costs))
             .unwrap_or_else(|e| panic!("{src:?}: {e}"))
-    }
-
-    /// The IR of `src` built for `lughac test`.
-    pub fn test_ir(src: &str) -> String {
-        let (tokens, _) = lexer::lex(src).expect("test source lexes");
-        let (program, _) = parser::parse(&tokens).expect("test source parses");
-        let unit = check::Unit {
-            path: &[],
-            program: &program,
-            imports: &[],
-            ffi_denied: None,
-            package: None,
-            origin: None,
-        };
-        let (checked, _) = check::check_tests(&[unit]).unwrap_or_else(|e| panic!("{src:?}: {e:?}"));
-        let source = super::SourceInfo {
-            name: "test.la",
-            text: src,
-        };
-        emit_ir(&program, &checked, &source).unwrap_or_else(|e| panic!("{src:?}: {e}"))
     }
 }

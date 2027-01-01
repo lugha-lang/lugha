@@ -5,45 +5,10 @@
 
 use inkwell::values::BasicValueEnum;
 
-use super::CodegenError;
 use super::lower::{Lowerer, POSITIONED};
-use crate::ast::{Expr, ExprKind};
 use crate::check::Type;
 
 impl<'ctx> Lowerer<'ctx> {
-    /// The variant a call's callee constructs (`E.V(..)` or `Some(..)`), if it is one.
-    pub(super) fn constructed_variant(&self, callee: &Expr) -> Option<String> {
-        match &callee.kind {
-            // `Ok`/`Err` build the prelude's `Result`.
-            ExprKind::Name(name)
-                if matches!(name.as_str(), "Some" | "Ok" | "Err")
-                    && !self.functions.contains_key(name) =>
-            {
-                Some(name.clone())
-            }
-            ExprKind::Field(base, variant) if self.ty(base) == Type::Unit => {
-                Some(variant.name.clone())
-            }
-            _ => None,
-        }
-    }
-
-    /// `E.V(args)`, `E.V`, `Some(x)` or `None` of enum type `ty`: payloads
-    /// are evaluated left to right and stored like any value.
-    pub(super) fn construct(
-        &mut self,
-        ty: &Type,
-        variant: &str,
-        args: &[Expr],
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let (_, payloads) = self.variant(ty, variant);
-        let mut values = Vec::with_capacity(args.len());
-        for (arg, payload) in args.iter().zip(&payloads) {
-            values.push(self.value_for_store(arg, payload)?);
-        }
-        Ok(self.construct_values(ty, variant, values))
-    }
-
     /// Builds `variant` of enum `ty` from payload values already lowered.
     pub(super) fn construct_values(
         &mut self,
@@ -83,26 +48,5 @@ impl<'ctx> Lowerer<'ctx> {
         self.builder
             .build_load(named, slot, "enum.value")
             .expect(POSITIONED)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::codegen::test_util::ir;
-
-    #[test]
-    fn recursive_slots_are_heap_pointers() {
-        let ir = ir("enum List { Nil, Cons(i64, List) }\n\
-                     fun one(): List = List.Cons(1, List.Nil);\nfun none(): List = List.Nil;\nfun main() {}");
-        assert!(ir.contains("%List = type { i32, [2 x i64] }"), "{ir}");
-        let body = |name: &str| {
-            let start = &ir[ir.find(&format!("@lugha_fn_{name}(")).unwrap()..];
-            start[..start.find("\n}").unwrap()].to_string()
-        };
-        assert!(
-            body("one").contains("call ptr @lugha_rt_rc_alloc(i64 24,"),
-            "{ir}"
-        );
-        assert!(!body("none").contains("lugha_rt_rc_alloc"), "{ir}");
     }
 }

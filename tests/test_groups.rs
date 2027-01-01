@@ -2,8 +2,8 @@
 //! executable: one build per group, files kept
 //! apart, a broken file reported alone, filters, shared constants.
 
-#[path = "common/routes.rs"]
-mod routes;
+#[path = "common/run.rs"]
+mod run;
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -44,9 +44,9 @@ impl Drop for Temp {
     }
 }
 
-/// `lughac` in `cwd`; a `lughac test` is compared by both routes.
+/// `lughac` in `cwd`.
 fn lughac(cwd: &Path, args: &[&str]) -> Output {
-    routes::lughac(cwd, args, &[])
+    run::lughac(cwd, args, &[])
 }
 
 fn text(bytes: &[u8]) -> String {

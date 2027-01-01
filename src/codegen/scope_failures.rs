@@ -12,11 +12,9 @@
 use inkwell::IntPredicate;
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue, PointerValue};
 
-use super::CodegenError;
 use super::lower::{Lowerer, POSITIONED};
 use super::rc::RcOp;
 use super::value::llvm_type;
-use crate::ast::ScopeExpr;
 use crate::check::Type;
 
 /// `lugha_rt_scope_exit`'s status for a scope past its deadline.
@@ -50,55 +48,6 @@ pub(super) fn failure_types(e: &Type) -> (Type, Type) {
 }
 
 impl<'ctx> Lowerer<'ctx> {
-    /// The scope's settings as `lugha_rt_scope_enter`'s arguments after the
-    /// record: its name, policy, handler code and environment, limit,
-    /// deadline, whether it is pinned, and its handler for a callback
-    /// task's panic.
-    pub(super) fn scope_settings(
-        &mut self,
-        scope: &ScopeExpr,
-        failure: &Type,
-    ) -> Result<Vec<BasicValueEnum<'ctx>>, CodegenError> {
-        let ptr = self.context.ptr_type(Default::default());
-        let i32_type = self.context.i32_type();
-        let name = self.string_literal(&scope.name.name);
-        let (mut policy, mut code, mut env) = (0, ptr.const_null(), ptr.const_null());
-        let none = self.context.i64_type().const_all_ones();
-        let (mut limit, mut within, mut until) = (none, none, none);
-        let mut pinned = 0;
-        let mut panic_handler = ptr.const_null();
-        for w in &scope.words {
-            match (w.name.name.as_str(), &w.arg) {
-                ("independent", None) => policy = POLICY_PRINT,
-                ("independent", Some(f)) => {
-                    policy = POLICY_HANDLER;
-                    let pair = self.get(f, &self.ty(f))?.into_struct_value();
-                    let part = |i| self.builder.build_extract_value(pair, i, "handler");
-                    code = part(0).expect("a pair has 2 fields").into_pointer_value();
-                    env = part(1).expect("a pair has 2 fields").into_pointer_value();
-                    // A callback task's panic reaches the handler through it.
-                    panic_handler = self.scope_panic_handler(failure);
-                }
-                ("limit", Some(n)) => limit = self.get(n, &Type::I64)?.into_int_value(),
-                ("within", Some(ms)) => within = self.get(ms, &Type::I64)?.into_int_value(),
-                ("until", Some(t)) => until = self.get(t, &Type::I64)?.into_int_value(),
-                ("pinned", None) => pinned = 1,
-                _ => unreachable!("checked: E0477 for any other setting"),
-            }
-        }
-        Ok(vec![
-            name.into(),
-            i32_type.const_int(policy, false).into(),
-            code.into(),
-            env.into(),
-            limit.into(),
-            within.into(),
-            until.into(),
-            i32_type.const_int(pinned, false).into(),
-            panic_handler.into(),
-        ])
-    }
-
     /// The `Failure` of type `failure` that a failed scope's `status` and
     /// handed-over `parts` (the error's table and box, a panic's message,
     /// the failing task's name) make.

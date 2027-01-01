@@ -7,47 +7,10 @@
 use inkwell::IntPredicate;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue, ValueKind};
 
-use super::CodegenError;
-use super::heap::element_of;
 use super::lower::{Lowerer, POSITIONED};
-use super::value::Value;
-use crate::ast::Expr;
 use crate::check::Type;
 
 impl<'ctx> Lowerer<'ctx> {
-    /// `xs.push(v)`, `xs.pop()` or `xs.clear()`.
-    pub(super) fn array_builtin(
-        &mut self,
-        base: &Expr,
-        name: &str,
-        args: &[Expr],
-    ) -> Result<Value<'ctx>, CodegenError> {
-        let ty = self.ty(base);
-        let element = element_of(&ty);
-        // `push`'s value may read (even share) the array, so the array is
-        // reached and made unique after the value.
-        let plan = self.place_plan(base)?;
-        if name == "push" {
-            let value = self.value_for_store(&args[0], &element)?;
-            let (place, _, _) = self.place_commit(base, &plan);
-            self.own_place(place, base, &ty);
-            self.push(place, &element, value);
-            return Ok(Value::Void);
-        }
-        let (place, _, _) = self.place_commit(base, &plan);
-        self.own_place(place, base, &ty);
-        match name {
-            "pop" => Ok(Value::Val(self.pop(place, &element))),
-            "clear" => {
-                let array = self.array_in(place);
-                let zero = self.context.i64_type().const_zero();
-                self.builder.build_store(array, zero).expect(POSITIONED);
-                Ok(Value::Void)
-            }
-            _ => unreachable!("checked: arrays have push, pop and clear"),
-        }
-    }
-
     /// The array currently held in `place`.
     fn array_in(&self, place: PointerValue<'ctx>) -> PointerValue<'ctx> {
         let ptr = self.context.ptr_type(Default::default());

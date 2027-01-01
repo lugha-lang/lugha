@@ -4,7 +4,6 @@
 //! callers fall back to the default's instance.
 
 use super::lower::Lowerer;
-use crate::ast::Expr;
 use crate::check::{Type, find_impl};
 
 impl Lowerer<'_> {
@@ -21,14 +20,5 @@ impl Lowerer<'_> {
             Some(entry) => entry.method(name),
             None => name.to_string(),
         }
-    }
-
-    /// For a call the checker found to be a nominal interface's item: the
-    /// name of `ty`'s method for item `name` (which may not exist, when
-    /// the default stands in).
-    pub(super) fn impl_method(&self, call: &Expr, ty: &Type, name: &str) -> Option<String> {
-        let (key, args) = self.nominal_calls.get(&call.id)?;
-        let args: Vec<Type> = args.iter().map(|a| self.concrete(a)).collect();
-        Some(self.block_method(ty, key, &args, name))
     }
 }

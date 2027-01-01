@@ -5,16 +5,9 @@
 
 use std::collections::HashMap;
 
-use inkwell::module::Linkage;
-use inkwell::types::{BasicMetadataTypeEnum, BasicType};
-
-use super::CodegenError;
-use super::function::Signature;
 use super::lower::Lowerer;
-use super::methods::Method;
-use super::value::llvm_type;
-use crate::ast::{DeriveDecl, DeriveTarget, Expr, FunDecl, ImplDecl, InterfaceDecl, Item};
-use crate::check::{Derives, Instance, SELF, Type, Unit, qualify, symbol};
+use crate::ast::{DeriveDecl, FunDecl, ImplDecl, InterfaceDecl, Item};
+use crate::check::{Derives, Instance, Type, Unit, qualify, symbol};
 
 /// Where an instance's code comes from.
 struct Source<'a> {
@@ -39,17 +32,6 @@ impl Source<'_> {
             .as_ref()
             .map(|(_, o)| o)
             .or(self.written.as_ref().map(|(_, o)| o))
-    }
-}
-
-/// An instance's linkage: the prelude's and std's (derive blocks
-/// included) are only ever called from this module, so they are internal
-/// and LLVM can inline them; a program's own stay external.
-fn linkage(key: &str) -> Linkage {
-    if crate::check::lazy_key(key) {
-        Linkage::Internal
-    } else {
-        Linkage::External
     }
 }
 
@@ -78,134 +60,6 @@ impl<'ctx> Lowerer<'ctx> {
         } else {
             ty.substitute(&self.subst)
         }
-    }
-
-    /// The instance a generic call calls, made concrete: `None` for a call
-    /// of something that isn't generic.
-    pub(super) fn instance_of(&self, call: &Expr, key: &str) -> Option<Method<'ctx>> {
-        let args = self.instances.get(&call.id)?;
-        let args: Vec<Type> = args.iter().map(|a| self.concrete(a)).collect();
-        let name = instance_name(key, &args);
-        let method = self.monos.get(&name);
-        Some(
-            method
-                .unwrap_or_else(|| panic!("checked: `{name}` is listed"))
-                .clone(),
-        )
-    }
-
-    /// What a call of `key` calls when it is an instance: a generic
-    /// instance, or a prelude function compiled because something reaches it.
-    pub(super) fn prelude_target(&self, call: &Expr, key: &str) -> Option<Method<'ctx>> {
-        self.instance_of(call, key)
-            .or_else(|| self.monos.get(key).cloned())
-    }
-
-    /// Declares every instance: `lugha_fn_max<i64>`, `lugha_fn_Stack<string>.push`.
-    pub(super) fn declare_instances(&mut self, units: &[Unit], monos: &[Instance]) {
-        for mono in monos {
-            let source = find(units, &mono.key, (&self.derives, &self.impl_owners));
-            self.enter(&source, &mono.args);
-            let f = source.f;
-            let params: Vec<Type> = f
-                .params
-                .iter()
-                .map(|p| self.annotation_type(&p.ty))
-                .collect();
-            let ret = f.ret.as_ref().map(|t| self.annotation_type(t));
-            let ptr = self.context.ptr_type(Default::default());
-            let mut types: Vec<BasicMetadataTypeEnum> =
-                f.receiver.iter().map(|_| ptr.into()).collect();
-            types.extend(
-                f.params
-                    .iter()
-                    .zip(&params)
-                    .map(|(p, ty)| self.arg_type(p, ty)),
-            );
-            let types = self.located_types(&mono.key, types);
-            let fn_type = match &ret {
-                Some(ty) => llvm_type(self.context, ty).fn_type(&types, false),
-                None => self.context.void_type().fn_type(&types, false),
-            };
-            let name = symbol_of(&source, mono);
-            let function = self
-                .module
-                .add_function(&name, fn_type, Some(linkage(&mono.key)));
-            self.mark_located(&mono.key, function);
-            self.declare_owning(&mono.key, function, &params, f.receiver.is_some());
-            let signature = Signature {
-                function,
-                params,
-                ret,
-                is_extern: false,
-                c_type: None,
-                c_sig: None,
-            };
-            let receiver = f.receiver.map(|r| r.mutable);
-            let method = Method {
-                signature,
-                receiver,
-            };
-            self.monos
-                .insert(instance_name(&mono.key, &mono.args), method);
-            self.subst.clear();
-        }
-    }
-
-    /// Lowers every instance's body under its substitution.
-    pub(super) fn define_instances(
-        &mut self,
-        units: &[Unit],
-        monos: &[Instance],
-    ) -> Result<(), CodegenError> {
-        for mono in monos {
-            let source = find(units, &mono.key, (&self.derives, &self.impl_owners));
-            let method = self.monos[&instance_name(&mono.key, &mono.args)].clone();
-            self.enter(&source, &mono.args);
-            let receiver = match (&source.owner, method.receiver) {
-                (Some((i, owner)), Some(_)) => {
-                    let args = mono.args[..i.params.len()].to_vec();
-                    Some(owner_type(units, owner, args))
-                }
-                // A default's receiver is `Self`, its first argument; an
-                // associated function's default has none.
-                (_, Some(_)) if source.interface.is_some() => mono.args.first().cloned(),
-                (_, Some(_)) if let Some(owner) = source.block_owner() => {
-                    self.derives.self_type(owner, &mono.args)
-                }
-                _ => None,
-            };
-            self.define_with(source.f, &method.signature, receiver)?;
-            self.subst.clear();
-        }
-        Ok(())
-    }
-
-    /// Makes `args` the types of `source`'s parameters: the `impl`'s, then its own.
-    fn enter(&mut self, source: &Source, args: &[Type]) {
-        let outer = source
-            .owner
-            .iter()
-            .flat_map(|(i, _)| i.params.iter().map(|p| &p.name));
-        let names = outer.chain(source.f.type_params.iter().map(|p| &p.name));
-        let hidden = source.interface.iter().flat_map(|(_, i)| {
-            let own = i.type_params.iter().map(|p| p.name.name.clone());
-            std::iter::once(SELF.to_string()).chain(own)
-        });
-        // A derive block's parameters: its own, or `Self`.
-        let derived = source.derive.iter().flat_map(|(d, _)| match d.target {
-            DeriveTarget::Type(_) => d.type_params.iter().map(|p| p.name.name.clone()).collect(),
-            _ => vec![SELF.to_string()],
-        });
-        let written = source
-            .written
-            .iter()
-            .flat_map(|(i, _)| i.params.iter().map(|p| p.name.name.clone()));
-        let hidden = hidden.chain(derived).chain(written);
-        self.subst = hidden
-            .chain(names.map(|n| n.name.clone()))
-            .zip(args.iter().cloned())
-            .collect::<HashMap<_, _>>();
     }
 }
 
@@ -352,20 +206,5 @@ fn symbol_of(source: &Source, mono: &Instance) -> String {
             };
             format!("lugha_fn_{}.{}{own}", symbol(&owner), source.f.name.name)
         }
-    }
-}
-
-/// The type an `impl` of `owner` is for, at `args`.
-fn owner_type(units: &[Unit], owner: &str, args: Vec<Type>) -> Type {
-    let is_enum = units.iter().any(|u| {
-        u.program
-            .items
-            .iter()
-            .any(|item| matches!(item, Item::Enum(e) if qualify(u.path, &e.name.name) == owner))
-    });
-    if is_enum {
-        Type::Enum(owner.to_string(), args)
-    } else {
-        Type::Struct(owner.to_string(), args)
     }
 }

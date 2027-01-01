@@ -328,26 +328,26 @@ pub(super) fn prelude_failure(source: &Source, errors: &[Diagnostic]) -> Failure
 /// The program's LLVM IR for `target`, for `--emit=ir`.
 pub(super) fn ir(front: &Front, (target, costs): (Target, Instruments)) -> Result<String, Failure> {
     let units = units(&front.modules);
-    let ir = if costs.mir {
-        let program = mir_program(front)?;
-        codegen::emit_ir_from_mir(
-            &units,
-            checked(front),
-            &program,
-            &sources(front),
-            (target, costs),
-        )
-    } else {
-        codegen::emit_ir_with(&units, checked(front), &sources(front), (target, costs))
-    };
+    let program = mir_program(front, costs.call_costs)?;
+    let ir = codegen::emit_ir_from_mir(
+        &units,
+        checked(front),
+        &program,
+        &sources(front),
+        (target, costs),
+    );
     ir.map_err(|e| codegen_failure(&front.source, e))
 }
 
-/// The program lowered to the experimental MIR, each body checked by its
-/// verifier; a construct it can't lower yet is a limitation of lughac.
-pub(super) fn mir_program(front: &Front) -> Result<crate::mir::Program, Failure> {
+/// The program lowered to the MIR, each body checked by its verifier,
+/// every function counting down when `counts_calls` (simulated call
+/// costs); a construct it can't lower yet is a limitation of lughac.
+pub(super) fn mir_program(
+    front: &Front,
+    counts_calls: bool,
+) -> Result<crate::mir::Program, Failure> {
     let units = units(&front.modules);
-    let bodies = crate::mir::lower(&units, checked(front), &front.modules)
+    let bodies = crate::mir::lower(&units, checked(front), &front.modules, counts_calls)
         .map_err(|e| Failure::Internal(front.source.clone(), Box::new(mir_gap(&e))))?;
     for body in bodies.iter() {
         // Lowering keeps the MIR's rules: a broken one is a bug in lughac.
@@ -366,14 +366,13 @@ fn mir_gap(gap: &crate::mir::Unsupported) -> super::render::Report {
         format!("unsupported in MIR: {}", gap.what),
         Some(gap.span),
     );
-    report.help = Some(VIA_AST.to_string());
+    report.help = Some(REPORT_IT.to_string());
     report
 }
 
-/// What a gap in the MIR's route tells the user: a bug in lughac, and the
-/// old route that builds the program meanwhile.
-const VIA_AST: &str =
-    "this is a bug in lughac; `--via=ast` builds the program the old way meanwhile";
+/// What a gap in the MIR tells the user: a bug in lughac, the only route
+/// a program is built by.
+const REPORT_IT: &str = "this is a bug in lughac; please report it";
 
 /// The source name and text codegen needs for panic locations.
 /// Every module's file, for panic locations in any of them.
@@ -417,7 +416,7 @@ pub(super) fn codegen_failure(source: &Source, error: CodegenError) -> Failure {
     // Codegen errors are compiler or LLVM failures, with no source location.
     let mut report = Report::internal(error.to_string(), None);
     if matches!(error, CodegenError::NotFromMir(_)) {
-        report.help = Some(VIA_AST.to_string());
+        report.help = Some(REPORT_IT.to_string());
     }
     Failure::Internal(source.clone(), Box::new(report))
 }
@@ -449,7 +448,7 @@ mod tests {
             report
                 .help
                 .as_deref()
-                .is_some_and(|h| h.contains("`--via=ast`"))
+                .is_some_and(|h| h.contains("please report it") && !h.contains("--via"))
         );
     }
 }

@@ -743,46 +743,6 @@ jobs:
           chmod +x macos/suite/*/exe
           sh tests/suite.sh macos/suite tests/macos/known.txt
 
-  old-route:
-    name: The old route (--via=ast)
-    # Builds come from the MIR; the syntax tree's route stays behind
-    # --via=ast for one release, so it stays green: the program suite and
-    # its leak check built through it. Nightly and by hand, not on a push.
-    if: github.event_name != 'push'
-    needs: build
-    runs-on: ubuntu-latest
-    container:
-      image: ubuntu:26.04
-      options: --security-opt seccomp=unconfined
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: ./.github/actions/system
-
-      - name: Make room for nextest
-        run: |
-          mkdir -p "$HOME/.cargo/bin"
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
-        with:
-          tool: ${{ env.NEXTEST }}
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: nextest-archive
-
-      - name: Run the program suite through the old route
-        # The suite's runner adds `--via=$LUGHA_SUITE_VIA` to each build.
-        env:
-          LUGHA_SUITE_VIA: ast
-        run: |
-          ulimit -c 0
-          cargo-nextest nextest run --profile ci \
-            --archive-file nextest-archive.tar.zst \
-            --extract-to . --extract-overwrite --workspace-remap . \
-            -E 'binary(programs) | binary(leaks)'
-
   lughac-macos:
     name: lughac on macOS
     # lughac itself built and tested on a Mac, from source: LLVM 21 and

@@ -5,35 +5,10 @@
 use inkwell::intrinsics::Intrinsic;
 use inkwell::values::{BasicValueEnum, IntValue, ValueKind};
 
-use super::CodegenError;
 use super::lower::{Lowerer, POSITIONED};
-use super::value::Value;
-use crate::ast::Expr;
 use crate::check::Type;
 
 impl<'ctx> Lowerer<'ctx> {
-    /// `base.name(args)` on an integer `base` of type `ty`.
-    pub(super) fn integer_method(
-        &mut self,
-        base: &Expr,
-        ty: &Type,
-        name: &str,
-        args: &[Expr],
-    ) -> Result<Value<'ctx>, CodegenError> {
-        let a = self.get(base, ty)?.into_int_value();
-        // A rotation's count is an `i64`; the others' operand is `ty`.
-        let arg_ty = if name.starts_with("rotate") {
-            &Type::I64
-        } else {
-            ty
-        };
-        let b = match args.first() {
-            Some(arg) => Some(self.get(arg, arg_ty)?.into_int_value()),
-            None => None,
-        };
-        Ok(Value::Val(self.integer_values(ty, name, a, b)))
-    }
-
     /// `a.name(b)` on integers of type `ty`, `b` there for the methods
     /// taking an operand.
     pub(super) fn integer_values(

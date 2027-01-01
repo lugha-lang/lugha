@@ -4,32 +4,10 @@
 
 use inkwell::values::BasicValueEnum;
 
-use super::CodegenError;
 use super::lower::Lowerer;
-use crate::ast::Expr;
 use crate::check::Type;
 
 impl<'ctx> Lowerer<'ctx> {
-    /// `$os.op(args)`, `call` being the whole call.
-    pub(super) fn os_call(
-        &mut self,
-        call: &Expr,
-        op: &str,
-        args: &[Expr],
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        if matches!(op, "held_put" | "held_get") {
-            return self.held_call(op, args);
-        }
-        // The arguments first, by the built-in's parameter types.
-        let (params, _) = crate::check::os_signature(op).expect("checked: a known built-in");
-        let mut values = Vec::with_capacity(params.len());
-        for (arg, ty) in args.iter().zip(&params) {
-            values.push(self.get(arg, ty)?);
-        }
-        let result = self.ty(call);
-        Ok(self.os_values(op, values, &result))
-    }
-
     /// `$os.op` on `values`, already worked out, its value of type `result`.
     pub(super) fn os_values(
         &mut self,

@@ -479,16 +479,13 @@ fn a_dependencys_debug_builds_at_o2_and_prints_nothing() {
     std::fs::write(dir.0.join("deps/util/lugha.toml"), manifest).expect("temp dir is writable");
     let lib = "public fun twice(n: i64): i64 = debug(n * 2);\n";
     std::fs::write(dir.0.join("deps/util/src/lib.la"), lib).expect("temp dir is writable");
-    for via in ["--via=ast", "--via=mir"] {
-        let built = lughac(&dir.0, &["build", via, "-O2", "main.la", "-o", "app"]);
-        assert_eq!(built.status.code(), Some(0), "{}", text(&built.stderr));
-        let ran = Command::new(dir.0.join("app")).output().expect("app runs");
-        assert_eq!(
-            (text(&ran.stdout), text(&ran.stderr)),
-            ("4\n".into(), String::new()),
-            "{via}"
-        );
-    }
+    let built = lughac(&dir.0, &["build", "-O2", "main.la", "-o", "app"]);
+    assert_eq!(built.status.code(), Some(0), "{}", text(&built.stderr));
+    let ran = Command::new(dir.0.join("app")).output().expect("app runs");
+    assert_eq!(
+        (text(&ran.stdout), text(&ran.stderr)),
+        ("4\n".into(), String::new())
+    );
     // A development build still prints it.
     let ran = lughac(&dir.0, &["run", "main.la"]);
     assert!(

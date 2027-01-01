@@ -7,143 +7,17 @@
 //! such a block and goes through `lugha_rt_actor_call` (waits) or
 //! `lugha_rt_actor_cast` (doesn't).
 
-use inkwell::IntPredicate;
 use inkwell::module::Linkage;
 use inkwell::types::{BasicType, BasicTypeEnum, StructType};
 use inkwell::values::{
     BasicMetadataValueEnum, BasicValueEnum, FunctionValue, PointerValue, ValueKind,
 };
 
-use super::CodegenError;
-use super::actor_start::ActorState;
 use super::lower::{Lowerer, POSITIONED};
 use super::value::{Value, is_aggregate};
-use crate::ast::{Expr, ExprKind, spawned_call};
 use crate::check::Type;
 
-/// How many messages may wait for an actor declared without `mailbox n`.
-const DEFAULT_MAILBOX: u64 = 1024;
-
 impl<'ctx> Lowerer<'ctx> {
-    /// `s.spawn(Counter { … })`: the state, made by the spawning thread,
-    /// moved to a counted block and handed to a new actor;
-    /// `s.spawn(Counter.new(…))`: the call's arguments evaluated here and
-    /// the call run by the actor's own task (`actor_start`). Its loop runs
-    /// as a task of the scope `scope` (its record), so the scope's policy
-    /// meets its failure as any task's; `at` is the `spawn`'s source offset.
-    pub(super) fn spawn_actor(
-        &mut self,
-        state_type: &Type,
-        closure: &Expr,
-        scope: BasicValueEnum<'ctx>,
-        (scope_error, at): (&Type, usize),
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let Type::Struct(key, _) = state_type else {
-            unreachable!("checked: an actor's state is a struct")
-        };
-        // The name and mailbox first, as the state's code comes after them.
-        let (name, mailbox) = (self.actor_name(key), self.mailbox(key));
-        let operand = spawned_call(closure);
-        let made = if matches!(operand.kind, ExprKind::Call(..)) {
-            ActorState::Build(self.spawned_closure(closure)?)
-        } else {
-            ActorState::Value(self.get(operand, state_type)?)
-        };
-        self.spawn_actor_with(state_type, (made, name, mailbox), scope, (scope_error, at))
-    }
-
-    /// The constant `lugha_actor_<key>.$mailbox`: how many messages may
-    /// wait for the actor (`mailbox n`, or the default).
-    fn mailbox(&self, key: &str) -> inkwell::values::IntValue<'ctx> {
-        let name = format!("lugha_actor_{}.$mailbox", crate::check::symbol(key));
-        let i64_type = self.context.i64_type();
-        self.module
-            .get_global(&name)
-            .and_then(|g| g.get_initializer())
-            .map(|v| v.into_int_value())
-            .unwrap_or_else(|| i64_type.const_int(DEFAULT_MAILBOX, false))
-    }
-
-    /// Records actor `key`'s mailbox size, `mailbox n` or the default, for
-    /// the places that start it.
-    pub(super) fn declare_mailbox(&mut self, key: &str, mailbox: Option<&Expr>) {
-        let size = mailbox
-            .and_then(crate::check::mailbox_size)
-            .unwrap_or(DEFAULT_MAILBOX);
-        let name = format!("lugha_actor_{}.$mailbox", crate::check::symbol(key));
-        let i64_type = self.context.i64_type();
-        let global = self.module.add_global(i64_type, None, &name);
-        global.set_linkage(Linkage::Internal);
-        global.set_constant(true);
-        global.set_initializer(&i64_type.const_int(size, false));
-    }
-
-    /// A method call on a handle: a call or a cast, or one of the built-in
-    /// `stop` and `is`.
-    pub(super) fn actor_method(
-        &mut self,
-        call: &Expr,
-        base: &Expr,
-        name: &str,
-        args: &[Expr],
-    ) -> Result<Value<'ctx>, CodegenError> {
-        let ty = self.ty(base);
-        let handle = self.get(base, &ty)?;
-        let at = self.location_of(call.span.start);
-        match name {
-            "stop" => {
-                let values = [handle, at[0], at[1], at[2]];
-                self.call_rt("lugha_rt_actor_stop", &values, false);
-                return Ok(Value::Void);
-            }
-            "is" => {
-                let other = self.get(&args[0], &ty)?.into_pointer_value();
-                let same = self
-                    .builder
-                    .build_int_compare(IntPredicate::EQ, handle.into_pointer_value(), other, "same")
-                    .expect(POSITIONED);
-                return Ok(Value::Val(same.into()));
-            }
-            _ => {}
-        }
-        let Type::Actor(owner, targs) = &ty else {
-            unreachable!("checked: a message's receiver is a handle")
-        };
-        let state = Type::Struct(owner.clone(), targs.clone());
-        // Through a bound the checker named no method: the state's block
-        // writes it (`find@Store`), or the interface's default runs.
-        let key = self.callees.get(&call.id).cloned().or_else(|| {
-            let chosen = self.impl_method(call, &state, name)?;
-            Some(super::methods::key(owner, &chosen))
-        });
-        // A generic actor's message is its instance's method.
-        let method = match &key {
-            Some(key) if targs.is_empty() => self.methods.get(key).cloned(),
-            Some(key) => self
-                .monos
-                .get(&super::instances::instance_name(key, targs))
-                .cloned(),
-            None => None,
-        };
-        let method = method
-            .or_else(|| self.default_method(call, &state))
-            .expect("checked: a message's method is compiled");
-        let name = name.to_string();
-        let params = method.signature.params.clone();
-        let mut values = Vec::new();
-        for (arg, ty) in args.iter().zip(&params) {
-            values.push(self.value_for_store(arg, ty)?);
-        }
-        let ret = method.signature.ret.clone();
-        let handler = self.handler(
-            (&ty.to_string(), &name),
-            &method.signature.function,
-            &params,
-            ret.as_ref(),
-        );
-        Ok(self.send(handle, handler, (&params, ret.as_ref()), values, at))
-    }
-
     /// Sends the message `handler` with the arguments `values` (each a
     /// holder of its own, of `params`' types) to the actor `handle`: a call
     /// waiting for its `ret`, or a cast.
@@ -361,18 +235,6 @@ impl<'ctx> Lowerer<'ctx> {
             .build_global_string_ptr(name, "actor.name")
             .expect(POSITIONED)
             .as_pointer_value()
-    }
-
-    /// `file, line, col` of source offset `at`, for the runtime's panics.
-    fn location_of(&mut self, at: usize) -> [BasicValueEnum<'ctx>; 3] {
-        let file = self.file_name(at);
-        let (line, col) = self.source.line_col(at);
-        let i64_type = self.context.i64_type();
-        [
-            file.into(),
-            i64_type.const_int(line as u64, false).into(),
-            i64_type.const_int(col as u64, false).into(),
-        ]
     }
 
     /// Calls runtime function `name` with `values`, declared from them; its

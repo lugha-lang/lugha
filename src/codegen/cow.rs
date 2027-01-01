@@ -116,15 +116,6 @@ mod tests {
     use crate::codegen::test_util::ir;
 
     #[test]
-    fn a_copy_holds_instead_of_copying() {
-        let ir = ir("fun main() { let xs = [1, 2]; let ys = xs; let n = xs[0] + ys[0]; }");
-        let main = &ir[ir.find("define void @lugha_fn_main").unwrap()..];
-        let main = &main[..main.find("\n}").unwrap()];
-        assert!(main.contains("call void @lugha_rc_inc("), "{main}");
-        assert!(!main.contains("llvm.memcpy"), "{main}");
-    }
-
-    #[test]
     fn a_write_owns_its_array_first() {
         let ir = ir("fun main() { let mut xs = [1, 2]; let ys = xs; xs[0] = 5; let n = ys[0]; }");
         let main = &ir[ir.find("define void @lugha_fn_main").unwrap()..];

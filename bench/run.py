@@ -49,15 +49,6 @@ LANGS = {
             str(LUGHAC), "build", str(src), "-O2", "-o", str(out),
         ],
     },
-    # Compiled from the experimental MIR instead of the syntax tree: run
-    # only when --lang names it, to compare the two builds.
-    "lugha-mir": {
-        "ext": "la",
-        "tool": "cargo",
-        "build": lambda src, out: [
-            str(LUGHAC), "build", "--via=mir", str(src), "-O2", "-o", str(out),
-        ],
-    },
     "c": {
         "ext": "c",
         "tool": "gcc",
@@ -79,9 +70,9 @@ LANGS = {
     "python": {"ext": "py", "tool": "python3", "build": None, "run": ["python3", "-I"]},
 }
 
-# Python takes minutes per cell at the timed sizes, and the MIR's build is
-# compared only on purpose, so each runs only when asked for with --lang.
-DEFAULT_LANGS = [name for name in LANGS if name not in ("python", "lugha-mir")]
+# Python takes minutes per cell at the timed sizes, so it runs only when
+# asked for with --lang.
+DEFAULT_LANGS = [name for name in LANGS if name != "python"]
 
 # The language every other one's output is compared with.
 REFERENCE = "c"

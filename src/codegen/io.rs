@@ -7,68 +7,11 @@
 use inkwell::IntPredicate;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue, ValueKind};
 
-use super::CodegenError;
 use super::lower::{Lowerer, POSITIONED};
-use super::value::{Value, llvm_type};
-use crate::ast::Expr;
+use super::value::llvm_type;
 use crate::check::Type;
 
 impl<'ctx> Lowerer<'ctx> {
-    /// One of the I/O intrinsics; the checker checked its arguments.
-    pub(super) fn io_intrinsic(
-        &mut self,
-        call: &Expr,
-        name: &str,
-        args: &[Expr],
-    ) -> Result<Value<'ctx>, CodegenError> {
-        match name {
-            "read_line" => {
-                let result = self.ty(call);
-                Ok(Value::Val(self.read_line(&result)))
-            }
-            "flush" => {
-                let flush = self.runtime("lugha_rt_flush", &[], None);
-                self.builder.build_call(flush, &[], "").expect(POSITIONED);
-                Ok(Value::Void)
-            }
-            "read_stdin_bytes" => {
-                let result = self.ty(call);
-                Ok(Value::Val(self.read_stdin_bytes(&result)))
-            }
-            "eprint" | "eprintln" => {
-                let text = match args.first() {
-                    Some(arg) => {
-                        let ty = self.ty(arg);
-                        let value = self.get(arg, &ty)?;
-                        self.text(value, &ty)
-                    }
-                    None => self.string_literal("").into(),
-                };
-                let newline = self
-                    .context
-                    .i32_type()
-                    .const_int(u64::from(name == "eprintln"), false);
-                let eprint = self.runtime("lugha_rt_eprint", &[Type::String, Type::I32], None);
-                self.builder
-                    .build_call(eprint, &[text.into(), newline.into()], "")
-                    .expect(POSITIONED);
-                self.rc_drop_string(text);
-                Ok(Value::Void)
-            }
-            _ => {
-                let code = self.get(&args[0], &Type::I32)?;
-                let exit = self.runtime("lugha_rt_exit", &[Type::I32], None);
-                self.builder
-                    .build_call(exit, &[code.into()], "")
-                    .expect(POSITIONED);
-                // `exit` never returns.
-                self.builder.build_unreachable().expect(POSITIONED);
-                self.start_dead_block("after.exit");
-                Ok(Value::Never)
-            }
-        }
-    }
-
     /// `read_stdin_bytes()`: `Ok` with what is left of stdin, or `Err`.
     pub(super) fn read_stdin_bytes(&mut self, result: &Type) -> BasicValueEnum<'ctx> {
         let bytes = Type::Array(Box::new(Type::U8));

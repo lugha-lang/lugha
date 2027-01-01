@@ -3,44 +3,12 @@
 //! tuples, `Option` and arrays call `Eq`'s `eq` for their type, its own or
 //! its derive block's (`prelude/eq.la`), which stops at the first difference.
 
-use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
+use inkwell::values::{BasicValueEnum, PointerValue};
 
 use super::lower::{Lowerer, POSITIONED};
-use crate::ast::BinOp;
 use crate::check::Type;
 
 impl<'ctx> Lowerer<'ctx> {
-    /// `a == b` for two values of type `ty`, as an `i1`.
-    pub(super) fn equal(
-        &mut self,
-        a: BasicValueEnum<'ctx>,
-        b: BasicValueEnum<'ctx>,
-        ty: &Type,
-    ) -> IntValue<'ctx> {
-        match ty {
-            // `()` has one value.
-            Type::Unit => self.context.bool_type().const_int(1, false),
-            Type::String => self.string_binary(BinOp::Eq, a, b).into_int_value(),
-            // Handles are equal when they are the same C object.
-            Type::Handle(_) => self
-                .builder
-                .build_int_compare(
-                    inkwell::IntPredicate::EQ,
-                    a.into_pointer_value(),
-                    b.into_pointer_value(),
-                    "eq",
-                )
-                .expect(POSITIONED),
-            // Everything else through `Eq`: the type's
-            // own `eq`, or its derive block's.
-            Type::Struct(_, _) | Type::Enum(_, _) | Type::Option(_) | Type::Array(_) => {
-                self.eq_call(a, b, ty)
-            }
-            // Numbers and `bool`: `f64` is ordered `==`, so `NaN != NaN`.
-            _ => self.compare(BinOp::Eq, ty.clone(), a, b),
-        }
-    }
-
     /// Payload `index` of the enum at `slot`, through its pointer if indirect.
     pub(super) fn load_payload(
         &self,
@@ -109,39 +77,6 @@ mod tests {
         );
         assert!(
             ir.contains("@lugha_rt_str_eq(") && ir.contains("fcmp oeq"),
-            "{ir}"
-        );
-    }
-
-    #[test]
-    fn arrays_compare_lengths_before_elements() {
-        let ir = ir("fun main() { let a = [1, 2]; let e = a == [1, 3]; }");
-        let helper = body(&ir, "\"lugha_fn_$prelude/Eq@array.eq<i64>\"");
-        // Past the stack check, which branches to the body's first block.
-        let helper = &helper[helper.find("\nentry:").expect("the body's first block")..];
-        let lengths = helper
-            .find("icmp ne i64")
-            .or_else(|| helper.find("icmp eq i64"));
-        let looped = helper.find("br label").expect("a loop");
-        assert!(lengths.expect("lengths compared") < looped, "{ir}");
-    }
-
-    #[test]
-    fn enums_compare_their_variants_first() {
-        let ir = ir("enum L { N, C(i64, L) } with Eq\n\
-             fun main() { let l = L.C(1, L.N); let e = l == l; let o: Option<L> = None; let f = o == None; }");
-        let enum_eq = body(&ir, "\"lugha_fn_$prelude/Eq@enum.eq<L>\"");
-        assert!(
-            enum_eq.contains("same.variant") && enum_eq.contains("switch i32"),
-            "{ir}"
-        );
-        // A payload of type `L` compares through `L`'s `eq` again.
-        assert!(
-            body(&ir, "\"lugha_fn_$prelude/$same<L>\"").contains("Eq@enum.eq<L>"),
-            "{ir}"
-        );
-        assert!(
-            ir.contains("define internal zeroext i1 @\"lugha_fn_$prelude/Eq@enum.eq<Option<L>>\"("),
             "{ir}"
         );
     }

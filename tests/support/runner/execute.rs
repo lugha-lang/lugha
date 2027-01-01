@@ -41,14 +41,6 @@ fn case_command(lughac: &Path, workdir: &Path, case: &Case) -> (Command, Option<
     // they expect is one thread's. `tests/workers.rs` runs them on several.
     cmd.env("LUGHA_WORKERS", "1");
     cmd.envs(case.extras.envvars.iter().map(|(k, v)| (k, v)));
-    // The nightly run of the old route sets `LUGHA_SUITE_VIA=ast`; the
-    // suite otherwise builds by lughac's default. Only a build takes a
-    // route: `check` stops before code is made.
-    if let Ok(route) = std::env::var("LUGHA_SUITE_VIA")
-        && subcommand == "run"
-    {
-        cmd.arg(format!("--via={route}"));
-    }
     if !case.extras.args.is_empty() {
         cmd.arg("--").args(&case.extras.args);
     }

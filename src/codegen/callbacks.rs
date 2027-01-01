@@ -19,13 +19,11 @@ use inkwell::values::{
     BasicMetadataValueEnum, BasicValueEnum, FunctionValue, PointerValue, StructValue, ValueKind,
 };
 
-use super::CodegenError;
 use super::c_calls::{CKind, CSig, has_struct};
 use super::declare::abi_attribute;
-use super::externs::{converts_from_c, is_nullable_handle};
+use super::externs::converts_from_c;
 use super::lower::{Lowerer, POSITIONED};
 use super::value::{Value, is_aggregate};
-use crate::ast::Expr;
 use crate::check::{CParam, Type};
 
 /// The C type of a callback's parameter list with `data` at `data`, as text:
@@ -71,43 +69,6 @@ impl<'ctx> Lowerer<'ctx> {
                 CParam::Data | CParam::Release => (ptr.into(), None),
             })
             .collect()
-    }
-
-    /// The arguments of a call to an extern with plan `plan`: the written
-    /// ones left to right, then what lughac adds for `data` and
-    /// `release`.
-    pub(super) fn callback_arguments(
-        &mut self,
-        args: &[Expr],
-        params: &[Type],
-        plan: &[CParam],
-    ) -> Result<Vec<BasicValueEnum<'ctx>>, CodegenError> {
-        let mut written = Vec::with_capacity(args.len());
-        // The written parameters' kinds: `out` ones pass a slot.
-        let mut kinds = plan
-            .iter()
-            .filter(|c| !matches!(c, CParam::Data | CParam::Release));
-        for (arg, ty) in args.iter().zip(params) {
-            match kinds.next() {
-                Some(CParam::Pointer(mode)) => {
-                    written.push(self.pointer_argument(arg, ty, *mode)?);
-                    continue;
-                }
-                Some(CParam::Elements { mutable }) => {
-                    written.push(self.elements_argument(arg, ty, *mutable)?);
-                    continue;
-                }
-                _ => {}
-            }
-            let value = self.get(arg, ty)?;
-            written.push(match ty {
-                Type::String => self.c_string(value),
-                ty if is_nullable_handle(ty) => self.nullable_to_c(value, ty),
-                Type::CInt(_) => self.c_int_out(value, ty, arg.span),
-                _ => value,
-            });
-        }
-        Ok(self.planned_arguments(written, plan))
     }
 
     /// The C call's arguments by `plan`, from the `written` ones already
@@ -424,7 +385,7 @@ impl<'ctx> Lowerer<'ctx> {
             leave(self);
             let result = match result {
                 Value::Val(v) => Some(v),
-                Value::Void | Value::Never => None,
+                Value::Void => None,
             };
             self.c_entry_return(sig.as_ref(), sret, ret, result);
         }

@@ -9,35 +9,11 @@ use inkwell::IntPredicate;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue, ValueKind};
 
-use super::CodegenError;
 use super::lower::{Lowerer, POSITIONED};
-use super::value::{Value, llvm_type};
-use crate::ast::Expr;
+use super::value::llvm_type;
 use crate::check::Type;
 
 impl<'ctx> Lowerer<'ctx> {
-    /// `Chan<T>.new(n)` or `Chan<T>.unbounded()`, `call` being the whole
-    /// call: the channel, and its receiving end.
-    pub(super) fn chan_new(
-        &mut self,
-        call: &Expr,
-        args: &[Expr],
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let pair = self.ty(call);
-        let Some([Type::Chan(writer, element), receiver]) = crate::check::tuple_elements(&pair)
-        else {
-            unreachable!("checked: `Chan<T>.new` makes a `(Sender<T>, Receiver<T>)`")
-        };
-        let ring = *writer == crate::check::End::Ring;
-        debug_assert!(matches!(receiver, Type::Chan(crate::check::End::Recv, _)));
-        let cap = match args.first() {
-            Some(cap) => Some(self.get(cap, &Type::I64)?),
-            None => None,
-        };
-        let element = (**element).clone();
-        Ok(self.chan_new_with(&pair, &element, (ring, cap), call.span.start))
-    }
-
     /// A channel of `element`, a ring's when `ring`, of capacity `cap`
     /// (unbounded without one), made at source offset `at`: the pair
     /// `pair`, the channel and its receiving end.
@@ -77,85 +53,6 @@ impl<'ctx> Lowerer<'ctx> {
             .build_insert_value(pair, end, 1, "ends")
             .expect("a pair has 2 fields");
         pair.into_struct_value().into()
-    }
-
-    /// A method of a channel's end: `send`, `try_send`, `close`, `recv`,
-    /// `try_recv` or `is`.
-    pub(super) fn chan_method(
-        &mut self,
-        call: &Expr,
-        base: &Expr,
-        name: &str,
-        args: &[Expr],
-    ) -> Result<Value<'ctx>, CodegenError> {
-        let ty = self.ty(base);
-        let Type::Chan(_, element) = &ty else {
-            unreachable!("checked: a channel method has a channel's end as its receiver")
-        };
-        let end = self.get(base, &ty)?;
-        // A receive needs the channel behind the receiving end.
-        let chan = match (&ty, name) {
-            (Type::Chan(crate::check::End::Recv, _), "recv" | "next" | "try_recv") => {
-                self.receiving_chan(end)
-            }
-            _ => end,
-        };
-        Ok(match name {
-            "send" => {
-                let data = self.element_value(&args[0], element)?;
-                let mut values = vec![chan, data.into()];
-                values.extend(self.location(call.span.start));
-                self.call_runtime("lugha_rt_chan_send", &values, false);
-                Value::Void
-            }
-            "try_send" => {
-                let data = self.element_value(&args[0], element)?;
-                // A ring's writing end never locks, allocates or waits.
-                let function = match &ty {
-                    Type::Chan(crate::check::End::Ring, _) => "lugha_rt_ring_try_send",
-                    _ => "lugha_rt_chan_try_send",
-                };
-                let how = self.call_runtime(function, &[chan, data.into()], true);
-                // Not sent: the value is still the slot's, and comes back.
-                let tried = self.ty(call);
-                let value = self.load_element(data, element);
-                let full = self.construct_values(&tried, "Full", vec![value]);
-                let closed = self.construct_values(&tried, "Closed", vec![value]);
-                let sent = self.construct_values(&tried, "Sent", Vec::new());
-                Value::Val(self.three_way(how, sent, full, closed))
-            }
-            "recv" | "next" => Value::Val(self.chan_receive(chan, element, call.span.start)),
-            "try_recv" => {
-                let data = self.element_slot(element);
-                let how = self.call_runtime("lugha_rt_chan_try_recv", &[chan, data.into()], true);
-                let tried = self.ty(call);
-                let value = self.load_element(data, element);
-                let ready = self.construct_values(&tried, "Ready", vec![value]);
-                let empty = self.construct_values(&tried, "Empty", Vec::new());
-                let closed = self.construct_values(&tried, "Closed", Vec::new());
-                Value::Val(self.three_way(how, empty, ready, closed))
-            }
-            "close" => {
-                let mut values = vec![chan];
-                values.extend(self.location(call.span.start));
-                self.call_runtime("lugha_rt_chan_close", &values, false);
-                Value::Void
-            }
-            "is" => {
-                let other = self.get(&args[0], &ty)?;
-                let same = self
-                    .builder
-                    .build_int_compare(
-                        IntPredicate::EQ,
-                        end.into_pointer_value(),
-                        other.into_pointer_value(),
-                        "same",
-                    )
-                    .expect(POSITIONED);
-                Value::Val(same.into())
-            }
-            _ => unreachable!("checked: a channel's ends have only these methods"),
-        })
     }
 
     /// The channel behind the receiving end `end`, its one field.
@@ -219,21 +116,6 @@ impl<'ctx> Lowerer<'ctx> {
         let some = self.construct_values(&option, "Some", vec![value]);
         let none = self.construct_values(&option, "None", Vec::new());
         self.choose(got, some, none)
-    }
-
-    /// A slot holding a copy of `value` in element layout, to send.
-    pub(super) fn element_value(
-        &mut self,
-        value: &Expr,
-        element: &Type,
-    ) -> Result<PointerValue<'ctx>, CodegenError> {
-        let value = self.value_for_store(value, element)?;
-        // It crosses to another task: marked shared.
-        self.rc_mark(value, element);
-
-        let slot = self.element_slot(element);
-        self.store_element(slot, element, value);
-        Ok(slot)
     }
 
     /// A stack slot for one `element` in element layout.

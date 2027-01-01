@@ -9,13 +9,11 @@ use inkwell::module::Linkage;
 use inkwell::types::StructType;
 use inkwell::values::{BasicValueEnum, FunctionValue, PointerValue, StructValue};
 
-use super::CodegenError;
 use super::copy::mangle;
 use super::instances::instance_name;
 use super::lower::{Lowerer, POSITIONED};
 use super::methods::key as method_key;
-use super::value::{Value, llvm_type};
-use crate::ast::Expr;
+use super::value::llvm_type;
 use crate::check::{Type, symbol};
 
 /// Table slots before the methods: the type's identity, then its box copy.
@@ -28,37 +26,6 @@ pub(super) fn length_prefixed(ty: &Type) -> String {
 }
 
 impl<'ctx> Lowerer<'ctx> {
-    /// `expr` as a value of interface type `to`: its value, copied if it is
-    /// still read elsewhere, in a new box paired with its type's table.
-    pub(super) fn converted(
-        &mut self,
-        expr: &Expr,
-        to: &Type,
-    ) -> Result<Value<'ctx>, CodegenError> {
-        let ty = self.concrete(&self.types[expr.id.0 as usize]);
-        // In an instance whose type argument is the interface itself.
-        if ty == *to {
-            return self.unconverted(expr);
-        }
-        // While its own value is lowered, `expr` has its own type (`ty`).
-        let entry = self.conversions.remove(&expr.id);
-        let lowered = self.unconverted(expr);
-        self.conversions.extend(entry.map(|to| (expr.id, to)));
-        let value = match lowered? {
-            Value::Val(value) => value,
-            other => return Ok(other),
-        };
-        // The box takes a fresh value over and holds any other.
-        if !self.fresh_unconverted(expr) {
-            self.rc_retain(value, &ty);
-        }
-        // A struct with a function interface's `call`, as a function value.
-        if let Type::Fun(..) = to {
-            return Ok(Value::Val(self.fun_from_value(value, &ty, to)));
-        }
-        Ok(Value::Val(self.box_as(value, &ty, to)))
-    }
-
     /// `{ table, box }`.
     pub(super) fn pair(
         &self,

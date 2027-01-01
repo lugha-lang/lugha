@@ -15,87 +15,10 @@ use inkwell::values::{BasicValueEnum, FunctionValue, ValueKind};
 
 use super::CodegenError;
 use super::lower::{Lowerer, POSITIONED};
-use super::scope::Local;
 use super::value::Value;
-use crate::ast::{Expr, ExprKind, evaluated_first, spawned_call, task_name};
 use crate::check::Type;
 
 impl<'ctx> Lowerer<'ctx> {
-    /// `s.spawn(call)`: a new green thread started in scope `s`, its
-    /// `Task` handle the value; `spawn Counter { … }`, an actor.
-    pub(super) fn spawn(
-        &mut self,
-        expr: &Expr,
-        scope: Option<&Expr>,
-        closure: &Expr,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let Some(scope) = scope else {
-            unreachable!("checked: a task or an actor starts only in a scope")
-        };
-        // What its tasks fail with: `E` in `Scope<E>`.
-        let scope_error = match self.ty(scope) {
-            Type::Struct(_, args) => args[0].clone(),
-            _ => unreachable!("checked: a scope's handle"),
-        };
-        let handle = self.get(scope, &self.ty(scope))?.into_struct_value();
-        let scope = self
-            .builder
-            .build_extract_value(handle, 0, "scope")
-            .expect("a scope has 1 field");
-        // `s.spawn(Counter { … })` starts an actor, a task of the scope.
-        if let Type::Actor(key, targs) = self.ty(expr) {
-            let state = Type::Struct(key, targs);
-            return self.spawn_actor(&state, closure, scope, (&scope_error, expr.span.start));
-        }
-        let Type::Task(result) = self.ty(expr) else {
-            unreachable!("checked: `spawn` makes a `Task` or an actor")
-        };
-        let pair = self.spawned_closure(closure)?;
-        // Its name, for its failures: the called function's, until `name`.
-        let named = task_name(spawned_call(closure));
-        self.start_task(scope, &scope_error, pair, &result, (named, expr.span.start))
-    }
-
-    /// The closure a spawned call runs in its new task, its arguments (and
-    /// receiver) evaluated here first and captured.
-    pub(super) fn spawned_closure(
-        &mut self,
-        closure: &Expr,
-    ) -> Result<inkwell::values::StructValue<'ctx>, CodegenError> {
-        let ExprKind::Closure(c) = &closure.kind else {
-            unreachable!("the parser wraps a spawned call in a closure")
-        };
-        self.scopes.push();
-        let mut hidden = Vec::new();
-        for early in evaluated_first(spawned_call(closure)) {
-            let ty = self
-                .conversions
-                .get(&early.id)
-                .cloned()
-                .unwrap_or_else(|| self.ty(early));
-            let value = self.get(early, &ty)?;
-            let name = format!("$spawn.{}", early.id.0);
-            let ptr = self.entry_alloca(&ty, &name);
-            self.builder.build_store(ptr, value).expect(POSITIONED);
-            let local = Local {
-                ptr,
-                ty,
-                borrowed: false,
-            };
-            self.scopes.declare(&name, local);
-            hidden.push((early.id, name));
-        }
-        // Only now: while they were evaluated above, they were themselves.
-        self.presets.extend(hidden.iter().cloned());
-        let names: Vec<String> = hidden.iter().map(|(_, n)| n.clone()).collect();
-        let pair = self.closure_value_with(closure, c, &names);
-        for (id, _) in &hidden {
-            self.presets.remove(id);
-        }
-        self.scopes.pop();
-        Ok(pair?.into_struct_value())
-    }
-
     /// Starts a task in the scope `scope` (its record) running the closure
     /// `pair`, which returns `result`; `named` is its name for failures,
     /// and `at` the source offset of its `spawn`.
@@ -207,14 +130,6 @@ impl<'ctx> Lowerer<'ctx> {
         Ok(task)
     }
 
-    /// The value of a spawned call's argument the spawning thread already
-    /// evaluated, inside the closure the new thread runs.
-    pub(super) fn preset(&mut self, expr: &Expr) -> Option<BasicValueEnum<'ctx>> {
-        let name = self.presets.get(&expr.id)?.clone();
-        let local = self.scopes.lookup(&name);
-        Some(self.load(&local, &name))
-    }
-
     /// `lugha_task_<enclosing>.<n>(code, env, result)`: calls the closure
     /// `{ code, env }` and stores what it returns at `result`.
     fn task_entry(&mut self, result: &Type, scope_error: &Type) -> FunctionValue<'ctx> {
@@ -284,28 +199,6 @@ impl<'ctx> Lowerer<'ctx> {
         entry
     }
 
-    /// `$os.sleep(ms)` and `$os.yield()` in `std.task`.
-    pub(super) fn task_os_call(
-        &mut self,
-        op: &str,
-        args: &[Expr],
-    ) -> Result<Value<'ctx>, CodegenError> {
-        match op {
-            "sleep" => {
-                let ms = self.get(&args[0], &Type::I64)?;
-                let sleep = self.runtime("lugha_rt_task_sleep", &[Type::I64], None);
-                self.builder
-                    .build_call(sleep, &[ms.into()], "")
-                    .expect(POSITIONED);
-            }
-            _ => {
-                let yield_ = self.runtime("lugha_rt_task_yield", &[], None);
-                self.builder.build_call(yield_, &[], "").expect(POSITIONED);
-            }
-        }
-        Ok(Value::Void)
-    }
-
     /// One step of the countdown, at a function's entry or a loop's head,
     /// in a program that spawns.
     pub(super) fn preempt_point(&mut self) {
@@ -347,36 +240,6 @@ impl<'ctx> Lowerer<'ctx> {
 #[cfg(test)]
 mod tests {
     use crate::codegen::test_util::ir;
-
-    #[test]
-    fn spawn_starts_an_entry_that_calls_the_closure() {
-        let ir = ir("fun work(n: i64): i64 = n * n;
-            fun main() { let _ = scope s { let t = s.spawn(work(3)); let n = t.join(); }; }");
-        assert!(
-            ir.contains("define internal void @lugha_task_main.0(ptr"),
-            "{ir}"
-        );
-        assert!(
-            ir.contains("@lugha_rt_task_spawn_in(ptr %")
-                && ir.contains("ptr @lugha_task_main.0, ptr @lugha_closure_main.0"),
-            "{ir}"
-        );
-        assert!(ir.contains("@lugha_rt_task_join_status("), "{ir}");
-    }
-
-    #[test]
-    fn arguments_are_evaluated_by_the_spawning_thread() {
-        let ir = ir("fun next(): i64 = 1;\nfun work(n: i64): i64 = n;
-            fun main() { let _ = scope s { let t = s.spawn(work(next())); }; }");
-        let main = &ir[ir.find("define void @lugha_fn_main()").unwrap()..];
-        let main = &main[..main.find("\n}\n").unwrap()];
-        assert!(main.contains("call i64 @lugha_fn_next()"), "{main}");
-        let body = &ir[ir
-            .find("define internal i64 @lugha_closure_main.0")
-            .unwrap()..];
-        let body = &body[..body.find("\n}\n").unwrap()];
-        assert!(!body.contains("@lugha_fn_next"), "{body}");
-    }
 
     #[test]
     fn only_programs_that_spawn_count_down() {

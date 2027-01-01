@@ -59,117 +59,15 @@ pub(super) type Start<'ctx> = (BasicBlock<'ctx>, Option<InstructionValue<'ctx>>)
 pub(super) struct Pads<'ctx> {
     pub(super) blocks: Vec<BasicBlock<'ctx>>,
     inside: HashSet<BasicBlock<'ctx>>,
-    /// Cleanups made ahead of their statement's end, by its start.
-    cleanups: HashMap<Start<'ctx>, (BasicBlock<'ctx>, PhiValue<'ctx>)>,
     /// The function's last block when each statement started, by its
     /// start: blocks up to it were made before the statement, and may
     /// follow its first block yet belong to an enclosing one.
     last_before: HashMap<Start<'ctx>, Option<BasicBlock<'ctx>>>,
     /// True while a pad's cleanup is lowered: its own calls get no pad.
     pub(super) lowering: bool,
-    /// The scopes whose bodies are being lowered, innermost last.
-    pub(super) catches: Vec<super::task_scopes::Catch<'ctx>>,
-    /// True while a block's own end runs its `defer`s.
-    pub(super) block_end: bool,
 }
 
 impl<'ctx> Lowerer<'ctx> {
-    /// A statement starts at `start`: which blocks are its own is known
-    /// from what was there already.
-    pub(super) fn unwind_begins(&mut self, start: Start<'ctx>) {
-        let last = self.function.and_then(|f| f.get_last_basic_block());
-        self.pads.last_before.insert(start, last);
-    }
-
-    /// What a statement starting at `start` recorded, put back by
-    /// [`Self::unwind_restore`]: a construct's body may start at the same
-    /// place, after blocks the construct made for itself, and record those.
-    pub(super) fn unwind_record(&self, start: Start<'ctx>) -> Option<Option<BasicBlock<'ctx>>> {
-        self.pads.last_before.get(&start).copied()
-    }
-
-    /// Puts back what [`Self::unwind_record`] gave.
-    pub(super) fn unwind_restore(
-        &mut self,
-        start: Start<'ctx>,
-        record: Option<Option<BasicBlock<'ctx>>>,
-    ) {
-        match record {
-            Some(last) => self.pads.last_before.insert(start, last),
-            None => self.pads.last_before.remove(&start),
-        };
-    }
-
-    /// At the end of the statement that started at `start`: its calls
-    /// still without a pad get one running what a `return` here would.
-    pub(super) fn unwind_statement(&mut self, start: Start<'ctx>) {
-        if self.pads.lowering {
-            return;
-        }
-        let calls = self.unpadded_calls(start);
-        let early = self.pads.cleanups.remove(&start);
-        // Inside a scope's body, every call's unwind is caught.
-        let pending =
-            self.defers_pending(0) || self.rc_holds_anything() || !self.pads.catches.is_empty();
-        if early.is_none() && (calls.is_empty() || !pending) {
-            return;
-        }
-        let (cleanup, landed) = early.unwrap_or_else(|| self.cleanup_block());
-        self.fill_cleanup(cleanup, landed);
-        if !calls.is_empty() {
-            let pad = self.pad_entry((cleanup, landed), |_| {});
-            for call in calls {
-                self.give_pad(call, pad);
-            }
-        }
-    }
-
-    /// At the end of a function: the calls left without a pad (outside any
-    /// statement) get the function's own, if it holds anything.
-    pub(super) fn unwind_function(&mut self) {
-        let Some(function) = self.function else {
-            return;
-        };
-        let Some(entry) = function.get_first_basic_block() else {
-            return;
-        };
-        self.unwind_statement((entry, None));
-    }
-
-    /// `call`, which let go of fresh arguments itself once it returns, gets
-    /// a pad of its own: `release` lets go of them, then the statement's
-    /// cleanup runs.
-    pub(super) fn unwind_claimed(
-        &mut self,
-        call: InstructionValue<'ctx>,
-        release: impl FnOnce(&mut Self),
-    ) {
-        if self.pads.lowering {
-            return;
-        }
-        let start = match (self.scope_start(), self.rc_slots.statements.last()) {
-            (Some(start), _) => start,
-            (None, Some(statement)) => statement.start,
-            (None, None) => {
-                let function = self.function.expect("calls are made inside a function");
-                (
-                    function.get_first_basic_block().expect("an entry block"),
-                    None,
-                )
-            }
-        };
-        let cleanup = match self.pads.cleanups.get(&start) {
-            Some(made) => *made,
-            None => {
-                let made = self.cleanup_block();
-                self.pads.cleanups.insert(start, made);
-                made
-            }
-        };
-        let pad = self.pad_entry(cleanup, release);
-        self.give_pad(call, pad);
-    }
-
     /// `call`, the C entry's call of `main`: if it unwinds, `cleanup` runs
     /// (letting go of `main`'s arguments), then the unwinding goes on to
     /// its end, where the runtime ends the program.
@@ -321,31 +219,6 @@ impl<'ctx> Lowerer<'ctx> {
             phi = Some(this.builder.build_phi(ty, "unwinding").expect(POSITIONED));
         });
         (block, phi.expect("built"))
-    }
-
-    /// Lowers the cleanup into `block`: the pending `defer`s and the
-    /// frame's releases, as a `return` here, then `resume`; inside a
-    /// scope's body, only the body's, then on past it.
-    fn fill_cleanup(&mut self, block: BasicBlock<'ctx>, landed: PhiValue<'ctx>) {
-        self.in_pad(block, |this| {
-            if this.scope_cleanup() {
-                return;
-            }
-            if let Err(e) = this.run_defers(0) {
-                // Lowered at every other exit already, so a failure there
-                // would have stopped the build first; kept for the end.
-                this.pad_error.get_or_insert(e);
-            }
-            if this
-                .builder
-                .get_insert_block()
-                .is_some_and(|b| b.get_terminator().is_none())
-            {
-                this.builder
-                    .build_resume(landed.as_basic_value())
-                    .expect(POSITIONED);
-            }
-        });
     }
 
     /// A new pad entry: `landingpad`, then `extra`, then on to `cleanup`.
