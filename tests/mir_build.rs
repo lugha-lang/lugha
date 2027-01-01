@@ -303,6 +303,21 @@ fn emit_ir_prints_the_mirs_ir() {
 }
 
 #[test]
+fn a_program_deriving_debug_emits_the_same_ir_every_build() {
+    // Derived `Debug` instances for many types, emitted in a fixed order,
+    // so a build is reproducible byte for byte.
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let path = here.join("tests/programs/text/printing_anything/more.la");
+    let path = path.to_str().expect("the repository's path is UTF-8");
+    let first = text(&lughac(here, &["build", "--emit=ir", path]).stdout);
+    assert!(first.contains("define"), "{first}");
+    for _ in 0..4 {
+        let again = text(&lughac(here, &["build", "--emit=ir", path]).stdout);
+        assert!(again == first, "two builds emitted different IR");
+    }
+}
+
+#[test]
 fn a_box_whose_contents_print_in_lugha_prints_the_same_from_the_mir() {
     let src = "struct P { x: i64 }\n\
                impl Debug for P { fun debug(self): string = \"p{self.x}\"; }\n\
