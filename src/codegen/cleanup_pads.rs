@@ -8,8 +8,8 @@ use std::collections::HashMap;
 use inkwell::basic_block::BasicBlock;
 use inkwell::values::{InstructionOpcode, InstructionValue, PointerValue};
 
+use super::unwind::{PAD_KIND, unwinds};
 use crate::codegen::lower::{Lowerer, POSITIONED};
-use crate::codegen::unwind::{PAD_KIND, unwinds};
 use crate::mir::BlockId;
 
 /// One function's pads: the exception's slot, and a pad per cleanup

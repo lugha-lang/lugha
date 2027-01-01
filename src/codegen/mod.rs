@@ -1,14 +1,19 @@
-//! Codegen — lowers a checked program to LLVM IR and native object files.
+//! Codegen — lowers a checked program's MIR to LLVM IR and native object
+//! files. `program.rs` declares every body and walks each with an
+//! `Emitter` (`body.rs`), the one body's state, over the `Lowerer`, which
+//! holds the module's layouts, symbols and runtime calls.
 //!
 //! Every type comes from the checker's table; codegen never infers one.
 //! Does not link — see `crate::link`.
 
 mod actor_start;
 mod actors;
+mod arguments;
 mod arith;
 mod array;
 mod assertions;
 mod bits;
+mod body;
 mod c_abi;
 mod c_abi_arm;
 mod c_abi_arm32;
@@ -23,6 +28,7 @@ mod call_costs;
 mod callbacks;
 mod cast;
 mod channels;
+mod cleanup_pads;
 mod closures;
 mod conditional;
 mod construct;
@@ -32,6 +38,7 @@ mod conversions;
 mod copy;
 mod cow;
 mod cycles;
+mod debug;
 mod declare;
 mod defaults;
 mod derive_pairs;
@@ -46,13 +53,14 @@ mod externs;
 mod float_ops;
 mod format;
 mod frames;
-mod from_mir;
 mod fun_interfaces;
 mod fun_values;
 mod function;
+mod gaps;
 mod growth;
 mod hashing;
 mod heap;
+mod heap_ops;
 mod held;
 mod hoist;
 mod impls;
@@ -71,12 +79,15 @@ mod lower_setup;
 mod matching;
 mod methods;
 mod net;
+mod numbers;
 mod operators;
 mod or_patterns;
 mod os;
 mod out_params;
 mod patterns;
+mod places;
 mod printing;
+mod program;
 mod rc;
 mod rc_at;
 mod rc_objects;
@@ -96,22 +107,32 @@ mod sret;
 mod stmt;
 mod structs;
 mod swap;
+mod symbols;
+mod system;
 mod targets;
 mod task_handles;
+mod task_ops;
 mod task_scopes;
 mod tasks;
 mod test_main;
+mod text;
 mod through_index;
 mod tuples;
+mod types;
 mod unwind;
 mod upcast;
+mod upcasts;
 mod value;
+mod values;
 mod views;
 mod weak;
 
+#[cfg(test)]
+mod tests;
+
 pub use self::c_layout::{CLayout, c_layout};
 pub use self::emit::{Cpu, Instruments, OptLevel, emit_ir_from_mir, emit_object_from_mir};
-pub use self::from_mir::gap as mir_gap;
+pub use self::program::gap as mir_gap;
 pub use self::targets::{Arch, Target};
 
 /// The source file being compiled, for panic locations.

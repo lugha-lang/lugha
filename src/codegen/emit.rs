@@ -71,7 +71,7 @@ pub fn emit_ir_from_mir(
 ) -> Result<String, CodegenError> {
     let context = Context::create();
     let opts = (sources, target, costs, false);
-    let module = super::from_mir::lower(&context, (units, checked), program, opts)?;
+    let module = super::program::lower(&context, (units, checked), program, opts)?;
     Ok(ir_text(&context, &module, target))
 }
 
@@ -104,7 +104,7 @@ pub fn emit_object_from_mir(
 ) -> Result<(), CodegenError> {
     let context = Context::create();
     let opts = (sources, target, costs, opt == OptLevel::O2);
-    let module = super::from_mir::lower(&context, (units, checked), program, opts)?;
+    let module = super::program::lower(&context, (units, checked), program, opts)?;
     // Every MIR local is a slot, temporaries too: kept at -O0, its frames
     // would be twice as large, and deep recursion would overflow.
     // Splitting struct slots (`sroa`) turns what it can into registers.

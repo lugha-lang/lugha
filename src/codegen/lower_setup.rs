@@ -1,7 +1,6 @@
 //! Setting up a module's lowering and finishing it: the `Lowerer` built
 //! from the checker's tables, and the module-wide passes once every body
-//! is defined. Both ways of lowering a program share them: from the AST
-//! (`codegen::lower`) and from the MIR (`codegen::from_mir`).
+//! is defined.
 
 use std::collections::HashMap;
 

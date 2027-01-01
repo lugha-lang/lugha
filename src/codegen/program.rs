@@ -4,30 +4,6 @@
 //! calls and module-wide passes. A program is compiled whole or not at all: the
 //! first thing not covered yet stops it before any code is made.
 
-mod actors;
-mod arguments;
-mod body;
-mod channels;
-mod debug;
-mod externs;
-mod gaps;
-mod heap;
-mod interfaces;
-mod numbers;
-mod places;
-mod symbols;
-mod system;
-mod tasks;
-mod text;
-mod types;
-mod unwind;
-mod upcasts;
-mod values;
-mod views;
-
-#[cfg(test)]
-mod tests;
-
 use std::collections::HashMap;
 
 use inkwell::context::Context;
@@ -38,6 +14,7 @@ use inkwell::values::{BasicMetadataValueEnum, FunctionValue, ValueKind};
 use super::lower::{Lowerer, POSITIONED};
 use super::value::llvm_type;
 use super::{CodegenError, ModuleSource};
+use super::{body, gaps, interfaces, symbols, types, upcasts};
 use crate::check::{Checked, Type};
 use crate::mir::{Body, Program};
 

@@ -7,9 +7,9 @@ use inkwell::basic_block::BasicBlock;
 use inkwell::types::BasicType;
 use inkwell::values::{FunctionValue, PointerValue, ValueKind};
 
+use super::cleanup_pads::{Pads, calls_since, mark};
 use super::places::Mode;
 use super::types::Types;
-use super::unwind::{Pads, calls_since, mark};
 use crate::check::Type;
 use crate::codegen::lower::{Lowerer, POSITIONED};
 use crate::codegen::rc::RcOp;
