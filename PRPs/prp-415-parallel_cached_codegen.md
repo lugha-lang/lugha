@@ -41,6 +41,34 @@ Targets, on that machine and package:
 
 What a program does is unchanged: every suite program prints, exits and reports as before, with no more objects left live.
 
+## SCOPE CHANGE (approved 2027-01-02)
+
+The first version, with the IR as each unit's key, was measured on the same package and machine:
+
+```
+                              before    units, IR key    target
+first build                   10.95 s       8.9 s         5.5 s
+rebuild, nothing changed      10.95 s       4.4 s         2.5 s
+peak memory                    0.5 GB      0.23 GB        0.8 GB
+```
+
+What's left is building the IR. A rebuild lowers all 126 units just to learn that none changed, and each unit repeats the setup the one module did once (declaring every type, building its `Lowerer`, the passes that rewrite calling conventions): about 10 s of thread time against 2.7 s for one module.
+
+So this PRP now also:
+- **keys each unit from the MIR, before lowering it**, so an unchanged unit skips LLVM entirely and its object is reused (see "The key" below);
+- **groups the prelude and std modules into a few fixed units**, so a first build pays the per-unit setup fewer times;
+- **adds a check mode** that proves the MIR key never reuses a stale object.
+
+The Must NOT item "Skip building a unit's IR" is withdrawn. The targets gain one line: **a rebuild with nothing changed at most 1.5 s.**
+
+**Built differently from the first plan**, found while building:
+- **All C entries** (`main`, the test entry, exports) are built in the main module's unit, not in their declaring module's unit. They reach bodies anywhere, and building them in one place keeps their wrappers out of every other unit.
+- **A `--shared` library is built as one module at every level.** `ld` reads `@` in a hidden symbol's name (`Square.area@Shape`) as a symbol version when it writes a library's export table, and the library's own functions never cross its boundary anyway.
+- **Copies are `weak_odr`, not `linkonce_odr`:** a unit may copy a body only another unit calls, and `linkonce_odr` would let LLVM drop it.
+- **A plain function's owning instance (`f.$own`) lives in the function's unit**, not copied, so editing a function that takes ownership rebuilds one unit.
+- **Identity globals** are `lugha_type_<T>`, `lugha_held_kind.<T>` and the derived interface tables `lugha_vt_C.R.T`; the root interface tables live in the main unit and are declared elsewhere.
+- **Two builds at once** may share a unit folder, so a reused object is hard-linked (or copied) into the build's own folder before linking; kept objects are only ever installed whole by a rename.
+
 ## CONTEXT
 
 - **Files to read first:**
@@ -98,7 +126,6 @@ What a program does is unchanged: every suite program prints, exits and reports 
 
 ### Must NOT Do
 - **Change `-O2`.** It stays one module on one thread. Splitting it loses inlining across units (the prelude's string and array helpers into a program's loops), which the benchmarks would feel. Parallel `-O2` needs ThinLTO or similar: a later PRP, measured against `bench/`.
-- **Skip building a unit's IR.** Deciding that a unit is unchanged before lowering it needs a key from the MIR: every layout, signature, `keeps` entry and generic body the unit sees. That is the next PRP, once this one shows what's left. Here the IR itself is the key, so a stale object is impossible by construction.
 - **Cache the checker's or the MIR's results.** Together they take 0.7 s of the 11.
 - **Split `--emit=ir`.** Its output stays one module.
 - **Add a crate.** Threads are `std::thread::scope`; hashing is the object cache's own `fnv1a`, taken twice with two seeds for 128 bits.
@@ -116,7 +143,26 @@ What a program does is unchanged: every suite program prints, exits and reports 
 - Each unit's `Lowerer` declares every enum, struct and constant, as today, then defines only its own bodies.
 - The one-module build, for `-O2` and `--emit=ir`, is the same walk over a single unit holding everything, so there is one lowering path, not two.
 
-**The key.** A unit's IR text is built in its context before any pass runs. Hashing it costs far less than LLVM's passes and machine code. Two units with the same IR and settings make the same object: LLVM at `-O0` is deterministic, and the reproducible-IR test already holds lughac to the same IR.
+**The key.** Each unit's key is taken from the MIR before the unit is lowered. If the unit's slot holds an object made under the same key, the unit is not lowered at all. The key is a 128-bit hash of three parts:
+
+1. **Settings:** lughac's identity, the target, `--cpu`, the instruments, the unit's name, whether it is the main unit, whether comdats are on.
+2. **The program-wide part**, computed once per build, for what codegen reads outside any one body:
+   - every struct's and enum's layout (codegen's own tables, sorted by name);
+   - the MIR's dispatch tables;
+   - the constants' names and types;
+   - the types an interface value may hold (`Types::shown`) and the methods taken by pointer (`Types::pointed`);
+   - the extern C declarations.
+
+   A change to any of these (a new field, a new variant, a new interface impl) rebuilds every unit. Such edits are rarer than edits to function bodies.
+3. **The unit's own part:**
+   - for every body the unit defines, its home bodies and each copied body it reaches through other copies, the body's full MIR in its `Debug` form, and its symbol. The `Debug` form holds every field, so no part of a body can change unseen. It includes spans, which are offsets within one file and become panic places, so an edit above a function rebuilds its unit, as it must;
+   - for every body those call or take as a value that another unit defines, its symbol and its signature: parameter and result types, `mut` and owned parameters, the environment's fields.
+
+   **The main unit's part is the whole program's MIR**, since its interface tables, constants' initialiser and C entries reach everything. An edit therefore rebuilds its own unit and the main one.
+
+**The check mode.** With `LUGHA_UNITS_CHECK=1`, a unit whose MIR key finds a kept object is lowered anyway. Its IR hash is compared with the IR hash recorded in the slot's file name when the object was made; a mismatch stops the build with an internal error (exit 2) naming the unit. Every test in `tests/codegen_units.rs` runs with it on, over edits of each kind the key has to see. This is how a missing input is found: as a failed test, not as a program running old code.
+
+**Grouping.** The prelude and the std modules go into a fixed number of units, each module to the unit its name hashes to. The grouping never depends on `LUGHA_JOBS` or on which modules a program loads, so a module's unit is the same from build to build. The number of groups is chosen by measuring the first build (8 is the starting guess). A program's own modules stay one unit each.
 
 **Linkage.**
 - ELF and Mach-O merge `linkonce_odr` definitions by name.
@@ -136,10 +182,14 @@ What a program does is unchanged: every suite program prints, exits and reports 
 
 1. **`-O0` only.** Release builds keep today's code and speed (57 s here) until a ThinLTO PRP measures them against `bench/`. Debug builds are the edit, build, run loop this is for.
 2. **One unit per module.** The module is what a person edits, so it's the natural unit of reuse. The prelude and std get theirs too, since they're what's reused most. Splitting a huge module further is left until a measurement shows one dominating.
-3. **The IR as the key.** It is exact, so it can't go stale. It leaves the IR-building stage (2.7 s here, but parallel now) running on every build; skipping it is the next PRP's job.
+3. **The MIR as the key, with the IR checked in tests.** The IR key was exact but left every unit's IR building on every rebuild (4.4 s of the measured rebuild). The MIR key skips that. It is checked against the IR key by `LUGHA_UNITS_CHECK=1` in the tests, so a missing input fails a test rather than running stale code.
 4. **Instances copied into each unit as `linkonce_odr`**, not placed in the generic's home unit. This keeps a unit's object stable when an unrelated module starts using the same instance. The cost is some duplicated work across units, which the linker then drops.
 5. **One slot per unit, under `target/` for packages.** Size stays bounded with no eviction policy, and `rm -rf target` clears it as people expect. Lone files and tests use the cache root, as the C objects do.
 6. **`LUGHA_JOBS` as a variable, not a flag.** It's a machine's setting, not a build's, like `LUGHA_WORKERS`. It doesn't change the output, so it stays out of the fingerprint.
+7. **A program-wide part in the key.** Tracking exactly which layouts and tables each unit reads would let a new struct field rebuild only the units using it, but every input missed is a stale object. Hashing them for the whole program is safe by construction; such edits then rebuild everything, as today.
+8. **The main unit keyed on the whole program.** Its tables and entries reach every body. Narrowing its key is possible later; until then an edit rebuilds two units: its own and the main one.
+9. **`LUGHA_UNITS_CHECK` as a variable.** It's for lughac's tests and for anyone reporting a suspected stale build, so it goes in CLAUDE.md's commands and the skill's build-timings section, not in `--help`.
+10. **The prelude and std grouped by a hash of the module's name**, into a fixed number of units. A program's own modules are what people edit, so they stay one unit each.
 
 ## TESTS
 
@@ -159,7 +209,13 @@ What a program does is unchanged: every suite program prints, exits and reports 
   - [ ] a corrupt cached object (truncated) is rebuilt, not linked;
   - [ ] an unwritable slot still builds;
   - [ ] `LUGHA_JOBS=1` builds the same program; `LUGHA_JOBS=0` and `LUGHA_JOBS=x` are ignored;
-  - [ ] `-O2` still makes one module (one `machine code` unit).
+  - [ ] `-O2` still makes one module (one `machine code` unit);
+  - [ ] with `LUGHA_UNITS_CHECK=1`, each of these edits rebuilds exactly the units it must, and the program prints what a build from scratch prints: a function body in one module; a callee's signature in another module; a struct's field; an enum's variant; a new interface impl; a constant's value; a generic's body used from two modules; a comment above a function (its unit only, for the panic places);
+  - [ ] an unchanged rebuild lowers no unit (`LUGHA_TIME=1` shows no `build LLVM IR` line, or one for no units).
+- [ ] `src/codegen/units.rs` / the key's module:
+  - the key changes with a body's MIR, a callee's signature, each program-wide input and each setting;
+  - it doesn't change when an unrelated module's body changes;
+  - the prelude and std grouping gives each module the same unit whatever else is loaded.
 - [ ] `tests/windows.rs`, `tests/wasm.rs`, `tests/arm.rs`: a two-module program with a type pattern across modules builds, and runs where that file already runs its cases.
 - [ ] `tests/mir_build.rs`: unchanged, now building every suite case through units at `-O0`: stdout, exit codes, panic places and objects left live must all match.
 - [ ] `tests/mir_build.rs` `a_program_deriving_debug_emits_the_same_ir_every_build`: still passes (`--emit=ir` is one module).
@@ -169,9 +225,10 @@ What a program does is unchanged: every suite program prints, exits and reports 
 - [ ] On the 37,000-line package above, with an optimised `lughac` on the same 4-core machine:
   - a first `-O0` build at most 5.5 s;
   - a rebuild after a one-line edit to one module at most 2.5 s;
+  - a rebuild with nothing changed at most 1.5 s;
   - `-O2` within 5% of 57.5 s;
   - peak memory at most 0.8 GB.
 - [ ] Every suite program builds and runs as before at `-O0` and `-O2` (`tests/mir_build.rs`, `--test programs`), and the platform suites pass on CI.
 - [ ] `bench/run.py` at `-O2`: no benchmark slower than before beyond noise.
 - [ ] `cargo test --lib` and the touched integration tests pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean.
-- [ ] Every `pub` item documented; the spec's §11 row 399 and its changes list, CHANGELOG, the skill's build-timings section (units, `LUGHA_JOBS`) and CLAUDE.md updated.
+- [ ] Every `pub` item documented; the spec's §11 row 399 and its changes list, CHANGELOG, the skill's build-timings section (units, `LUGHA_JOBS`, `LUGHA_UNITS_CHECK`) and CLAUDE.md updated.
