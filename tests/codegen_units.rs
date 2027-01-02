@@ -69,7 +69,7 @@ fun main(console: Console, root: Scope) {
 
 const PRINTS: &str = "a square of side 3\na circle\n13\n13\n8\n";
 
-/// The program above in a fresh folder, with its own object cache.
+/// The program above in a fresh folder.
 fn program() -> TempDir {
     let dir = TempDir::with(&[("main.la", MAIN.as_bytes()), ("stats.la", STATS.as_bytes())]);
     with_shapes(&dir);
@@ -82,9 +82,11 @@ fn with_shapes(dir: &TempDir) {
     std::fs::write(dir.0.join("geo/shapes.la"), SHAPES).expect("temp dir is writable");
 }
 
-/// `lughac <args>` in `dir`, timing on, the cache in `dir/cache` unless
-/// `cache` says where, with `env` set.
-fn lughac(dir: &Path, args: &[&str], cache: Option<&Path>, env: &[(&str, &str)]) -> Output {
+/// `lughac <args>` in `dir`, timing on, with `env` set. The cache is the
+/// usual one, whose C objects every test shares (compiling the runtime
+/// afresh takes minutes on some runners); each build's units have their
+/// own folder in it, named by its output's path.
+fn lughac(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_lughac"));
     command
         .args(args)
@@ -92,10 +94,6 @@ fn lughac(dir: &Path, args: &[&str], cache: Option<&Path>, env: &[(&str, &str)])
         .env("LUGHA_TIME", "1")
         // Every reused unit checked against what its code makes now.
         .env("LUGHA_UNITS_CHECK", "1")
-        .env(
-            "LUGHA_CACHE",
-            cache.map_or_else(|| dir.join("cache"), Path::to_path_buf),
-        )
         .env_remove("LUGHA_JOBS");
     for (name, value) in env {
         command.env(name, value);
@@ -106,7 +104,7 @@ fn lughac(dir: &Path, args: &[&str], cache: Option<&Path>, env: &[(&str, &str)])
 /// Builds `main.la` in `dir` to `prog` and runs it, returning what the
 /// build's timing says of units.
 fn build_and_run(dir: &Path, level: &str, env: &[(&str, &str)]) -> String {
-    let built = lughac(dir, &["build", level, "-o", "prog", "main.la"], None, env);
+    let built = lughac(dir, &["build", level, "-o", "prog", "main.la"], env);
     assert!(built.status.success(), "{}", text(&built.stderr));
     let ran = Command::new(dir.join("prog"))
         .output()
@@ -164,37 +162,49 @@ fn a_second_build_reuses_every_unit_and_an_edit_rebuilds_one() {
     assert_eq!(build_and_run(&dir.0, "-O0", &[]), "1 made, 3 reused");
 }
 
+/// The program above as package `shop`, whose units are kept in its
+/// `target/debug/units/`.
+fn package() -> TempDir {
+    let dir = program();
+    std::fs::write(dir.0.join("lugha.toml"), "[package]\nname = \"shop\"\n").unwrap();
+    std::fs::create_dir_all(dir.0.join(".git")).unwrap();
+    dir
+}
+
+/// Builds package `dir`'s `main.la` and runs it, returning what the
+/// build's timing says of units.
+fn build_package(dir: &Path) -> String {
+    let built = lughac(dir, &["build", "main.la"], &[]);
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    let ran = Command::new(dir.join("target").join("debug").join("main"))
+        .output()
+        .expect("the program runs");
+    assert_eq!(text(&ran.stdout), PRINTS);
+    units(&text(&built.stderr))
+}
+
 #[test]
 fn a_cut_short_object_is_made_again_not_linked() {
-    let dir = program();
-    build_and_run(&dir.0, "-O0", &[]);
-    let kept = objects(&dir.0.join("cache").join("units"));
+    let dir = package();
+    build_package(&dir.0);
+    let kept = objects(&dir.0.join("target").join("debug").join("units"));
     assert_eq!(kept.len(), 4, "one object per unit");
     for object in kept {
         std::fs::write(object, b"not an object").unwrap();
     }
-    assert_eq!(build_and_run(&dir.0, "-O0", &[]), "4 made, 0 reused");
+    // An edit, so the package isn't already up to date: its own unit is
+    // made for the edit, the other three for their broken objects.
+    std::fs::write(dir.0.join("main.la"), format!("{MAIN}// a note\n")).unwrap();
+    assert_eq!(build_package(&dir.0), "4 made, 0 reused");
 }
 
 #[test]
 fn a_cache_that_cant_be_written_still_builds() {
-    let dir = program();
-    // A file where the units' folder would be; the rest of the cache, the
-    // C compiler's own among it, still works.
-    let cache = dir.0.join("cache");
-    std::fs::create_dir_all(&cache).unwrap();
-    std::fs::write(cache.join("units"), b"").unwrap();
-    let built = lughac(
-        &dir.0,
-        &["build", "-o", "prog", "main.la"],
-        Some(&cache),
-        &[],
-    );
-    assert!(built.status.success(), "{}", text(&built.stderr));
-    let ran = Command::new(dir.0.join("prog"))
-        .output()
-        .expect("the program runs");
-    assert_eq!(text(&ran.stdout), PRINTS);
+    let dir = package();
+    // A file where the units' folder would be.
+    std::fs::create_dir_all(dir.0.join("target").join("debug")).unwrap();
+    std::fs::write(dir.0.join("target").join("debug").join("units"), b"").unwrap();
+    assert_eq!(build_package(&dir.0), "4 made, 0 reused");
 }
 
 #[test]
@@ -208,14 +218,12 @@ fn any_number_of_jobs_builds_the_same_program() {
 
 #[test]
 fn a_packages_units_are_kept_in_its_target_folder() {
-    let dir = program();
-    std::fs::write(dir.0.join("lugha.toml"), "[package]\nname = \"shop\"\n").unwrap();
-    std::fs::create_dir_all(dir.0.join(".git")).unwrap();
-    let built = lughac(&dir.0, &["build", "main.la"], None, &[]);
-    assert!(built.status.success(), "{}", text(&built.stderr));
+    let dir = package();
+    assert_eq!(build_package(&dir.0), "4 made, 0 reused");
     let kept = objects(&dir.0.join("target").join("debug").join("units"));
-    assert_eq!(kept.len(), 4, "{}", text(&built.stderr));
-    assert!(objects(&dir.0.join("cache").join("units")).is_empty());
+    assert_eq!(kept.len(), 4);
+    std::fs::write(dir.0.join("stats.la"), format!("{STATS}// a note\n")).unwrap();
+    assert_eq!(build_package(&dir.0), "1 made, 3 reused");
 }
 
 #[cfg(target_os = "linux")]
@@ -224,7 +232,7 @@ fn a_shared_library_is_built_whole_and_exports_only_its_c_entries() {
     let lib = "import geo.shapes;\n\nextern fun area_of(side: i64): i64 {\n    shapes.square(side).area()\n}\n";
     let dir = TempDir::with(&[("lib.la", lib.as_bytes())]);
     with_shapes(&dir);
-    let built = lughac(&dir.0, &["build", "--shared", "lib.la"], None, &[]);
+    let built = lughac(&dir.0, &["build", "--shared", "lib.la"], &[]);
     assert!(built.status.success(), "{}", text(&built.stderr));
     assert_eq!(units(&text(&built.stderr)), "", "built whole");
     let Ok(nm) = Command::new("nm")

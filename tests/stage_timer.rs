@@ -14,11 +14,10 @@ const HELLO: &str = "fun main(console: Console) {\n    console.println(\"hi\");\
 fn lughac(args: &[&str], time: Option<&str>) -> Output {
     let dir = TempDir::with(&[("main.la", HELLO.as_bytes())]);
     let mut command = Command::new(env!("CARGO_BIN_EXE_lughac"));
-    // A cache of its own, so no unit is reused and every stage runs.
+    // A fresh folder, so its units are made and every stage runs.
     command
         .args(args)
         .current_dir(&dir.0)
-        .env("LUGHA_CACHE", dir.0.join("cache"))
         .env_remove("LUGHA_TIME");
     if let Some(value) = time {
         command.env("LUGHA_TIME", value);

@@ -220,10 +220,13 @@ fn build_with(
         plan.shared = Some(symbols);
     }
     let program = super::pipeline::mir_program(front, costs.call_costs)?;
+    // One program's slots per output file, wherever it is: two programs
+    // named alike elsewhere never take turns replacing each other's.
+    let out = std::path::absolute(exe).unwrap_or_else(|_| exe.to_path_buf());
     let apart = format!(
         "{}\n{}\n{}\n{cpu:?}\n{costs:?}\n{}",
         front.source.files.first().map_or("", |f| f.name.as_str()),
-        exe.file_name().unwrap_or_default().to_string_lossy(),
+        out.display(),
         target.triple(),
         plan.shared.is_some(),
     );

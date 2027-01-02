@@ -79,15 +79,15 @@ fn program() -> TempDir {
     dir
 }
 
-/// Builds `main.la` in `dir` at `-O0` to `out`, with the unit cache in
-/// `dir/<cache>` and the check on unless `check` is false.
-fn build(dir: &Path, (out, cache): (&str, &str), check: bool) -> Output {
+/// Builds `main.la` in `dir` at `-O0` to `out`, the check on unless
+/// `check` is false. Units are kept per output file, so another `out`
+/// builds every unit afresh, while the C objects come from the usual cache.
+fn build(dir: &Path, out: &str, check: bool) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_lughac"));
     command
         .args(["build", "-O0", "-o", out, "main.la"])
         .current_dir(dir)
         .env("LUGHA_TIME", "1")
-        .env("LUGHA_CACHE", dir.join(cache))
         .env_remove("LUGHA_JOBS");
     if check {
         command.env("LUGHA_UNITS_CHECK", "1");
@@ -123,15 +123,15 @@ fn made(built: &Output) -> usize {
 /// checking that its program prints what one built from scratch does.
 fn rebuilt_after(edits: &[(&str, &str, &str)]) -> usize {
     let dir = program();
-    assert_eq!(made(&build(&dir.0, ("prog", "cache"), true)), UNITS);
+    assert_eq!(made(&build(&dir.0, "prog", true)), UNITS);
     for (file, from, to) in edits {
         let path = dir.0.join(file);
         let old = std::fs::read_to_string(&path).expect("the file is there");
         assert!(old.contains(from), "{file} holds {from:?}");
         std::fs::write(&path, old.replacen(from, to, 1)).expect("temp dir is writable");
     }
-    let again = made(&build(&dir.0, ("prog", "cache"), true));
-    build(&dir.0, ("fresh", "fresh-cache"), true);
+    let again = made(&build(&dir.0, "prog", true));
+    build(&dir.0, "fresh", true);
     assert_eq!(run(&dir.0, "prog"), run(&dir.0, "fresh"));
     again
 }
@@ -139,8 +139,8 @@ fn rebuilt_after(edits: &[(&str, &str, &str)]) -> usize {
 #[test]
 fn an_unchanged_rebuild_lowers_no_unit() {
     let dir = program();
-    build(&dir.0, ("prog", "cache"), false);
-    let again = build(&dir.0, ("prog", "cache"), false);
+    build(&dir.0, "prog", false);
+    let again = build(&dir.0, "prog", false);
     assert_eq!(made(&again), 0);
     let stderr = text(&again.stderr);
     assert!(!stderr.contains("build LLVM IR"), "{stderr}");
