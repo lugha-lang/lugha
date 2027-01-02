@@ -120,6 +120,7 @@ mod text;
 mod through_index;
 mod tuples;
 mod types;
+mod unit_key;
 mod unit_link;
 mod units;
 mod unwind;
@@ -135,9 +136,10 @@ mod tests;
 
 pub use self::c_layout::{CLayout, c_layout};
 pub use self::emit::{Cpu, Instruments, OptLevel, emit_ir_from_mir, emit_object_from_mir};
-pub use self::emit_units::{NoStore, UnitObjects, UnitStore, emit_units_from_mir};
+pub use self::emit_units::{Made, NoStore, UnitObjects, UnitStore, emit_units_from_mir};
 pub use self::program::gap as mir_gap;
 pub use self::targets::{Arch, Target};
+pub use self::unit_key::Dep;
 
 /// The source file being compiled, for panic locations.
 #[derive(Debug, Clone, Copy)]
@@ -189,6 +191,10 @@ pub enum CodegenError {
     /// yet: a limitation of lughac, not a mistake in the program.
     #[error("not compiled from the MIR yet: {0}")]
     NotFromMir(String),
+    /// A unit's kept object isn't what its code makes now, though its key
+    /// said it was (`LUGHA_UNITS_CHECK=1`) — a compiler bug.
+    #[error("unit `{0}` was reused, but its code has changed (compiler bug)")]
+    Stale(String),
 }
 
 #[cfg(test)]

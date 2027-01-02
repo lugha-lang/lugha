@@ -90,6 +90,8 @@ fn lughac(dir: &Path, args: &[&str], cache: Option<&Path>, env: &[(&str, &str)])
         .args(args)
         .current_dir(dir)
         .env("LUGHA_TIME", "1")
+        // Every reused unit checked against what its code makes now.
+        .env("LUGHA_UNITS_CHECK", "1")
         .env(
             "LUGHA_CACHE",
             cache.map_or_else(|| dir.join("cache"), Path::to_path_buf),
@@ -152,10 +154,11 @@ fn a_second_build_reuses_every_unit_and_an_edit_rebuilds_one() {
     let dir = program();
     assert_eq!(build_and_run(&dir.0, "-O0", &[]), "4 made, 0 reused");
     assert_eq!(build_and_run(&dir.0, "-O0", &[]), "0 made, 4 reused");
-    // A comment changes no code.
+    // A comment changes no code, but its file's lines: the places its
+    // unit reports are rebuilt, and nothing else.
     let stats = format!("{STATS}// a note\n");
     std::fs::write(dir.0.join("stats.la"), stats).unwrap();
-    assert_eq!(build_and_run(&dir.0, "-O0", &[]), "0 made, 4 reused");
+    assert_eq!(build_and_run(&dir.0, "-O0", &[]), "1 made, 3 reused");
     let changed = STATS.replace("shapes.biggest(xs)", "shapes.biggest(xs) + 0");
     std::fs::write(dir.0.join("stats.la"), changed).unwrap();
     assert_eq!(build_and_run(&dir.0, "-O0", &[]), "1 made, 3 reused");

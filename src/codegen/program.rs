@@ -28,10 +28,12 @@ pub fn gap(checked: &Checked, program: &Program) -> Option<String> {
 }
 
 /// What every unit of a program reads and none changes, made once before
-/// the units are lowered: each value's type, and each body's symbol.
+/// the units are lowered: each value's type, and each body's symbol, and
+/// back from a symbol to its body.
 pub(super) struct Shared {
-    types: types::Types,
-    names: HashMap<String, String>,
+    pub(super) types: types::Types,
+    pub(super) names: HashMap<String, String>,
+    pub(super) by_symbol: HashMap<String, String>,
 }
 
 /// [`Shared`] for `program`, or the first thing in it not compiled from
@@ -47,7 +49,53 @@ pub(super) fn shared(
         return Err(CodegenError::NotFromMir(gap));
     }
     let names = symbols::symbols(checked, units, program);
-    Ok(Shared { types, names })
+    let by_symbol = (names.iter())
+        .map(|(n, s)| (s.clone(), n.clone()))
+        .collect();
+    Ok(Shared {
+        types,
+        names,
+        by_symbol,
+    })
+}
+
+/// A `Lowerer` for `units` holding what every unit declares alike: the
+/// program's enums, structs, constants (as `unit` has them) and C
+/// functions.
+fn declarations<'ctx>(
+    context: &'ctx Context,
+    (units, checked): (&[crate::check::Unit], &Checked),
+    opts: (&[ModuleSource], super::Target, super::Instruments, bool),
+    unit: Option<UnitMode>,
+) -> Result<Lowerer<'ctx>, CodegenError> {
+    let mut l = Lowerer::new(context, checked, opts);
+    l.unit = unit;
+    l.declare_enums();
+    l.declare_structs();
+    l.declare_consts(&checked.consts);
+    // C's functions, as the default build declares them.
+    for unit in units {
+        for item in &unit.program.items {
+            if let crate::ast::Item::Extern(_) = item {
+                l.declare_function(unit, item)?;
+            }
+        }
+    }
+    Ok(l)
+}
+
+/// What every unit declares alike, as bitcode, and the exports' C
+/// signatures, which the main unit builds its C entries from: part of
+/// every unit's key (`codegen::unit_key`).
+pub(super) fn declarations_digest(
+    (units, checked): (&[crate::check::Unit], &Checked),
+    opts: (&[ModuleSource], super::Target, super::Instruments, bool),
+) -> Result<(Vec<u8>, String), CodegenError> {
+    let context = Context::create();
+    let l = declarations(&context, (units, checked), opts, None)?;
+    let exports = l.export_signatures(units);
+    let bitcode = l.module.write_bitcode_to_memory().as_slice().to_vec();
+    Ok((bitcode, exports))
 }
 
 /// `program`, lowered from `checked`, as one verified LLVM module: the
@@ -61,7 +109,7 @@ pub(super) fn lower<'ctx>(
     part: Option<(&UnitPlan, bool, &Shared)>,
 ) -> Result<Module<'ctx>, CodegenError> {
     let whole;
-    let Shared { types, names } = match part {
+    let Shared { types, names, .. } = match part {
         Some((_, _, shared)) => shared,
         None => {
             whole = shared(units, checked, program)?;
@@ -69,25 +117,14 @@ pub(super) fn lower<'ctx>(
         }
     };
     let part = part.map(|(plan, comdats, _)| (plan, comdats));
-    let mut l = Lowerer::new(context, checked, opts);
-    l.unit = part.map(|(plan, comdats)| UnitMode {
+    let mode = part.map(|(plan, comdats)| UnitMode {
         main: plan.main,
         comdats,
     });
+    let mut l = declarations(context, (units, checked), opts, mode)?;
     // What only the whole program, or its main unit, holds: the C entries,
     // the constants' initialiser.
     let main = part.is_none_or(|(plan, _)| plan.main);
-    l.declare_enums();
-    l.declare_structs();
-    l.declare_consts(&checked.consts);
-    // C's functions, as the default build declares them.
-    for unit in units {
-        for item in &unit.program.items {
-            if let crate::ast::Item::Extern(_) = item {
-                l.declare_function(unit, item)?;
-            }
-        }
-    }
     let functions: HashMap<String, FunctionValue> = (program.iter())
         .map(|b| {
             let symbol = &names[&b.name];

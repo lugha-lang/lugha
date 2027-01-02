@@ -52,6 +52,26 @@ impl<'ctx> Lowerer<'ctx> {
         }
     }
 
+    /// Each exported function of `units` as its C entry is built from:
+    /// its key, C name and C-side parameter and result types, one per line.
+    pub(super) fn export_signatures(&self, units: &[Unit]) -> String {
+        let mut out = String::new();
+        for unit in units.iter().filter(|u| !super::declare::is_lazy(u)) {
+            for item in &unit.program.items {
+                let Item::Fun(f) = item else { continue };
+                let Some(export) = &f.export else { continue };
+                let symbol = &export.symbol.as_ref().unwrap_or(&f.name).name;
+                let params: Vec<Type> = (f.params.iter())
+                    .map(|p| self.annotation_type(&p.ty))
+                    .collect();
+                let ret = (f.ret.as_ref()).map_or(Type::Unit, |t| self.annotation_type(t));
+                let key = qualify(unit.path, &f.name.name);
+                out.push_str(&format!("{key} {symbol} {params:?} {ret:?}\n"));
+            }
+        }
+        out
+    }
+
     /// The C function `symbol`, calling Lugha's `target`. C passes the
     /// parameters that aren't capabilities; the body makes those.
     fn export_entry(

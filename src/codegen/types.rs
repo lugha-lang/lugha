@@ -30,6 +30,15 @@ pub(super) struct Types {
 }
 
 impl Types {
+    /// What of this table no one body's signature shows, as text that is
+    /// the same on every build of the same program: the types interface
+    /// values hold and the methods taken by pointer.
+    pub(super) fn digest(&self) -> String {
+        let mut pointed: Vec<&String> = self.pointed.iter().collect();
+        pointed.sort();
+        format!("{:?}\n{pointed:?}", self.shown)
+    }
+
     /// The table for `checked`: every type an expression, a field or a
     /// payload has, and every type the program uses.
     pub(super) fn new(checked: &Checked) -> Types {

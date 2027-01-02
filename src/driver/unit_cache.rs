@@ -3,20 +3,23 @@
 //! so the store stays one build's worth and an unchanged unit is linked
 //! again without running LLVM.
 //!
-//! A slot's file is `<unit>-<key>-<bytes>.o`: the unit's name hashed, the
-//! key of the code it was made from (mixed with lughac's own identity, so
-//! a new lughac makes every object again), and the file's length. It is
-//! installed by renaming a finished file into place, so a stopped or
-//! concurrent build never leaves half an object, and a file whose length
-//! isn't its name's is never linked. The store never fails a build: any
-//! problem with it means compiling the unit afresh, silently.
+//! A slot is two files. `<unit>-<key>-<ir>-<bytes>.o` is the object: the
+//! unit's name hashed, the key it was made under (mixed with lughac's own
+//! identity, so a new lughac makes every object again), its IR's hash (0
+//! unless made with the check on) and the file's length. `<unit>-<key>.deps`
+//! lists the bodies its code named, one a line: `d name` for one it
+//! defines, `s name` for one it declares. Each is installed by renaming a
+//! finished file into place, the list first, so a stopped or concurrent
+//! build never leaves half of either, and a file whose length isn't its
+//! name's is never linked. The store never fails a build: any problem with
+//! it means compiling the unit afresh, silently.
 
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::codegen::UnitStore;
+use crate::codegen::{Dep, Made, UnitStore};
 
 /// The slots of one program's units.
 pub(super) struct Slots {
@@ -49,24 +52,48 @@ impl Slots {
         }
     }
 
-    /// The slot file's name for unit `name`'s code keyed `key`, without its
-    /// length.
+    /// The start of unit `name`'s slot files for code keyed `key`.
     fn stem(&self, name: &str, key: u128) -> String {
         format!("{:016x}-{:032x}", hash64(name), key ^ self.salt)
+    }
+
+    /// Unit `name`'s object file made under `key`, as found at the start.
+    fn object(&self, name: &str, key: u128) -> Option<&String> {
+        let stem = self.stem(name, key);
+        (self.found.iter()).find(|f| parts(f).is_some_and(|(s, _, _)| s == stem))
     }
 }
 
 impl UnitStore for Slots {
+    fn recall(&self, name: &str) -> Option<Made> {
+        let dir = self.dir.as_deref()?;
+        let unit = format!("{:016x}-", hash64(name));
+        let file = (self.found.iter()).find(|f| f.starts_with(&unit) && parts(f).is_some())?;
+        let (stem, ir, _) = parts(file)?;
+        let salted = u128::from_str_radix(stem.strip_prefix(&unit)?, 16).ok()?;
+        let list = std::fs::read_to_string(dir.join(format!("{stem}.deps"))).ok()?;
+        let deps = (list.lines())
+            .map(|line| match line.split_once(' ') {
+                Some(("d", name)) => Some(Dep {
+                    name: name.to_string(),
+                    defined: true,
+                }),
+                Some(("s", name)) => Some(Dep {
+                    name: name.to_string(),
+                    defined: false,
+                }),
+                _ => None,
+            })
+            .collect::<Option<Vec<Dep>>>()?;
+        Some(Made {
+            key: salted ^ self.salt,
+            ir,
+            deps,
+        })
+    }
+
     fn reuse(&self, name: &str, key: u128, into: &Path) -> bool {
-        let Some(dir) = self.dir.as_deref() else {
-            return false;
-        };
-        let stem = self.stem(name, key);
-        let Some(file) = self
-            .found
-            .iter()
-            .find(|f| slot_of(f) == Some(stem.as_str()))
-        else {
+        let (Some(dir), Some(file)) = (self.dir.as_deref(), self.object(name, key)) else {
             return false;
         };
         // A slot file is never written in place, only installed whole by a
@@ -78,55 +105,69 @@ impl UnitStore for Slots {
         }
         // A file cut short or changed in place isn't the object it names.
         let len = std::fs::metadata(into).map(|m| m.len()).ok();
-        len.is_some() && len == declared_len(file)
+        len.is_some() && len == parts(file).map(|(_, _, len)| len)
     }
 
-    fn keep(&self, name: &str, key: u128, object: &Path) {
+    fn keep(&self, name: &str, made: &Made, object: &Path) {
         let Some(dir) = self.dir.as_deref() else {
             return;
         };
         // Best effort: an object not kept is only made again next time.
-        let _ = self.install(dir, name, key, object);
+        let _ = self.install(dir, name, made, object);
     }
 }
 
 impl Slots {
-    /// Copies `object` into `dir` as unit `name`'s slot for `key`, then
-    /// removes the unit's older slot files.
-    fn install(&self, dir: &Path, name: &str, key: u128, object: &Path) -> std::io::Result<()> {
+    /// Installs `object` and its list of bodies in `dir` as unit `name`'s
+    /// slot for `made`, then removes the unit's older slot files.
+    fn install(&self, dir: &Path, name: &str, made: &Made, object: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
-        let n = self.made.fetch_add(1, Ordering::Relaxed);
-        let tmp = dir.join(format!(".tmp-{}-{n}", std::process::id()));
-        let len = std::fs::copy(object, &tmp)?;
-        let stem = self.stem(name, key);
-        let target = dir.join(format!("{stem}-{len}.o"));
-        if let Err(e) = std::fs::rename(&tmp, &target) {
-            // Not renamed into place: best effort, as the file is only ours.
-            let _ = std::fs::remove_file(&tmp);
-            return Err(e);
-        }
+        let stem = self.stem(name, made.key);
+        let list: String = (made.deps.iter())
+            .map(|d| format!("{} {}\n", if d.defined { 'd' } else { 's' }, d.name))
+            .collect();
+        self.put(dir, &format!("{stem}.deps"), |tmp| {
+            std::fs::write(tmp, &list)
+        })?;
+        let len = std::fs::metadata(object)?.len();
+        let file = format!("{stem}-{:032x}-{len}.o", made.ir);
+        self.put(dir, &file, |tmp| std::fs::copy(object, tmp).map(drop))?;
         let unit = format!("{:016x}-", hash64(name));
         for old in self.found.iter().filter(|f| f.starts_with(&unit)) {
-            if slot_of(old) != Some(stem.as_str()) {
+            if !old.starts_with(&stem) {
                 // Another build may have removed it first: nothing to do then.
                 let _ = std::fs::remove_file(dir.join(old));
             }
         }
         Ok(())
     }
+
+    /// Writes `dir/file` whole: `write` fills a temporary file, which is
+    /// then renamed into place.
+    fn put(
+        &self,
+        dir: &Path,
+        file: &str,
+        write: impl FnOnce(&Path) -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
+        let n = self.made.fetch_add(1, Ordering::Relaxed);
+        let tmp = dir.join(format!(".tmp-{}-{n}", std::process::id()));
+        let done = write(&tmp).and_then(|()| std::fs::rename(&tmp, dir.join(file)));
+        if done.is_err() {
+            // Not renamed into place: best effort, as the file is only ours.
+            let _ = std::fs::remove_file(&tmp);
+        }
+        done
+    }
 }
 
-/// A slot file's name without its length and extension:
-/// `<unit>-<key>` of `<unit>-<key>-<bytes>.o`.
-fn slot_of(file: &str) -> Option<&str> {
-    let stem = file.strip_suffix(".o")?;
-    stem.rsplit_once('-').map(|(slot, _)| slot)
-}
-
-/// The length a slot file's name gives.
-fn declared_len(file: &str) -> Option<u64> {
-    let stem = file.strip_suffix(".o")?;
-    stem.rsplit_once('-')?.1.parse().ok()
+/// An object slot file's stem (`<unit>-<key>`), IR hash and length, from
+/// `<unit>-<key>-<ir>-<bytes>.o`; `None` for any other file.
+fn parts(file: &str) -> Option<(&str, u128, u64)> {
+    let rest = file.strip_suffix(".o")?;
+    let (rest, len) = rest.rsplit_once('-')?;
+    let (stem, ir) = rest.rsplit_once('-')?;
+    Some((stem, u128::from_str_radix(ir, 16).ok()?, len.parse().ok()?))
 }
 
 /// A stable 64-bit hash of `text`, for names.
@@ -162,14 +203,38 @@ mod tests {
         dir
     }
 
-    #[test]
-    fn a_kept_object_is_reused_for_the_same_key_only() {
-        let dir = temp();
+    /// What an object made under `key` came from: a body of its own and
+    /// one it calls.
+    fn made(key: u128) -> Made {
+        let dep = |name: &str, defined| Dep {
+            name: name.to_string(),
+            defined,
+        };
+        Made {
+            key,
+            ir: 0xabc,
+            deps: vec![dep("geo.area", true), dep("Map<string, i64>.get", false)],
+        }
+    }
+
+    /// Keeps `bytes` as unit `name`'s object made under `key`, in `dir`.
+    fn keep(dir: &Path, name: &str, key: u128, bytes: &[u8]) {
         let object = dir.join("made.o");
-        std::fs::write(&object, b"object bytes").unwrap();
-        let slots = Slots::open(Some(dir.join("slots")));
-        slots.keep("geo", 7, &object);
-        let again = Slots::open(Some(dir.join("slots")));
+        std::fs::write(&object, bytes).unwrap();
+        Slots::open(Some(dir.join("slots"))).keep(name, &made(key), &object);
+    }
+
+    fn slots(dir: &Path) -> Slots {
+        Slots::open(Some(dir.join("slots")))
+    }
+
+    #[test]
+    fn a_kept_object_is_recalled_with_its_bodies_and_reused_for_its_key_only() {
+        let dir = temp();
+        keep(&dir, "geo", 7, b"object bytes");
+        let again = slots(&dir);
+        assert_eq!(again.recall("geo"), Some(made(7)));
+        assert_eq!(again.recall("other"), None);
         let into = dir.join("unit0.o");
         assert!(again.reuse("geo", 7, &into), "kept");
         assert_eq!(std::fs::read(&into).unwrap(), b"object bytes");
@@ -179,16 +244,27 @@ mod tests {
     }
 
     #[test]
+    fn an_object_without_its_list_of_bodies_is_not_recalled() {
+        let dir = temp();
+        keep(&dir, "geo", 7, b"object bytes");
+        for entry in std::fs::read_dir(dir.join("slots")).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|e| e == "deps") {
+                std::fs::remove_file(path).unwrap();
+            }
+        }
+        assert_eq!(slots(&dir).recall("geo"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_reused_object_outlives_another_build_replacing_it() {
         let dir = temp();
-        let object = dir.join("made.o");
-        std::fs::write(&object, b"one").unwrap();
-        Slots::open(Some(dir.join("slots"))).keep("geo", 1, &object);
+        keep(&dir, "geo", 1, b"one");
         let into = dir.join("unit0.o");
-        assert!(Slots::open(Some(dir.join("slots"))).reuse("geo", 1, &into));
+        assert!(slots(&dir).reuse("geo", 1, &into));
         // Another build, at the same time, keeps a newer object for `geo`.
-        std::fs::write(&object, b"two!").unwrap();
-        Slots::open(Some(dir.join("slots"))).keep("geo", 2, &object);
+        keep(&dir, "geo", 2, b"two!");
         assert_eq!(std::fs::read(&into).unwrap(), b"one");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -196,53 +272,50 @@ mod tests {
     #[test]
     fn an_object_removed_after_the_folder_was_read_is_not_reused() {
         let dir = temp();
-        let object = dir.join("made.o");
-        std::fs::write(&object, b"one").unwrap();
-        Slots::open(Some(dir.join("slots"))).keep("geo", 1, &object);
-        let slots = Slots::open(Some(dir.join("slots")));
+        keep(&dir, "geo", 1, b"one");
+        let slots = slots(&dir);
         std::fs::remove_dir_all(dir.join("slots")).unwrap();
         assert!(!slots.reuse("geo", 1, &dir.join("unit0.o")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn a_new_object_replaces_the_units_old_one() {
+    fn a_new_object_replaces_the_units_old_one_and_its_list() {
         let dir = temp();
-        let object = dir.join("made.o");
-        std::fs::write(&object, b"one").unwrap();
-        Slots::open(Some(dir.join("slots"))).keep("geo", 1, &object);
-        std::fs::write(&object, b"two!").unwrap();
-        Slots::open(Some(dir.join("slots"))).keep("geo", 2, &object);
+        keep(&dir, "geo", 1, b"one");
+        keep(&dir, "geo", 2, b"two!");
         let files = std::fs::read_dir(dir.join("slots")).unwrap().count();
-        assert_eq!(files, 1, "one slot per unit");
+        assert_eq!(files, 2, "one object and one list per unit");
+        assert_eq!(slots(&dir).recall("geo").map(|m| m.key), Some(2));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_truncated_object_is_not_reused() {
         let dir = temp();
-        let object = dir.join("made.o");
-        std::fs::write(&object, b"object bytes").unwrap();
-        Slots::open(Some(dir.join("slots"))).keep("geo", 7, &object);
+        keep(&dir, "geo", 7, b"object bytes");
         for entry in std::fs::read_dir(dir.join("slots")).unwrap() {
-            std::fs::write(entry.unwrap().path(), b"obj").unwrap();
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|e| e == "o") {
+                std::fs::write(path, b"obj").unwrap();
+            }
         }
-        let slots = Slots::open(Some(dir.join("slots")));
-        assert!(!slots.reuse("geo", 7, &dir.join("unit0.o")));
+        assert!(!slots(&dir).reuse("geo", 7, &dir.join("unit0.o")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn no_folder_keeps_nothing_and_fails_nothing() {
         let slots = Slots::open(None);
-        slots.keep("geo", 7, Path::new("/nonexistent/made.o"));
+        slots.keep("geo", &made(7), Path::new("/nonexistent/made.o"));
+        assert_eq!(slots.recall("geo"), None);
         assert!(!slots.reuse("geo", 7, Path::new("/nonexistent/unit0.o")));
     }
 
     #[test]
-    fn a_slot_files_name_splits_into_slot_and_length() {
-        assert_eq!(slot_of("ab-cd-12.o"), Some("ab-cd"));
-        assert_eq!(declared_len("ab-cd-12.o"), Some(12));
-        assert_eq!(slot_of(".tmp-1-0"), None);
+    fn an_object_files_name_splits_into_stem_ir_and_length() {
+        assert_eq!(parts("ab-cd-0f-12.o"), Some(("ab-cd", 15, 12)));
+        assert_eq!(parts("ab-cd.deps"), None);
+        assert_eq!(parts(".tmp-1-0"), None);
     }
 }

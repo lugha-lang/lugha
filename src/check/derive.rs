@@ -121,6 +121,14 @@ pub struct Derives {
 }
 
 impl Derives {
+    /// The table as text that is the same on every check of the same
+    /// program, its items in a fixed order.
+    pub fn digest(&self) -> String {
+        let mut own: Vec<&(String, String)> = self.own.iter().collect();
+        own.sort();
+        format!("{:?}\n{own:?}", self.blocks)
+    }
+
     /// True if interface `key` has derive blocks: it is met through them.
     pub fn derivable(&self, key: &str) -> bool {
         self.blocks.iter().any(|b| b.interface == key && !b.written)

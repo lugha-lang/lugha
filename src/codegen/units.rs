@@ -1,6 +1,7 @@
 //! Splitting a program's bodies into units compiled apart: one per module
-//! (each `.la` file, the prelude, each std module), so the units build on
-//! several threads and an unchanged unit's object can be reused.
+//! of the program's own (each `.la` file), and the prelude and std shared
+//! among a few more, so the units build on several threads and an
+//! unchanged unit's object can be reused.
 //!
 //! A plain function, its owning instance, and the closures and wrappers
 //! written in it, are defined in its module's unit alone. A body
@@ -79,14 +80,15 @@ fn split_placed(modules: &[String], placed: &[(&str, Place)]) -> Vec<UnitPlan> {
     let mut units: Vec<UnitPlan> = Vec::new();
     let mut at: HashMap<String, usize> = HashMap::new();
     let mut unit_of = |module: &str, units: &mut Vec<UnitPlan>| -> usize {
-        *at.entry(module.to_string()).or_insert_with(|| {
-            let is_main = module == main;
+        let is_main = module == main;
+        let name = match (is_main, library_group(module)) {
+            (true, _) => "main".to_string(),
+            (false, Some(group)) => group,
+            (false, None) => module.to_string(),
+        };
+        *at.entry(name.clone()).or_insert_with(|| {
             units.push(UnitPlan {
-                name: if is_main {
-                    "main".to_string()
-                } else {
-                    module.to_string()
-                },
+                name,
                 home: HashSet::new(),
                 main: is_main,
                 copied: Arc::clone(&copied),
@@ -109,7 +111,23 @@ fn split_placed(modules: &[String], placed: &[(&str, Place)]) -> Vec<UnitPlan> {
 
 /// The module whose key is the longest one starting `key` and followed
 /// by a dot; `None` for the main module's own keys, which have no prefix.
-fn module_of<'a>(modules: &'a [String], key: &str) -> Option<&'a str> {
+/// How many units the prelude and std modules share.
+const LIBRARY_GROUPS: u64 = 8;
+
+/// The unit a prelude or std `module` goes to, `$lib<n>`, by its name
+/// alone, so it is the same whatever else a program loads; `None` for a
+/// program's own module. They change only with lughac, so grouping them
+/// costs no reuse, and each unit repeats some setup, so fewer is faster.
+fn library_group(module: &str) -> Option<String> {
+    let library =
+        module == crate::modules::PRELUDE_PATH || module == "std" || module.starts_with("std.");
+    let hash = (module.bytes()).fold(0xcbf29ce484222325u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
+    });
+    library.then(|| format!("$lib{}", hash % LIBRARY_GROUPS))
+}
+
+pub(crate) fn module_of<'a>(modules: &'a [String], key: &str) -> Option<&'a str> {
     (modules.iter())
         .filter(|m| !m.is_empty())
         .filter(|m| key.len() > m.len() && key.starts_with(m.as_str()))
@@ -123,9 +141,16 @@ mod tests {
     use super::*;
 
     fn modules() -> Vec<String> {
-        ["", "geo", "geo.shapes", "$prelude"]
-            .map(String::from)
-            .to_vec()
+        [
+            "",
+            "geo",
+            "geo.shapes",
+            "$prelude",
+            "std.json",
+            "std.$http_limits",
+        ]
+        .map(String::from)
+        .to_vec()
     }
 
     fn home(key: &str) -> Place {
@@ -152,15 +177,15 @@ mod tests {
         let units = split_placed(&modules(), &placed);
         let by_name: Vec<(&str, Vec<&str>)> =
             units.iter().map(|u| (u.name.as_str(), names(u))).collect();
-        assert_eq!(
-            by_name,
-            [
-                ("main", vec!["main"]),
-                ("$prelude", vec!["$prelude.Display@i64.show"]),
-                ("geo", vec!["geo.origin"]),
-                ("geo.shapes", vec!["geo.shapes.area"]),
-            ]
-        );
+        let prelude = library_group("$prelude").expect("the prelude is grouped");
+        let mut expected = vec![
+            ("main", vec!["main"]),
+            (prelude.as_str(), vec!["$prelude.Display@i64.show"]),
+            ("geo", vec!["geo.origin"]),
+            ("geo.shapes", vec!["geo.shapes.area"]),
+        ];
+        expected[1..].sort();
+        assert_eq!(by_name, expected);
         assert!(units[0].main && units[1..].iter().all(|u| !u.main));
     }
 
@@ -199,5 +224,30 @@ mod tests {
         assert_eq!(place_of("twice<i64>"), Place::Copied);
         // A plain function's owning instance lives beside it.
         assert_eq!(place_of("keep.$own"), home("keep"));
+    }
+
+    #[test]
+    fn the_prelude_and_std_share_a_few_fixed_units_and_a_programs_modules_dont() {
+        for module in ["$prelude", "std", "std.json", "std.$http_limits"] {
+            let group = library_group(module).expect("a library module is grouped");
+            assert_eq!(library_group(module), Some(group.clone()), "by name alone");
+            let n: u64 = group.strip_prefix("$lib").unwrap().parse().unwrap();
+            assert!(n < LIBRARY_GROUPS);
+        }
+        assert_eq!(library_group("geo"), None);
+        assert_eq!(library_group("stdlib.x"), None);
+        let placed = [
+            ("main", home("main")),
+            ("std.json.parse", home("std.json.parse")),
+            ("std.$http_limits.limits", home("std.$http_limits.limits")),
+        ];
+        let units = split_placed(&modules(), &placed);
+        let homed: usize = units.iter().map(|u| u.home.len()).sum();
+        assert_eq!(homed, 3);
+        assert!(
+            units
+                .iter()
+                .all(|u| u.name == "main" || u.name.starts_with("$lib"))
+        );
     }
 }

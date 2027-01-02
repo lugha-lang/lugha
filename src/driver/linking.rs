@@ -278,12 +278,16 @@ fn objects(
         .map_err(failed)?;
         return Ok(vec![object]);
     }
+    let bases: Vec<usize> = front.modules.iter().map(|m| m.base).collect();
+    // A unit's key checked against its IR: for lughac's tests, and for
+    // anyone who suspects a build linked old code.
+    let check = std::env::var_os("LUGHA_UNITS_CHECK").is_some_and(|v| v == "1");
     let built = codegen::emit_units_from_mir(
         (&units, checked(front)),
         program,
-        &sources(front),
+        (&sources(front), &bases),
         (cpu, target, costs),
-        (dir, store, jobs()),
+        (dir, store, jobs(), check),
     )
     .map_err(failed)?;
     let made = built.objects.len() - built.reused;
