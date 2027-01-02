@@ -146,6 +146,14 @@ LUGHA_WORKERS=1 lughac test
 LUGHA_TIME=1 lughac build main.la
 ```
 
+### Debug builds in units
+
+A debug build (`-O0`, the default) compiles each module of your program as a unit of its own, the prelude and std in a few more, on one thread per CPU, and links them. A unit whose code, and the signatures of what it calls, are the same as at its last build isn't compiled again: its object is reused, so a build after editing one module compiles about one unit. `LUGHA_TIME=1` ends with a line such as `units  1 made, 117 reused`. Changing a struct's fields, an enum's variants or adding an `impl` builds every unit again. `-O2` builds the whole program as one module, so LLVM can inline across it.
+
+- `LUGHA_JOBS=N` builds at most `N` units at once (default: one per CPU); `LUGHA_JOBS=1` for a machine short of memory.
+- Kept objects live in a package's `target/debug/units/`, else under lughac's cache folder; deleting them only makes the next build slower.
+- `LUGHA_UNITS_CHECK=1` compiles every reused unit anyway and stops with an internal error (exit 2) if it isn't what its kept object was made from. If a debug build ever seems to run old code, build with it and report what it says.
+
 ## Examples
 
 A program and its test, checked, run, formatted and tested:

@@ -232,3 +232,30 @@ The Must NOT item "Skip building a unit's IR" is withdrawn. The targets gain one
 - [ ] `bench/run.py` at `-O2`: no benchmark slower than before beyond noise.
 - [ ] `cargo test --lib` and the touched integration tests pass; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` are clean.
 - [ ] Every `pub` item documented; the spec's §11 row 399 and its changes list, CHANGELOG, the skill's build-timings section (units, `LUGHA_JOBS`, `LUGHA_UNITS_CHECK`) and CLAUDE.md updated.
+
+## RECORD
+
+- **Built in two steps.** First each unit was keyed by its LLVM IR (exact, but every unit was still lowered on every build); measured on the 37,000-line package, that left a rebuild at 4.4 s, so the scope grew (approved 2027-01-02) to key units from the MIR before lowering.
+- **Measured** on the same package with an optimised lughac, on this two-core, four-thread laptop:
+
+  ```
+                                 before   IR key   MIR key   target
+  first build                    10.95 s   8.9 s    8.9 s    5.5 s
+  rebuild, nothing changed       10.95 s   4.4 s    1.42 s   1.5 s
+  rebuild, edit in a library     10.95 s   ~4.5 s   1.46-1.90 s (1 unit)   2.5 s
+  rebuild, edit in main          10.95 s   ~4.5 s   1.88 s (1 unit)   2.5 s
+  peak memory                    0.5 GB    0.23 GB  0.23 GB  0.8 GB
+  ```
+
+  **The first build misses its target.** One thread's work is about 18 s across the 118 units (each repeats setup the single module did once), and this machine has two cores. Its target assumed four real ones. TODO.md has the next steps.
+- **What the key needed, found by building it:**
+  - **Source offsets were global.** Each file's spans sat right after the previous file's, and the prelude after the last, so adding a line anywhere moved every later body's offsets. Each file, manifest and lock file now starts at a whole MiB (`modules::next_base`), in its own commit.
+  - **A file's line breaks are in each of its bodies' keys**, since an edit that keeps a file's length can still move its lines. So any edit to a file rebuilds that file's unit, a comment too. Bodies named `$kind.<name>` (`$const.geo.SIDES`, `$ref.geo.area`) take their file from the name after the prefix.
+  - **The checker's tables hold spans and hash sets.** The program-wide part strips spans from their text and sorts sets; `Checked::used` is a list in no fixed order, so it is sorted too.
+  - **What a unit depends on is recorded, not worked out from the MIR:** the bodies its finished module defines and declares, kept beside its object in a `.deps` file. A unit can only come to need another body through a change to one of its own or to the program-wide part, both in its key. The main unit needs no special case this way; keying it on the whole program (call 8) was dropped.
+- **Checked.** `LUGHA_UNITS_CHECK=1` on every build in `tests/unit_keys.rs` (ten edits of each kind) and `tests/codegen_units.rs`, and by hand over edits to the package above: no reused unit's IR ever differed from its kept object's.
+- **Calls that changed in building:** call 8 (the main unit keyed on the whole program) is replaced by the recorded dependencies above; call 10's groups are 8, not measured further, since the prelude and std are 8 of the 126 modules here.
+- **Not done:** the two-module tests for `tests/windows.rs`, `wasm.rs` and `arm.rs`. CI's Windows and 32-bit ARM suites build every program case through units, which covers linking there; wasm builds are `--shared` only, so always one module.
+- **Also fixed on the branch:** two builds at once sharing a unit folder could delete each other's objects before linking (found by macOS CI); a reused object is now hard-linked into the build's own folder first.
+- **Local:** `cargo test --lib` 1,830 passed; `codegen_units`, `unit_keys` and `stage_timer` passed; fmt and clippy clean.
+
