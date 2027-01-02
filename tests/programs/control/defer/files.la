@@ -22,14 +22,21 @@ fun main(console: Console, files: Fs) {
     // folders opened before counting.
     let fds = files.dir("/dev/fd").unwrap();
     let here = files.cwd();
-    let before = open_count(fds);
+    // One call first, so whatever the runtime opens on its first file
+    // operation (a helper thread's poller, a timer) is open before counting.
     let mut failed = 0;
-    for i in 0..10000 {
+    if first_line(here, ".").is_err() {
+        failed += 1;
+    }
+    let before = open_count(fds);
+    for i in 1..10000 {
         // A folder opens, but reading it fails.
         if first_line(here, ".").is_err() {
             failed += 1;
         }
     }
     console.println(failed);
-    console.println(open_count(fds) == before);
+    // A leak would leave thousands open; a few the runtime may open
+    // meanwhile on its own threads are not the loop's.
+    console.println(open_count(fds) - before < 16);
 }
