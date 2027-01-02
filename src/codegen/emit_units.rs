@@ -17,9 +17,11 @@ use crate::check::{Checked, Unit};
 /// Where units' objects are kept between builds; lughac's driver gives
 /// one, codegen only asks it.
 pub trait UnitStore: Sync {
-    /// The object last made for unit `name` from code whose key is `key`,
-    /// if it is still there.
-    fn reuse(&self, name: &str, key: u128) -> Option<PathBuf>;
+    /// Puts at `into` the object last made for unit `name` from code whose
+    /// key is `key`, if it is still there; false if it isn't. The build
+    /// links its own copy, so another build replacing the kept one at the
+    /// same time can't take it away.
+    fn reuse(&self, name: &str, key: u128, into: &Path) -> bool;
 
     /// Keeps `object`, just made for unit `name` from code whose key is
     /// `key`, for later builds.
@@ -30,8 +32,8 @@ pub trait UnitStore: Sync {
 pub struct NoStore;
 
 impl UnitStore for NoStore {
-    fn reuse(&self, _: &str, _: u128) -> Option<PathBuf> {
-        None
+    fn reuse(&self, _: &str, _: u128, _: &Path) -> bool {
+        false
     }
 
     fn keep(&self, _: &str, _: u128, _: &Path) {}
@@ -84,10 +86,10 @@ pub fn emit_units_from_mir(
             module.write_bitcode_to_memory().as_slice(),
             (cpu, target, costs),
         );
-        if let Some(object) = store.reuse(&plan.name, key) {
-            return Ok((object, true));
-        }
         let path = dir.join(format!("unit{i}.o"));
+        if store.reuse(&plan.name, key, &path) {
+            return Ok((path, true));
+        }
         write_object(
             &context,
             &module,

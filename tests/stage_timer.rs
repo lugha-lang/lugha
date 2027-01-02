@@ -14,9 +14,11 @@ const HELLO: &str = "fun main(console: Console) {\n    console.println(\"hi\");\
 fn lughac(args: &[&str], time: Option<&str>) -> Output {
     let dir = TempDir::with(&[("main.la", HELLO.as_bytes())]);
     let mut command = Command::new(env!("CARGO_BIN_EXE_lughac"));
+    // A cache of its own, so no unit is reused and every stage runs.
     command
         .args(args)
         .current_dir(&dir.0)
+        .env("LUGHA_CACHE", dir.0.join("cache"))
         .env_remove("LUGHA_TIME");
     if let Some(value) = time {
         command.env("LUGHA_TIME", value);
@@ -48,10 +50,19 @@ fn a_build_reports_each_stage_then_the_total() {
             "LLVM passes",
             "machine code",
             "C and link",
+            // Not a stage: how many of the program's units were made.
+            "units",
             "total",
         ]
     );
-    assert!(text(&out.stderr).lines().all(|l| l.ends_with(" ms")));
+    // A stage run once per unit says how many times after its time.
+    let timed = |l: &&str| !l.starts_with("lughac: units ");
+    assert!(
+        text(&out.stderr)
+            .lines()
+            .filter(timed)
+            .all(|l| l.contains(" ms"))
+    );
 }
 
 #[test]

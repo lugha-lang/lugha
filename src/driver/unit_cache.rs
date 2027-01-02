@@ -11,7 +11,7 @@
 //! isn't its name's is never linked. The store never fails a build: any
 //! problem with it means compiling the unit afresh, silently.
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -24,9 +24,8 @@ pub(super) struct Slots {
     dir: Option<PathBuf>,
     /// lughac's identity, mixed into every key.
     salt: u128,
-    /// The slot files there when the build started, by name, with their
-    /// length.
-    found: HashMap<String, u64>,
+    /// The names of the slot files there when the build started.
+    found: HashSet<String>,
     /// Temporary files made so far, for their names.
     made: AtomicUsize,
 }
@@ -39,10 +38,7 @@ impl Slots {
             .into_iter()
             .flatten()
             .filter_map(Result::ok)
-            .filter_map(|e| {
-                let len = e.metadata().ok()?.len();
-                Some((e.file_name().into_string().ok()?, len))
-            })
+            .filter_map(|e| e.file_name().into_string().ok())
             .collect();
         let salt = hash64(&super::freshness::lughac());
         Slots {
@@ -61,12 +57,28 @@ impl Slots {
 }
 
 impl UnitStore for Slots {
-    fn reuse(&self, name: &str, key: u128) -> Option<PathBuf> {
-        let dir = self.dir.as_deref()?;
+    fn reuse(&self, name: &str, key: u128, into: &Path) -> bool {
+        let Some(dir) = self.dir.as_deref() else {
+            return false;
+        };
         let stem = self.stem(name, key);
-        let (file, &len) = (self.found.iter()).find(|(f, _)| slot_of(f) == Some(stem.as_str()))?;
+        let Some(file) = self
+            .found
+            .iter()
+            .find(|f| slot_of(f) == Some(stem.as_str()))
+        else {
+            return false;
+        };
+        // A slot file is never written in place, only installed whole by a
+        // rename, so a hard link to it is a snapshot; a copy where links
+        // aren't possible. Either fails if another build removed it.
+        let kept = dir.join(file);
+        if std::fs::hard_link(&kept, into).is_err() && std::fs::copy(&kept, into).is_err() {
+            return false;
+        }
         // A file cut short or changed in place isn't the object it names.
-        (declared_len(file) == Some(len)).then(|| dir.join(file))
+        let len = std::fs::metadata(into).map(|m| m.len()).ok();
+        len.is_some() && len == declared_len(file)
     }
 
     fn keep(&self, name: &str, key: u128, object: &Path) {
@@ -94,7 +106,7 @@ impl Slots {
             return Err(e);
         }
         let unit = format!("{:016x}-", hash64(name));
-        for old in self.found.keys().filter(|f| f.starts_with(&unit)) {
+        for old in self.found.iter().filter(|f| f.starts_with(&unit)) {
             if slot_of(old) != Some(stem.as_str()) {
                 // Another build may have removed it first: nothing to do then.
                 let _ = std::fs::remove_file(dir.join(old));
@@ -158,10 +170,38 @@ mod tests {
         let slots = Slots::open(Some(dir.join("slots")));
         slots.keep("geo", 7, &object);
         let again = Slots::open(Some(dir.join("slots")));
-        let reused = again.reuse("geo", 7).expect("kept");
-        assert_eq!(std::fs::read(reused).unwrap(), b"object bytes");
-        assert!(again.reuse("geo", 8).is_none());
-        assert!(again.reuse("other", 7).is_none());
+        let into = dir.join("unit0.o");
+        assert!(again.reuse("geo", 7, &into), "kept");
+        assert_eq!(std::fs::read(&into).unwrap(), b"object bytes");
+        assert!(!again.reuse("geo", 8, &dir.join("unit1.o")));
+        assert!(!again.reuse("other", 7, &dir.join("unit2.o")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_reused_object_outlives_another_build_replacing_it() {
+        let dir = temp();
+        let object = dir.join("made.o");
+        std::fs::write(&object, b"one").unwrap();
+        Slots::open(Some(dir.join("slots"))).keep("geo", 1, &object);
+        let into = dir.join("unit0.o");
+        assert!(Slots::open(Some(dir.join("slots"))).reuse("geo", 1, &into));
+        // Another build, at the same time, keeps a newer object for `geo`.
+        std::fs::write(&object, b"two!").unwrap();
+        Slots::open(Some(dir.join("slots"))).keep("geo", 2, &object);
+        assert_eq!(std::fs::read(&into).unwrap(), b"one");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_object_removed_after_the_folder_was_read_is_not_reused() {
+        let dir = temp();
+        let object = dir.join("made.o");
+        std::fs::write(&object, b"one").unwrap();
+        Slots::open(Some(dir.join("slots"))).keep("geo", 1, &object);
+        let slots = Slots::open(Some(dir.join("slots")));
+        std::fs::remove_dir_all(dir.join("slots")).unwrap();
+        assert!(!slots.reuse("geo", 1, &dir.join("unit0.o")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -187,11 +227,8 @@ mod tests {
         for entry in std::fs::read_dir(dir.join("slots")).unwrap() {
             std::fs::write(entry.unwrap().path(), b"obj").unwrap();
         }
-        assert!(
-            Slots::open(Some(dir.join("slots")))
-                .reuse("geo", 7)
-                .is_none()
-        );
+        let slots = Slots::open(Some(dir.join("slots")));
+        assert!(!slots.reuse("geo", 7, &dir.join("unit0.o")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -199,7 +236,7 @@ mod tests {
     fn no_folder_keeps_nothing_and_fails_nothing() {
         let slots = Slots::open(None);
         slots.keep("geo", 7, Path::new("/nonexistent/made.o"));
-        assert!(slots.reuse("geo", 7).is_none());
+        assert!(!slots.reuse("geo", 7, Path::new("/nonexistent/unit0.o")));
     }
 
     #[test]
