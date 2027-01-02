@@ -159,9 +159,7 @@ impl Packages {
         self.versions
             .insert(package.clone(), manifest.package.version);
         let start = *base;
-        *base = start
-            .checked_add(text.len() + 1)
-            .ok_or(LoadError::TooLarge)?;
+        *base = super::next_base(start, text.len()).ok_or(LoadError::TooLarge)?;
         loaded.manifests.push(ManifestFile {
             file,
             base: start,

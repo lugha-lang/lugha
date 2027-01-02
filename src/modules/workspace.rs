@@ -231,9 +231,7 @@ impl Packages {
         loaded.diagnostics.extend(errors);
         let file = found.folder.join(MANIFEST);
         let start = *base;
-        *base = start
-            .checked_add(found.text.len() + 1)
-            .ok_or(LoadError::TooLarge)?;
+        *base = super::next_base(start, found.text.len()).ok_or(LoadError::TooLarge)?;
         for member in &members {
             match member_manifest(read, &place(member), member) {
                 Err(d) => loaded.diagnostics.push(*d),

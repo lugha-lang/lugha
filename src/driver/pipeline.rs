@@ -203,7 +203,7 @@ pub(super) fn front_partial(
         .iter()
         .map(|m| (m.base, &m.text))
         .chain(loaded.modules.iter().map(|m| (m.base, &m.text)))
-        .map(|(base, text)| base + text.len() + 1)
+        .filter_map(|(base, text)| modules::next_base(base, text.len()))
         .max()
         .unwrap_or(0);
     let mut front = Front {
@@ -303,7 +303,7 @@ pub(super) fn add_prelude(front: &mut Front) -> (usize, Vec<Diagnostic>) {
         .source
         .files
         .iter()
-        .map(|f| f.base + f.text.len() + 1)
+        .filter_map(|f| modules::next_base(f.base, f.text.len()))
         .max()
         .unwrap_or(0);
     modules::with_prelude_at(&mut front.modules, &mut prelude_errors, end);

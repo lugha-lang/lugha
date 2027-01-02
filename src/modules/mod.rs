@@ -5,7 +5,9 @@
 //! `import shapes.circle;` reads `<root>/shapes/circle.la`. Each file is read
 //! once, so import cycles need nothing special. All files share one offset
 //! space: each gets a base after the previous one, and its spans include it,
-//! so a `Span` still needs no file id; the driver maps offsets back.
+//! so a `Span` still needs no file id; the driver maps offsets back. Bases
+//! are whole MiBs ([`next_base`]), so editing one file leaves every other
+//! file's offsets where they were.
 
 pub mod cache;
 mod doors;
@@ -268,11 +270,7 @@ pub fn load_all(roots: &[PathBuf], read: &mut Read<'_>, env: LoadEnv) -> Result<
             env.partial,
         );
         module.package = package.clone();
-        // One byte of gap, so a span at a file's very end isn't the next file's start.
-        base = base
-            .checked_add(module.text.len())
-            .and_then(|b| b.checked_add(1))
-            .ok_or(LoadError::TooLarge)?;
+        base = next_base(base, module.text.len()).ok_or(LoadError::TooLarge)?;
         // After its first module, so the main file keeps offset 0 (read once).
         packages.read_manifest(&package, read, &mut base, &mut loaded)?;
         // A package's file under `test`/`check` is its module, imported by a
@@ -397,6 +395,18 @@ fn stem_name(file: &Path) -> Option<String> {
     ident.then(|| stem.to_string())
 }
 
+/// Where the file after one of `len` bytes at `base` starts: past it and
+/// one byte of gap (so a span at a file's very end isn't the next file's
+/// start), rounded up to a whole MiB. A file's offsets then move only when
+/// a file before it crosses a MiB, not on every edit: compiled code is
+/// reused by what its offsets say (`codegen::unit_key`). `None` if that
+/// overflows.
+pub fn next_base(base: usize, len: usize) -> Option<usize> {
+    const STEP: usize = 1 << 20;
+    let end = base.checked_add(len)?.checked_add(1)?;
+    end.checked_next_multiple_of(STEP)
+}
+
 /// The prelude's module path. `$` can't start a module name, so no file clashes.
 pub const PRELUDE_PATH: &str = "$prelude";
 
@@ -404,8 +414,14 @@ pub const PRELUDE_PATH: &str = "$prelude";
 /// in the shared offset space, numbering its expressions after theirs.
 /// Its diagnostics, which only a compiler bug can cause, go to `diagnostics`.
 pub fn with_prelude(modules: &mut Vec<Module>, diagnostics: &mut Vec<Diagnostic>) {
-    let base = modules.last().map_or(0, |m| m.base + m.text.len() + 1);
-    with_prelude_at(modules, diagnostics, base);
+    let base = modules
+        .last()
+        .map_or(Some(0), |m| next_base(m.base, m.text.len()));
+    with_prelude_at(
+        modules,
+        diagnostics,
+        base.expect("the loader's offsets fit"),
+    );
 }
 
 /// [`with_prelude`] with the prelude at offset `base`, for a program whose
