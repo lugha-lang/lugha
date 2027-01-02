@@ -51,12 +51,10 @@ fn struct_result(ret: Option<BasicTypeEnum<'_>>) -> Option<StructType<'_>> {
     }
 }
 
-/// True for a Lugha function defined here that returns a struct: not an
-/// extern's declaration, and not an entry C calls.
+/// True for a Lugha function returning a struct, defined here or in
+/// another unit: not an extern's declaration, and not an entry C calls.
 fn rewritten(f: FunctionValue<'_>) -> bool {
-    f.count_basic_blocks() > 0
-        && !super::c_stack::is_c_entry(f)
-        && struct_result(f.get_type().get_return_type()).is_some()
+    super::unit_link::lugha_function(f) && struct_result(f.get_type().get_return_type()).is_some()
 }
 
 /// The `sret(T)` attribute for a result of type `ty`.

@@ -71,7 +71,7 @@ pub fn emit_ir_from_mir(
 ) -> Result<String, CodegenError> {
     let context = Context::create();
     let opts = (sources, target, costs, false);
-    let lowered = || super::program::lower(&context, (units, checked), program, opts);
+    let lowered = || super::program::lower(&context, (units, checked), program, opts, None);
     let module = crate::timing::stage("build LLVM IR", lowered)?;
     Ok(crate::timing::stage("print IR", || {
         ir_text(&context, &module, target)
@@ -107,7 +107,7 @@ pub fn emit_object_from_mir(
 ) -> Result<(), CodegenError> {
     let context = Context::create();
     let opts = (sources, target, costs, opt == OptLevel::O2);
-    let lowered = || super::program::lower(&context, (units, checked), program, opts);
+    let lowered = || super::program::lower(&context, (units, checked), program, opts, None);
     let module = crate::timing::stage("build LLVM IR", lowered)?;
     // Every MIR local is a slot, temporaries too: kept at -O0, its frames
     // would be twice as large, and deep recursion would overflow.
@@ -118,7 +118,7 @@ pub fn emit_object_from_mir(
 /// Optimises a lowered `module` at `opt` for `cpu` on `target`, and writes
 /// it as a native object file to `path`; with `promote`, its slots are
 /// split and become registers first even at -O0.
-fn write_object<'ctx>(
+pub(super) fn write_object<'ctx>(
     context: &'ctx Context,
     module: &inkwell::module::Module<'ctx>,
     (opt, promote): (OptLevel, bool),

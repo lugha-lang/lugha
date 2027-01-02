@@ -28,6 +28,12 @@ pub(super) fn rebuild<'ctx>(
     // Until the old one is gone, two functions can't share a name.
     old.as_global_value().set_name(&format!("lugha_old_{name}"));
     let new = module.add_function(&name, fn_type, Some(old.get_linkage()));
+    // How other units see it, as set when it was defined or declared.
+    let (was, now) = (old.as_global_value(), new.as_global_value());
+    now.set_visibility(was.get_visibility());
+    if let Some(comdat) = was.get_comdat() {
+        now.set_comdat(comdat);
+    }
     for attribute in old.attributes(AttributeLoc::Function) {
         new.add_attribute(AttributeLoc::Function, attribute);
     }
@@ -37,6 +43,36 @@ pub(super) fn rebuild<'ctx>(
             new.add_attribute(AttributeLoc::Param(*at), attribute);
         }
     }
+    // A body another unit defines is only declared here: the declaration
+    // takes the new type, and its calls were rewritten already.
+    if old.count_basic_blocks() > 0 {
+        move_body(context, builder, (old, new), remap);
+    }
+    old.replace_all_uses_with(new);
+    debug_assert!(
+        old.as_global_value()
+            .as_pointer_value()
+            .get_first_use()
+            .is_none(),
+        "every use of `{name}` was redirected"
+    );
+    // SAFETY: `old` has no basic blocks left (all moved into `new`, or it
+    // never had any), every use of its parameters was replaced, and
+    // `replace_all_uses_with` redirected every use of `old` itself, so
+    // nothing refers to it: deleting it can't leave a dangling reference.
+    // The user approved this one `unsafe` call.
+    unsafe { old.delete() };
+    new
+}
+
+/// `old`'s body moved into `new`, each old parameter's uses given the
+/// value `remap` makes for it at the top of the entry block.
+fn move_body<'ctx>(
+    context: &'ctx Context,
+    builder: &Builder<'ctx>,
+    (old, new): (FunctionValue<'ctx>, FunctionValue<'ctx>),
+    remap: impl FnOnce(&Builder<'ctx>, FunctionValue<'ctx>) -> Vec<BasicValueEnum<'ctx>>,
+) {
     // The body moves block by block behind a placeholder, then the placeholder goes.
     let anchor = context.append_basic_block(new, "anchor");
     let mut last = anchor;
@@ -64,21 +100,6 @@ pub(super) fn rebuild<'ctx>(
         }
         replace_uses(param, value);
     }
-    old.replace_all_uses_with(new);
-    debug_assert!(
-        old.as_global_value()
-            .as_pointer_value()
-            .get_first_use()
-            .is_none(),
-        "every use of `{name}` was redirected"
-    );
-    // SAFETY: `old` has no basic blocks left (all moved into `new`), every
-    // use of its parameters was replaced, and `replace_all_uses_with`
-    // redirected every use of `old` itself, so nothing refers to it: deleting
-    // it can't leave a dangling reference. The user approved this one
-    // `unsafe` call.
-    unsafe { old.delete() };
-    new
 }
 
 /// Every use of `old` becomes a use of `new`, a value of the same type.

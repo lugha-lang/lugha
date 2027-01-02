@@ -116,10 +116,13 @@ pub(super) fn build(
     let name = out.file_name().unwrap_or(out.as_os_str());
     let built = partial.path.join(name);
     let (file, shared, jni) = kind;
+    // Each unit's last object, kept beside the outputs and never moved.
+    let units = folder.join("units").join(name);
     if shared {
-        linking::build_shared_planned(front, code, (file, &built), jni, plan.clone())?;
+        let place = (file, built.as_path(), Some(units.as_path()));
+        linking::build_shared_planned(front, code, place, jni, plan.clone())?;
     } else {
-        linking::build_planned(front, code, &built, plan.clone())?;
+        linking::build_planned(front, code, (&built, Some(&units)), plan.clone())?;
     }
     for entry in std::fs::read_dir(&partial.path).map_err(failed)? {
         let entry = entry.map_err(failed)?;

@@ -44,6 +44,7 @@ mod defaults;
 mod derive_pairs;
 mod dispatch;
 mod emit;
+mod emit_units;
 mod enums;
 mod equality;
 mod export_bytes;
@@ -119,6 +120,8 @@ mod text;
 mod through_index;
 mod tuples;
 mod types;
+mod unit_link;
+mod units;
 mod unwind;
 mod upcast;
 mod upcasts;
@@ -132,6 +135,7 @@ mod tests;
 
 pub use self::c_layout::{CLayout, c_layout};
 pub use self::emit::{Cpu, Instruments, OptLevel, emit_ir_from_mir, emit_object_from_mir};
+pub use self::emit_units::{NoStore, UnitObjects, UnitStore, emit_units_from_mir};
 pub use self::program::gap as mir_gap;
 pub use self::targets::{Arch, Target};
 

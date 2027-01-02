@@ -170,6 +170,10 @@ impl<'ctx> Lowerer<'ctx> {
         global.set_initializer(&byte.const_zero());
         global.set_constant(true);
         global.set_linkage(Linkage::Internal);
+        // Compared by address: one in the program, whichever unit made it.
+        if let Some(unit) = self.unit {
+            super::unit_link::identity(&self.module, global, unit.comdats);
+        }
         global.as_pointer_value()
     }
 
@@ -232,6 +236,18 @@ pub(super) fn tables<'ctx>(
     for table in &program.tables {
         let (concrete, interface) = types.table(&table.name);
         let name = table_name(&concrete, &interface);
+        // Compared by address when converting to an interface it extends:
+        // the main unit defines every table, the others declare them.
+        if l.unit.is_some_and(|u| !u.main) {
+            let count = SLOTS as usize + methods(l, &interface).len();
+            let ptr = l.context.ptr_type(Default::default());
+            let layout = l.context.struct_type(&vec![ptr.into(); count], false);
+            let global = l.module.add_global(layout, None, &name);
+            global.set_constant(true);
+            global.set_visibility(inkwell::GlobalVisibility::Hidden);
+            (l.upcasts).add(&concrete, &interface, &interface, global.as_pointer_value());
+            continue;
+        }
         let mut slots: Vec<BasicValueEnum> = vec![
             l.type_id(&concrete).into(),
             l.box_copy(&concrete)
@@ -252,7 +268,10 @@ pub(super) fn tables<'ctx>(
         let global = l.module.add_global(layout, None, &name);
         global.set_initializer(&layout.const_named_struct(&slots));
         global.set_constant(true);
-        global.set_linkage(Linkage::Internal);
+        match l.unit {
+            None => global.set_linkage(Linkage::Internal),
+            Some(_) => global.set_visibility(inkwell::GlobalVisibility::Hidden),
+        }
         // Its own root, for the interfaces it extends.
         (l.upcasts).add(&concrete, &interface, &interface, global.as_pointer_value());
     }

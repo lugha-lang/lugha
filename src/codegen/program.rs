@@ -9,12 +9,13 @@ use std::collections::HashMap;
 use inkwell::context::Context;
 use inkwell::module::{Linkage, Module};
 use inkwell::types::{BasicMetadataTypeEnum, BasicType};
-use inkwell::values::{BasicMetadataValueEnum, FunctionValue, ValueKind};
+use inkwell::values::{BasicMetadataValueEnum, BasicValue, FunctionValue, ValueKind};
 
-use super::lower::{Lowerer, POSITIONED};
+use super::lower::{Lowerer, POSITIONED, UnitMode};
+use super::units::UnitPlan;
 use super::value::llvm_type;
 use super::{CodegenError, ModuleSource};
-use super::{body, gaps, interfaces, symbols, types, upcasts};
+use super::{body, gaps, interfaces, symbols, types, unit_link, upcasts};
 use crate::check::{Checked, Type};
 use crate::mir::{Body, Program};
 
@@ -26,12 +27,15 @@ pub fn gap(checked: &Checked, program: &Program) -> Option<String> {
     gaps::first(program, &types)
 }
 
-/// `program`, lowered from `checked`, as one verified LLVM module.
+/// `program`, lowered from `checked`, as one verified LLVM module: the
+/// whole program, or with `part`, one unit of it (`codegen::units`) and
+/// whether its shared definitions need comdats.
 pub(super) fn lower<'ctx>(
     context: &'ctx Context,
     (units, checked): (&[crate::check::Unit], &Checked),
     program: &Program,
     opts: (&[ModuleSource], super::Target, super::Instruments, bool),
+    part: Option<(&UnitPlan, bool)>,
 ) -> Result<Module<'ctx>, CodegenError> {
     let mut types = types::Types::new(checked);
     types.note_values(program);
@@ -39,6 +43,13 @@ pub(super) fn lower<'ctx>(
         return Err(CodegenError::NotFromMir(gap));
     }
     let mut l = Lowerer::new(context, checked, opts);
+    l.unit = part.map(|(plan, comdats)| UnitMode {
+        main: plan.main,
+        comdats,
+    });
+    // What only the whole program, or its main unit, holds: the C entries,
+    // the constants' initialiser.
+    let main = part.is_none_or(|(plan, _)| plan.main);
     l.declare_enums();
     l.declare_structs();
     l.declare_consts(&checked.consts);
@@ -54,19 +65,45 @@ pub(super) fn lower<'ctx>(
     let functions: HashMap<String, FunctionValue> = (program.iter())
         .map(|b| {
             let symbol = &names[&b.name];
-            (
-                b.name.clone(),
-                declare(&l, &types, (b, symbol, checked.library)),
-            )
+            let function = declare(&l, &types, (b, symbol, checked.library));
+            if part.is_some() {
+                unit_link::declared(function);
+            }
+            (b.name.clone(), function)
         })
         .collect();
     failure_reports(&mut l, &functions);
     interfaces::tables(&mut l, &types, &functions, program);
-    for body in program.iter() {
-        body::define(&mut l, &types, &functions, body);
+    match part {
+        None => {
+            for body in program.iter() {
+                body::define(&mut l, &types, &functions, body);
+            }
+            upcasts::finish(&mut l, &types, &functions, program);
+        }
+        Some((plan, _)) => {
+            for body in program.iter().filter(|b| plan.home.contains(&b.name)) {
+                body::define(&mut l, &types, &functions, body);
+                unit_link::home(functions[&body.name]);
+            }
+        }
     }
-    upcasts::finish(&mut l, &types, &functions, program);
-    l.const_init = const_init(&mut l, &functions, &checked.consts);
+    // Last, once everything that may call one is made: the copied bodies
+    // this unit uses, and the conversions between interfaces they need.
+    let copies = |l: &mut Lowerer<'ctx>| {
+        if let Some((plan, comdats)) = part {
+            // Only bodies no unit owns: another unit's plain function stays
+            // a declaration here, defined once where it lives.
+            let copied = |b: &&Body| plan.copied.contains(&b.name);
+            let copies: Vec<&Body> = program.iter().filter(copied).collect();
+            while define_used(l, (&types, &functions), &copies, comdats) {
+                upcasts::finish(l, &types, &functions, program);
+            }
+        }
+    };
+    if main {
+        l.const_init = const_init(&mut l, &functions, &checked.consts);
+    }
     // Functions C calls by name: each a C entry under its C name, given
     // fresh capabilities by the makers the MIR lowered.
     let tests_made = (crate::check::TEST_CAPABILITIES.iter())
@@ -75,6 +112,10 @@ pub(super) fn lower<'ctx>(
         if let Some(&function) = functions.get(make) {
             l.monos.insert(make.to_string(), plain_method(function));
         }
+    }
+    if !main {
+        copies(&mut l);
+        return l.finish_module();
     }
     l.c_exports_calling(units, &functions);
     if let Some(tests) = &checked.tests {
@@ -103,7 +144,38 @@ pub(super) fn lower<'ctx>(
             .collect();
         c_main(&mut l, &functions, &params);
     }
+    copies(&mut l);
     l.finish_module()
+}
+
+/// Each of `copies` that this unit's code uses, defined here as one of
+/// the copies the linker merges; and then each that those use, until no
+/// new one is used; whether any was. Only a body another unit defines on
+/// its own (a plain function) may stay a declaration with uses.
+fn define_used<'ctx>(
+    l: &mut Lowerer<'ctx>,
+    (types, functions): (&types::Types, &HashMap<String, FunctionValue<'ctx>>),
+    copies: &[&Body],
+    comdats: bool,
+) -> bool {
+    let mut any = false;
+    loop {
+        let wanted: Vec<&Body> = (copies.iter().copied())
+            .filter(|b| {
+                let f = functions[&b.name];
+                let used = f.as_global_value().as_pointer_value().get_first_use();
+                f.count_basic_blocks() == 0 && used.is_some()
+            })
+            .collect();
+        if wanted.is_empty() {
+            return any;
+        }
+        any = true;
+        for body in wanted {
+            body::define(l, types, functions, body);
+            unit_link::copied(&l.module, functions[&body.name], comdats);
+        }
+    }
 }
 
 /// What codegen's task entries call when a task fails: the prelude's

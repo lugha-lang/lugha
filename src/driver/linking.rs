@@ -29,17 +29,18 @@ pub(super) fn build(
     exe: &Path,
 ) -> Result<(), Failure> {
     let plan = plan(front, code.2)?;
-    build_with(front, code, exe, None, plan)
+    build_with(front, code, (exe, None), None, plan)
 }
 
-/// [`build`] with the link's `plan` already made.
+/// [`build`] with the link's `plan` already made, keeping its units'
+/// objects in `units` when given (`driver::unit_cache`).
 pub(super) fn build_planned(
     front: &Front,
     code: (OptLevel, Cpu, Target, Instruments),
-    exe: &Path,
+    (exe, units): (&Path, Option<&Path>),
     plan: link::Plan,
 ) -> Result<(), Failure> {
-    build_with(front, code, exe, None, plan)
+    build_with(front, code, (exe, units), None, plan)
 }
 
 /// [`build`] for `--shared`: the shared library `out`, which C calls
@@ -52,14 +53,15 @@ pub(super) fn build_shared(
     jni: Option<(&str, super::jni::Lang)>,
 ) -> Result<(), Failure> {
     let plan = plan(front, code.2)?;
-    build_shared_planned(front, code, (file, out), jni, plan)
+    build_shared_planned(front, code, (file, out, None), jni, plan)
 }
 
-/// [`build_shared`] with the link's `plan` already made.
+/// [`build_shared`] with the link's `plan` already made, keeping its
+/// units' objects in `units` when given.
 pub(super) fn build_shared_planned(
     front: &Front,
     code: (OptLevel, Cpu, Target, Instruments),
-    (file, out): (&Path, &Path),
+    (file, out, units): (&Path, &Path, Option<&Path>),
     jni: Option<(&str, super::jni::Lang)>,
     plan: link::Plan,
 ) -> Result<(), Failure> {
@@ -99,7 +101,7 @@ pub(super) fn build_shared_planned(
     build_with(
         front,
         code,
-        out,
+        (out, units),
         Some((symbols, door.as_ref().map(|d| d.glue.clone()))),
         plan,
     )?;
@@ -176,7 +178,7 @@ pub(super) fn plan(front: &Front, target: Target) -> Result<link::Plan, Failure>
 fn build_with(
     front: &Front,
     (opt, cpu, target, costs): (OptLevel, Cpu, Target, Instruments),
-    exe: &Path,
+    (exe, units): (&Path, Option<&Path>),
     shared: Option<(Vec<String>, Option<String>)>,
     mut plan: link::Plan,
 ) -> Result<(), Failure> {
@@ -217,22 +219,27 @@ fn build_with(
         }
         plan.shared = Some(symbols);
     }
-    let object = temp.path.join("prog.o");
     let program = super::pipeline::mir_program(front, costs.call_costs)?;
-    let emitted = codegen::emit_object_from_mir(
-        &units(&front.modules),
-        checked(front),
-        &program,
-        &sources(front),
-        opt,
-        (cpu, target, costs),
-        &object,
+    let apart = format!(
+        "{}\n{}\n{}\n{cpu:?}\n{costs:?}\n{}",
+        front.source.files.first().map_or("", |f| f.name.as_str()),
+        exe.file_name().unwrap_or_default().to_string_lossy(),
+        target.triple(),
+        plan.shared.is_some(),
     );
-    emitted.map_err(|e| codegen_failure(&front.source, e))?;
+    let slots = super::unit_cache::Slots::open(super::unit_cache::slots_dir(units, &apart));
+    let shared_library = plan.shared.is_some();
+    let objects = objects(
+        (front, shared_library),
+        &program,
+        (opt, cpu, target, costs),
+        (&temp.path, &slots),
+    )?;
+    let objects: Vec<&Path> = objects.iter().map(PathBuf::as_path).collect();
     let system = link::System::of(target.triple());
     // The runtime's and `[link]` C files' objects, compiled unless cached,
     // then the linker.
-    let linked = || link::link_with(&[&object], &plan, (&temp.path, cc, system), exe);
+    let linked = || link::link_with(&objects, &plan, (&temp.path, cc, system), exe);
     crate::timing::stage("C and link", linked).map_err(|e| match e.diagnostic() {
         Some(d) if !target.is_native() => {
             let d = link::target_libs::missing_hint(d, target.triple());
@@ -241,6 +248,63 @@ fn build_with(
         Some(d) => Failure::Program(front.source.clone(), vec![d]),
         None => internal(&front.source, e.to_string()),
     })
+}
+
+/// `program`'s objects, written into `dir`: at `-O0` one per unit, built
+/// on several threads (`LUGHA_JOBS`); at `-O2` one for the whole program,
+/// so LLVM inlines across all of it. A shared library is built whole at
+/// any level: its functions stay inside it, and a linker reading its
+/// exports takes `@` in a symbol's name for a version.
+fn objects(
+    (front, shared_library): (&Front, bool),
+    program: &crate::mir::Program,
+    (opt, cpu, target, costs): (OptLevel, Cpu, Target, Instruments),
+    (dir, store): (&Path, &dyn codegen::UnitStore),
+) -> Result<Vec<PathBuf>, Failure> {
+    let units = units(&front.modules);
+    let failed = |e| codegen_failure(&front.source, e);
+    if opt == OptLevel::O2 || shared_library {
+        let object = dir.join("prog.o");
+        let sources = sources(front);
+        codegen::emit_object_from_mir(
+            &units,
+            checked(front),
+            program,
+            &sources,
+            opt,
+            (cpu, target, costs),
+            &object,
+        )
+        .map_err(failed)?;
+        return Ok(vec![object]);
+    }
+    let built = codegen::emit_units_from_mir(
+        (&units, checked(front)),
+        program,
+        &sources(front),
+        (cpu, target, costs),
+        (dir, store, jobs()),
+    )
+    .map_err(failed)?;
+    let made = built.objects.len() - built.reused;
+    crate::timing::note(format!(
+        "units           {} made, {} reused",
+        made, built.reused
+    ));
+    Ok(built.objects)
+}
+
+/// How many units build at once: `LUGHA_JOBS` when it is a number from 1
+/// up, else one per CPU.
+fn jobs() -> usize {
+    jobs_from(std::env::var("LUGHA_JOBS").ok().as_deref())
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, usize::from))
+}
+
+/// `LUGHA_JOBS`'s value as a count; anything but a number from 1 up is
+/// ignored.
+fn jobs_from(value: Option<&str>) -> Option<usize> {
+    value?.trim().parse::<usize>().ok().filter(|&n| n > 0)
 }
 
 /// E0465: a `debug(x)` call at `span` in an optimized build.

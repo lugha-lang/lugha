@@ -47,6 +47,7 @@ mod test_build;
 mod test_cycles;
 mod test_json;
 mod test_report;
+mod unit_cache;
 mod update;
 
 use std::ffi::OsString;
@@ -96,7 +97,8 @@ where
     let mut watched = stdout::Watched::new(stdout);
     let code = dispatch(args, &mut watched, stderr);
     if crate::timing::on() {
-        let report = crate::timing::report(&crate::timing::take(), start.elapsed());
+        let (stages, notes) = (crate::timing::take(), crate::timing::take_notes());
+        let report = crate::timing::report(&stages, &notes, start.elapsed());
         // A measuring aid only: a failed write must not change the exit code.
         let _ = write!(stderr, "{report}");
     }

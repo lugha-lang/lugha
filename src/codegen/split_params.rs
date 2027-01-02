@@ -73,9 +73,10 @@ fn bool_results<'ctx>(context: &'ctx Context, module: &Module<'ctx>) {
     }
 }
 
-/// True for a function defined here that isn't an entry C calls.
+/// True for a Lugha function, defined here or in another unit, that
+/// isn't an entry C calls.
 fn lugha_defined(f: FunctionValue<'_>) -> bool {
-    f.count_basic_blocks() > 0 && !super::c_stack::is_c_entry(f)
+    super::unit_link::lugha_function(f)
 }
 
 /// True for a Lugha function defined here taking a struct by value.

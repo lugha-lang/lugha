@@ -86,6 +86,10 @@ impl<'ctx> Lowerer<'ctx> {
             global.set_initializer(&byte.const_zero());
             global.set_constant(true);
             global.set_linkage(Linkage::Private);
+            // Compared by address: one in the program.
+            if let Some(unit) = self.unit {
+                super::unit_link::identity(&self.module, global, unit.comdats);
+            }
             global
         });
         global.as_pointer_value()

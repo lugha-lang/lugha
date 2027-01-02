@@ -453,4 +453,4 @@ pub struct Unsupported {
 }
 
 #[cfg(test)]
-mod test_util;
+pub(crate) mod test_util;

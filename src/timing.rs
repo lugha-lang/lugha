@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 static ON: OnceLock<bool> = OnceLock::new();
 static STAGES: Mutex<Vec<(&'static str, Duration)>> = Mutex::new(Vec::new());
+static NOTES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// Whether stages are timed: `$LUGHA_TIME` is `1`, read once.
 pub fn on() -> bool {
@@ -38,6 +39,23 @@ fn record(name: &'static str, took: Duration) {
     stages.push((name, took));
 }
 
+/// Records `line`, a fact about the build such as how many units were
+/// reused, printed after the stages when timing is on.
+pub fn note(line: String) {
+    if on() {
+        NOTES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(line);
+    }
+}
+
+/// Every note recorded so far, in order, emptying the record.
+pub fn take_notes() -> Vec<String> {
+    let mut notes = NOTES.lock().unwrap_or_else(PoisonError::into_inner);
+    std::mem::take(&mut *notes)
+}
+
 /// Every stage recorded so far, in order, emptying the record.
 pub fn take() -> Vec<(&'static str, Duration)> {
     let mut stages = STAGES.lock().unwrap_or_else(PoisonError::into_inner);
@@ -46,8 +64,8 @@ pub fn take() -> Vec<(&'static str, Duration)> {
 
 /// The report of `stages`, each name once in the order first seen with its
 /// times summed (and counted when it ran more than once), then `total`,
-/// the command's whole wall time; empty when no stage ran.
-pub fn report(stages: &[(&'static str, Duration)], total: Duration) -> String {
+/// the command's whole wall time, after `notes`; empty when no stage ran.
+pub fn report(stages: &[(&'static str, Duration)], notes: &[String], total: Duration) -> String {
     if stages.is_empty() {
         return String::new();
     }
@@ -71,6 +89,9 @@ pub fn report(stages: &[(&'static str, Duration)], total: Duration) -> String {
         out.push_str(&line(name, took));
         out.push_str(&times);
         out.push('\n');
+    }
+    for note in notes {
+        out.push_str(&format!("lughac: {note}\n"));
     }
     out.push_str(&line("total", total));
     out.push('\n');
@@ -96,7 +117,7 @@ mod tests {
 
     #[test]
     fn nothing_timed_prints_nothing() {
-        assert_eq!(report(&[], Duration::from_millis(5)), "");
+        assert_eq!(report(&[], &[], Duration::from_millis(5)), "");
     }
 
     #[test]
@@ -105,7 +126,7 @@ mod tests {
             ("check", Duration::from_micros(1500)),
             ("link", Duration::from_millis(20)),
         ];
-        let out = report(&stages, Duration::from_millis(30));
+        let out = report(&stages, &[], Duration::from_millis(30));
         assert_eq!(
             out,
             "lughac: check                  1.5 ms\n\
@@ -115,13 +136,23 @@ mod tests {
     }
 
     #[test]
+    fn notes_come_after_the_stages_and_before_the_total() {
+        let stages = [("check", Duration::from_millis(1))];
+        let notes = ["units           1 made, 3 reused".to_string()];
+        let out = report(&stages, &notes, Duration::from_millis(2));
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines[1], "lughac: units           1 made, 3 reused");
+        assert!(lines[2].starts_with("lughac: total"));
+    }
+
+    #[test]
     fn a_stage_run_twice_is_summed_and_counted() {
         let stages = [
             ("link", Duration::from_millis(2)),
             ("check", Duration::from_millis(1)),
             ("link", Duration::from_millis(3)),
         ];
-        let out = report(&stages, Duration::from_millis(9));
+        let out = report(&stages, &[], Duration::from_millis(9));
         let lines: Vec<&str> = out.lines().collect();
         assert_eq!(lines[0], "lughac: link                   5.0 ms  (2×)");
         assert_eq!(lines[1], "lughac: check                  1.0 ms");

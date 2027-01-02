@@ -75,6 +75,7 @@ impl<'ctx> Lowerer<'ctx> {
             located_functions: std::collections::HashSet::new(),
             location: None,
             copy_place: None,
+            unit: None,
         }
     }
 

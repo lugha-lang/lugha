@@ -23,6 +23,24 @@ const BUILD_VARIABLES: &[&str] = &[
     "PKG_CONFIG_",
 ];
 
+/// lughac's own executable, by version, path, size and modification
+/// time, one per line: what changes with any build of lughac.
+pub(super) fn lughac() -> String {
+    let exe = std::env::current_exe().ok();
+    let meta = exe.as_ref().and_then(|e| std::fs::metadata(e).ok());
+    let stamp = meta
+        .as_ref()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    format!(
+        "{}\n{}\n{}\n{stamp}",
+        env!("CARGO_PKG_VERSION"),
+        exe.as_deref().unwrap_or(Path::new("")).display(),
+        meta.map_or(0, |m| m.len()),
+    )
+}
+
 /// What one build read, in order.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(super) struct Print {
@@ -60,20 +78,7 @@ impl Print {
     /// any build of lughac (its prelude and std inside it) changes them,
     /// and hashing its contents on every run would cost more than it saves.
     pub(super) fn add_lughac(&mut self) {
-        let exe = std::env::current_exe().ok();
-        let meta = exe.as_ref().and_then(|e| std::fs::metadata(e).ok());
-        let stamp = meta
-            .as_ref()
-            .and_then(|m| m.modified().ok())
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_nanos());
-        let line = format!(
-            "{}\n{}\n{}\n{stamp}",
-            env!("CARGO_PKG_VERSION"),
-            exe.as_deref().unwrap_or(Path::new("")).display(),
-            meta.map_or(0, |m| m.len()),
-        );
-        self.add("lughac", line.as_bytes());
+        self.add("lughac", lughac().as_bytes());
     }
 
     /// Adds the build-time variables among `vars`, sorted by name.

@@ -102,6 +102,19 @@ pub(super) struct Lowerer<'ctx> {
     /// In a body built from the MIR that takes its caller's place, that
     /// place as the MIR passes it, one string: where its copies are noted.
     pub(super) copy_place: Option<BasicValueEnum<'ctx>>,
+    /// When the program is compiled in units, how this one links to the
+    /// others (`codegen::unit_link`); `None` for a whole program.
+    pub(super) unit: Option<UnitMode>,
+}
+
+/// How a unit of a program compiled in parts links to the others.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct UnitMode {
+    /// The main module's unit, which defines the constants, the interface
+    /// tables and the C entries the others only declare.
+    pub main: bool,
+    /// Whether one of several equal definitions needs a comdat (Windows).
+    pub comdats: bool,
 }
 
 impl Lowerer<'_> {

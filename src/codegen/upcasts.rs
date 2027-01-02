@@ -56,6 +56,10 @@ pub(super) fn finish<'ctx>(
         global.set_initializer(&layout.const_named_struct(&slots));
         global.set_constant(true);
         global.set_linkage(Linkage::Internal);
+        // Compared by address, as the root tables are.
+        if let Some(unit) = l.unit {
+            super::unit_link::identity(&l.module, global, unit.comdats);
+        }
         (l.upcasts).add(concrete, root, to, global.as_pointer_value());
     });
 }
