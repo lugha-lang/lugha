@@ -176,13 +176,15 @@ fn a_cut_short_object_is_made_again_not_linked() {
 #[test]
 fn a_cache_that_cant_be_written_still_builds() {
     let dir = program();
-    // A file where the cache folder would be.
-    let blocked = dir.0.join("blocked");
-    std::fs::write(&blocked, b"").unwrap();
+    // A file where the units' folder would be; the rest of the cache, the
+    // C compiler's own among it, still works.
+    let cache = dir.0.join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("units"), b"").unwrap();
     let built = lughac(
         &dir.0,
         &["build", "-o", "prog", "main.la"],
-        Some(&blocked),
+        Some(&cache),
         &[],
     );
     assert!(built.status.success(), "{}", text(&built.stderr));
