@@ -91,7 +91,7 @@ static void add_sleeper(Fiber *f, int64_t deadline) {
     }
     f->wake_at = deadline;
     f->timer_gen = next_wait_gen(f);
-    f->timer_owner = w;
+    __atomic_store_n(&f->timer_owner, w, __ATOMIC_RELEASE);
     w->heap[w->heap_len] = f;
     heap_up(w, w->heap_len++);
     next_timer_note(w);
@@ -108,8 +108,9 @@ static void unsleep(Fiber *f) {
     lock_take(&w->heap_lock);
     if (f->timer_owner == w) {
         heap_remove(w, f->heap_at);
-        __atomic_store_n(&f->timer_owner, NULL, __ATOMIC_RELEASE);
+        // Before the owner's release, as `run_due_timers` does.
         f->wake_at = -1;
+        __atomic_store_n(&f->timer_owner, NULL, __ATOMIC_RELEASE);
         next_timer_note(w);
     }
     lock_give(&w->heap_lock);
@@ -149,8 +150,13 @@ static bool run_due_timers(Worker *w) {
             f = w->heap[0];
             gen = f->timer_gen;
             heap_remove(w, 0);
-            __atomic_store_n(&f->timer_owner, NULL, __ATOMIC_RELEASE);
+            // Every write to `f` before the owner's release: a waker's
+            // `unsleep` that sees no owner takes no lock, and `f` may then
+            // run and sleep on another worker at once. A `wake_at = -1`
+            // landing after its new deadline would sit on top of that
+            // worker's heap as "no timer", and its timeouts never fire.
             f->wake_at = -1;
+            __atomic_store_n(&f->timer_owner, NULL, __ATOMIC_RELEASE);
         }
         next_timer_note(w);
         lock_give(&w->heap_lock);
