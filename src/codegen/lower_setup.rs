@@ -58,7 +58,6 @@ impl<'ctx> Lowerer<'ctx> {
             const_init: None,
             interfaces: checked.interfaces.clone(),
             impls: checked.impls.clone(),
-            impl_owners: checked.impl_owners.clone(),
             derives: checked.derives.clone(),
             tests: checked.tests.as_ref().map(|tests| {
                 tests

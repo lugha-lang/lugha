@@ -157,13 +157,15 @@ fn find<'a>(
     unreachable!("checked: instance `{key}` has a declaration")
 }
 
-impl Lowerer<'_> {
-    /// The symbol of function or method `instance`, its declaration found
-    /// in `units`: how the MIR's route names the bodies it builds.
-    pub(super) fn instance_symbol(&self, units: &[Unit], instance: &Instance) -> String {
-        let source = find(units, &instance.key, (&self.derives, &self.impl_owners));
-        symbol_of(&source, instance)
-    }
+/// The symbol of function or method `instance`, its declaration found in
+/// `units` with the checker's `tables` (`Checked::derives`,
+/// `Checked::impl_owners`): how the MIR's route names the bodies it builds.
+pub(super) fn instance_symbol(
+    units: &[Unit],
+    instance: &Instance,
+    tables: (&Derives, &HashMap<crate::span::Span, Type>),
+) -> String {
+    symbol_of(&find(units, &instance.key, tables), instance)
 }
 
 /// The symbol of `mono`: the type arguments go on the function, or for a

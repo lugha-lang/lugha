@@ -4,16 +4,19 @@
 
 use std::collections::HashMap;
 
-use crate::check::{Unit, symbol};
-use crate::codegen::lower::Lowerer;
+use crate::check::{Checked, Unit, symbol};
 use crate::mir::{Body, Origin, Program};
 
 /// Each body's symbol, by its name.
-pub(super) fn symbols(l: &Lowerer, units: &[Unit], program: &Program) -> HashMap<String, String> {
+pub(super) fn symbols(
+    checked: &Checked,
+    units: &[Unit],
+    program: &Program,
+) -> HashMap<String, String> {
     let bodies: HashMap<&str, &Body> = program.iter().map(|b| (b.name.as_str(), b)).collect();
     let mut named = HashMap::new();
     for body in program.iter() {
-        symbol_of(l, units, (&bodies, body), &mut named);
+        symbol_of(checked, units, (&bodies, body), &mut named);
     }
     named
 }
@@ -21,7 +24,7 @@ pub(super) fn symbols(l: &Lowerer, units: &[Unit], program: &Program) -> HashMap
 /// `body`'s symbol, and each enclosing body's before it: a closure's
 /// names the function it is written in.
 fn symbol_of(
-    l: &Lowerer,
+    checked: &Checked,
     units: &[Unit],
     (bodies, body): (&HashMap<&str, &Body>, &Body),
     named: &mut HashMap<String, String>,
@@ -30,12 +33,13 @@ fn symbol_of(
         return known.clone();
     }
     let mut within = |name: &str| match bodies.get(name) {
-        Some(outer) => symbol_of(l, units, (bodies, outer), named),
+        Some(outer) => symbol_of(checked, units, (bodies, outer), named),
         None => format!("lugha_fn_{}", symbol(name)),
     };
     let found = match &body.origin {
         Origin::Instance { instance, own, .. } => {
-            let plain = l.instance_symbol(units, instance);
+            let tables = (&checked.derives, &checked.impl_owners);
+            let plain = super::instances::instance_symbol(units, instance, tables);
             if *own { format!("{plain}.$own") } else { plain }
         }
         Origin::Closure(outer, n) => format!("lugha_closure_{}.{n}", base(&within(outer))),

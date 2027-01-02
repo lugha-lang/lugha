@@ -27,21 +27,48 @@ pub fn gap(checked: &Checked, program: &Program) -> Option<String> {
     gaps::first(program, &types)
 }
 
-/// `program`, lowered from `checked`, as one verified LLVM module: the
-/// whole program, or with `part`, one unit of it (`codegen::units`) and
-/// whether its shared definitions need comdats.
-pub(super) fn lower<'ctx>(
-    context: &'ctx Context,
-    (units, checked): (&[crate::check::Unit], &Checked),
+/// What every unit of a program reads and none changes, made once before
+/// the units are lowered: each value's type, and each body's symbol.
+pub(super) struct Shared {
+    types: types::Types,
+    names: HashMap<String, String>,
+}
+
+/// [`Shared`] for `program`, or the first thing in it not compiled from
+/// the MIR yet.
+pub(super) fn shared(
+    units: &[crate::check::Unit],
+    checked: &Checked,
     program: &Program,
-    opts: (&[ModuleSource], super::Target, super::Instruments, bool),
-    part: Option<(&UnitPlan, bool)>,
-) -> Result<Module<'ctx>, CodegenError> {
+) -> Result<Shared, CodegenError> {
     let mut types = types::Types::new(checked);
     types.note_values(program);
     if let Some(gap) = gaps::first(program, &types) {
         return Err(CodegenError::NotFromMir(gap));
     }
+    let names = symbols::symbols(checked, units, program);
+    Ok(Shared { types, names })
+}
+
+/// `program`, lowered from `checked`, as one verified LLVM module: the
+/// whole program, or with `part`, one unit of it (`codegen::units`),
+/// whether its shared definitions need comdats, and what every unit reads.
+pub(super) fn lower<'ctx>(
+    context: &'ctx Context,
+    (units, checked): (&[crate::check::Unit], &Checked),
+    program: &Program,
+    opts: (&[ModuleSource], super::Target, super::Instruments, bool),
+    part: Option<(&UnitPlan, bool, &Shared)>,
+) -> Result<Module<'ctx>, CodegenError> {
+    let whole;
+    let Shared { types, names } = match part {
+        Some((_, _, shared)) => shared,
+        None => {
+            whole = shared(units, checked, program)?;
+            &whole
+        }
+    };
+    let part = part.map(|(plan, comdats, _)| (plan, comdats));
     let mut l = Lowerer::new(context, checked, opts);
     l.unit = part.map(|(plan, comdats)| UnitMode {
         main: plan.main,
@@ -61,11 +88,10 @@ pub(super) fn lower<'ctx>(
             }
         }
     }
-    let names = symbols::symbols(&l, units, program);
     let functions: HashMap<String, FunctionValue> = (program.iter())
         .map(|b| {
             let symbol = &names[&b.name];
-            let function = declare(&l, &types, (b, symbol, checked.library));
+            let function = declare(&l, types, (b, symbol, checked.library));
             if part.is_some() {
                 unit_link::declared(function);
             }
@@ -73,17 +99,17 @@ pub(super) fn lower<'ctx>(
         })
         .collect();
     failure_reports(&mut l, &functions);
-    interfaces::tables(&mut l, &types, &functions, program);
+    interfaces::tables(&mut l, types, &functions, program);
     match part {
         None => {
             for body in program.iter() {
-                body::define(&mut l, &types, &functions, body);
+                body::define(&mut l, types, &functions, body);
             }
-            upcasts::finish(&mut l, &types, &functions, program);
+            upcasts::finish(&mut l, types, &functions, program);
         }
         Some((plan, _)) => {
             for body in program.iter().filter(|b| plan.home.contains(&b.name)) {
-                body::define(&mut l, &types, &functions, body);
+                body::define(&mut l, types, &functions, body);
                 unit_link::home(functions[&body.name]);
             }
         }
@@ -96,8 +122,8 @@ pub(super) fn lower<'ctx>(
             // a declaration here, defined once where it lives.
             let copied = |b: &&Body| plan.copied.contains(&b.name);
             let copies: Vec<&Body> = program.iter().filter(copied).collect();
-            while define_used(l, (&types, &functions), &copies, comdats) {
-                upcasts::finish(l, &types, &functions, program);
+            while define_used(l, (types, &functions), &copies, comdats) {
+                upcasts::finish(l, types, &functions, program);
             }
         }
     };
@@ -115,6 +141,7 @@ pub(super) fn lower<'ctx>(
     }
     if !main {
         copies(&mut l);
+        unit_link::strip_unused(&l.module, l.target)?;
         return l.finish_module();
     }
     l.c_exports_calling(units, &functions);
@@ -145,6 +172,9 @@ pub(super) fn lower<'ctx>(
         c_main(&mut l, &functions, &params);
     }
     copies(&mut l);
+    if part.is_some() {
+        unit_link::strip_unused(&l.module, l.target)?;
+    }
     l.finish_module()
 }
 

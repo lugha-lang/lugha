@@ -36,6 +36,24 @@ pub(super) fn lugha_function(f: FunctionValue<'_>) -> bool {
     }
 }
 
+/// Removes from a unit's `module` every declaration nothing in it uses:
+/// each unit declares every body of the program, and the ones it never
+/// calls would otherwise reach its object, its key (so a function added
+/// anywhere would change every unit) and the passes that follow.
+pub(super) fn strip_unused(
+    module: &Module<'_>,
+    target: super::Target,
+) -> Result<(), super::CodegenError> {
+    let machine = super::emit::target_machine(super::OptLevel::O0, super::Cpu::default(), target)?;
+    module
+        .run_passes(
+            "strip-dead-prototypes",
+            &machine,
+            inkwell::passes::PassBuilderOptions::create(),
+        )
+        .map_err(|e| super::CodegenError::Emit(e.to_string()))
+}
+
 /// `f` as defined here and called from other units: external, hidden.
 pub(super) fn home(f: FunctionValue<'_>) {
     f.set_linkage(Linkage::External);

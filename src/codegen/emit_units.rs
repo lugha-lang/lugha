@@ -66,6 +66,8 @@ pub fn emit_units_from_mir(
     (cpu, target, costs): (Cpu, Target, Instruments),
     (dir, store, jobs): (&Path, &dyn UnitStore, usize),
 ) -> Result<UnitObjects, CodegenError> {
+    // Read by every unit and changed by none: made once, here.
+    let shared = super::program::shared(units, checked, program)?;
     let modules: Vec<String> = units.iter().map(|u| u.path.join(".")).collect();
     let mut plans = split(&modules, program);
     // The biggest first, so no thread is left with one at the end.
@@ -75,10 +77,13 @@ pub fn emit_units_from_mir(
     let build = |plan: &UnitPlan, i: usize| -> Built {
         let context = Context::create();
         let opts = (sources, target, costs, false);
-        let part = Some((plan, target.is_windows()));
+        let part = Some((plan, target.is_windows(), &shared));
         let lowered = || super::program::lower(&context, (units, checked), program, opts, part);
         let module = crate::timing::stage("build LLVM IR", lowered)?;
-        let key = key(&module.print_to_string().to_string(), (cpu, target, costs));
+        let key = key(
+            module.write_bitcode_to_memory().as_slice(),
+            (cpu, target, costs),
+        );
         if let Some(object) = store.reuse(&plan.name, key) {
             return Ok((object, true));
         }
@@ -137,12 +142,13 @@ pub fn emit_units_from_mir(
     Ok(objects)
 }
 
-/// What decides a unit's object: its IR before any pass, the target, the
-/// CPU level and the instruments, folded into 128 bits. LLVM at `-O0`
-/// makes the same object from the same IR and settings.
-fn key(ir: &str, (cpu, target, costs): (Cpu, Target, Instruments)) -> u128 {
+/// What decides a unit's object: its IR before any pass (as bitcode,
+/// which LLVM writes far faster than text), the target, the CPU level and
+/// the instruments, folded into 128 bits. LLVM at `-O0` makes the same
+/// object from the same IR and settings.
+fn key(ir: &[u8], (cpu, target, costs): (Cpu, Target, Instruments)) -> u128 {
     let settings = format!("{cpu:?} {} {costs:?} O0\n", target.triple());
-    fnv1a_128(settings.as_bytes().iter().chain(ir.as_bytes()))
+    fnv1a_128(settings.as_bytes().iter().chain(ir))
 }
 
 /// 128-bit FNV-1a: fast, and its spread is enough to tell one build's code
@@ -162,15 +168,15 @@ mod tests {
     #[test]
     fn the_key_changes_with_the_code_and_each_setting() {
         let base = (Cpu::X86_64, Target::default(), Instruments::default());
-        let k = key("define void @f()", base);
-        assert_eq!(k, key("define void @f()", base));
-        assert_ne!(k, key("define void @g()", base));
-        assert_ne!(k, key("define void @f()", (Cpu::V3, base.1, base.2)));
+        let k = key(b"define void @f()", base);
+        assert_eq!(k, key(b"define void @f()", base));
+        assert_ne!(k, key(b"define void @g()", base));
+        assert_ne!(k, key(b"define void @f()", (Cpu::V3, base.1, base.2)));
         let costs = Instruments {
             call_costs: true,
             ..Instruments::default()
         };
-        assert_ne!(k, key("define void @f()", (base.0, base.1, costs)));
+        assert_ne!(k, key(b"define void @f()", (base.0, base.1, costs)));
     }
 
     #[test]

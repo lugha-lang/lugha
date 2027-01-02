@@ -158,7 +158,11 @@ pub(super) fn write_object<'ctx>(
 /// A target machine for `target` at `cpu`'s level (x86-64; ARM builds for
 /// its baseline, ARMv8-A or ARMv7-A with NEON), producing position-independent code because
 /// Ubuntu's `cc` links PIE executables by default.
-fn target_machine(opt: OptLevel, cpu: Cpu, target: Target) -> Result<TargetMachine, CodegenError> {
+pub(super) fn target_machine(
+    opt: OptLevel,
+    cpu: Cpu,
+    target: Target,
+) -> Result<TargetMachine, CodegenError> {
     let config = InitializationConfig::default();
     match target.arch() {
         Arch::X86_64 => LlvmTarget::initialize_x86(&config),

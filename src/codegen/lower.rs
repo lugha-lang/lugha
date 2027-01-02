@@ -77,8 +77,6 @@ pub(super) struct Lowerer<'ctx> {
     pub(super) const_init: Option<FunctionValue<'ctx>>,
     /// See `Checked::impls`.
     pub(super) impls: crate::check::Impls,
-    /// `impl f64 { … }` blocks' types (`Checked::impl_owners`).
-    pub(super) impl_owners: HashMap<crate::span::Span, Type>,
     /// Every derive block (`Checked::derives`).
     pub(super) derives: crate::check::Derives,
     /// Dispatch tables and conversions between interfaces.
