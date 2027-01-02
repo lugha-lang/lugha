@@ -92,8 +92,14 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
+    let start = std::time::Instant::now();
     let mut watched = stdout::Watched::new(stdout);
     let code = dispatch(args, &mut watched, stderr);
+    if crate::timing::on() {
+        let report = crate::timing::report(&crate::timing::take(), start.elapsed());
+        // A measuring aid only: a failed write must not change the exit code.
+        let _ = write!(stderr, "{report}");
+    }
     match watched.finish() {
         Some(error) if code == 0 => {
             // Nowhere better to report it; if stderr fails too, the exit code still says so.

@@ -138,6 +138,14 @@ LUGHA_COPY_REPORT=1 lughac run main.la
 LUGHA_WORKERS=1 lughac test
 ```
 
+### Build timings
+
+`LUGHA_TIME=1` makes lughac itself print, on stderr after the command, how long each stage of the build took, then the total: loading and parsing, the prelude, checking, lowering, building and optimising the LLVM code, machine code, then compiling C and linking. A stage run for several test files is summed and counted. An up-to-date build runs no stage, so it prints nothing.
+
+```sh
+LUGHA_TIME=1 lughac build main.la
+```
+
 ## Examples
 
 A program and its test, checked, run, formatted and tested:

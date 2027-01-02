@@ -20,6 +20,7 @@ pub mod parser;
 pub mod skill;
 pub mod span;
 pub mod template;
+pub mod timing;
 
 /// The standard library: each `std` module's name and source, loaded
 /// only when a program imports `std.<name>`.

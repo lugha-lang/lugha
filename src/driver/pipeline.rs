@@ -79,7 +79,8 @@ pub(super) fn loaded_all(
         as_module,
         ..update::env(mode)
     };
-    match modules::load_all(paths, read, env) {
+    let loaded = crate::timing::stage("load and parse", || modules::load_all(paths, read, env));
+    match loaded {
         Ok(loaded) => {
             let source = Source::of(&name, &loaded);
             if let (Some(text), true) = (&loaded.lock, write_lock) {
@@ -102,6 +103,7 @@ pub(super) fn parsed(path: &Path, mode: Mode) -> Result<Front, Failure> {
     parse_loaded(loaded(path, mode)?)
 }
 
+/// [`Front`] from what [`loaded_all`] read, unless it found errors.
 pub(super) fn parse_loaded((source, loaded): (Source, Loaded)) -> Result<Front, Failure> {
     if loaded
         .diagnostics
@@ -248,14 +250,14 @@ enum Checking {
 
 /// Checks a parsed program `how` it is to be built.
 fn check_parsed(mut front: Front, how: Checking) -> Result<Front, Failure> {
-    let (start, prelude_errors) = add_prelude(&mut front);
+    let (start, prelude_errors) = crate::timing::stage("parse prelude", || add_prelude(&mut front));
     let units = units(&front.modules);
-    let result = match how {
+    let result = crate::timing::stage("check", || match how {
         Checking::Tests(roots) => check::check_test_roots(&units, roots),
         Checking::Shared => check::check_shared(&units),
         Checking::Hostless => check::check_hostless(&units),
         Checking::Program => check::check_modules(&units),
-    };
+    });
     match result {
         Ok((checked, warnings)) if prelude_errors.is_empty() => {
             front.warnings.extend(warnings);
@@ -346,17 +348,19 @@ pub(super) fn mir_program(
     front: &Front,
     counts_calls: bool,
 ) -> Result<crate::mir::Program, Failure> {
-    let units = units(&front.modules);
-    let bodies = crate::mir::lower(&units, checked(front), &front.modules, counts_calls)
-        .map_err(|e| Failure::Internal(front.source.clone(), Box::new(mir_gap(&e))))?;
-    for body in bodies.iter() {
-        // Lowering keeps the MIR's rules: a broken one is a bug in lughac.
-        if let Err(invalid) = crate::mir::verify(body) {
-            let message = format!("MIR for `{}` breaks a rule: {invalid:?}", body.name);
-            return Err(internal(&front.source, message));
+    crate::timing::stage("lower to MIR", || {
+        let units = units(&front.modules);
+        let bodies = crate::mir::lower(&units, checked(front), &front.modules, counts_calls)
+            .map_err(|e| Failure::Internal(front.source.clone(), Box::new(mir_gap(&e))))?;
+        for body in bodies.iter() {
+            // Lowering keeps the MIR's rules: a broken one is a bug in lughac.
+            if let Err(invalid) = crate::mir::verify(body) {
+                let message = format!("MIR for `{}` breaks a rule: {invalid:?}", body.name);
+                return Err(internal(&front.source, message));
+            }
         }
-    }
-    Ok(bodies)
+        Ok(bodies)
+    })
 }
 
 /// The report for a construct the MIR can't lower yet: a limitation of

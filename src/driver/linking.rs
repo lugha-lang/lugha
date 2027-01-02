@@ -230,15 +230,16 @@ fn build_with(
     );
     emitted.map_err(|e| codegen_failure(&front.source, e))?;
     let system = link::System::of(target.triple());
-    link::link_with(&[&object], &plan, (&temp.path, cc, system), exe).map_err(|e| {
-        match e.diagnostic() {
-            Some(d) if !target.is_native() => {
-                let d = link::target_libs::missing_hint(d, target.triple());
-                Failure::Program(front.source.clone(), vec![d])
-            }
-            Some(d) => Failure::Program(front.source.clone(), vec![d]),
-            None => internal(&front.source, e.to_string()),
+    // The runtime's and `[link]` C files' objects, compiled unless cached,
+    // then the linker.
+    let linked = || link::link_with(&[&object], &plan, (&temp.path, cc, system), exe);
+    crate::timing::stage("C and link", linked).map_err(|e| match e.diagnostic() {
+        Some(d) if !target.is_native() => {
+            let d = link::target_libs::missing_hint(d, target.triple());
+            Failure::Program(front.source.clone(), vec![d])
         }
+        Some(d) => Failure::Program(front.source.clone(), vec![d]),
+        None => internal(&front.source, e.to_string()),
     })
 }
 

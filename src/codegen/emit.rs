@@ -71,8 +71,11 @@ pub fn emit_ir_from_mir(
 ) -> Result<String, CodegenError> {
     let context = Context::create();
     let opts = (sources, target, costs, false);
-    let module = super::program::lower(&context, (units, checked), program, opts)?;
-    Ok(ir_text(&context, &module, target))
+    let lowered = || super::program::lower(&context, (units, checked), program, opts);
+    let module = crate::timing::stage("build LLVM IR", lowered)?;
+    Ok(crate::timing::stage("print IR", || {
+        ir_text(&context, &module, target)
+    }))
 }
 
 /// A lowered module's IR text, as `--emit=ir` prints it.
@@ -104,7 +107,8 @@ pub fn emit_object_from_mir(
 ) -> Result<(), CodegenError> {
     let context = Context::create();
     let opts = (sources, target, costs, opt == OptLevel::O2);
-    let module = super::program::lower(&context, (units, checked), program, opts)?;
+    let lowered = || super::program::lower(&context, (units, checked), program, opts);
+    let module = crate::timing::stage("build LLVM IR", lowered)?;
     // Every MIR local is a slot, temporaries too: kept at -O0, its frames
     // would be twice as large, and deep recursion would overflow.
     // Splitting struct slots (`sroa`) turns what it can into registers.
@@ -133,20 +137,22 @@ fn write_object<'ctx>(
     // Slots are shared before -O0's passes but after -O2's: the optimiser
     // works far harder on merged slots (kivuli's build: 33 s → 50 s), and
     // removes many slots itself.
-    if opt == OptLevel::O0 {
-        frames::share_all_slots(module);
-    }
-    module
-        .run_passes(pipeline, &machine, PassBuilderOptions::create())
-        .map_err(emit_error)?;
-    // Each function still standing checks the stack at its entry.
-    super::call_costs::insert_stack_checks(context, module, target.pointer_bytes());
-    if opt == OptLevel::O2 {
-        frames::share_all_slots(module);
-    }
-    machine
-        .write_to_file(module, FileType::Object, path)
-        .map_err(emit_error)
+    crate::timing::stage("LLVM passes", || {
+        if opt == OptLevel::O0 {
+            frames::share_all_slots(module);
+        }
+        module.run_passes(pipeline, &machine, PassBuilderOptions::create())
+    })
+    .map_err(emit_error)?;
+    crate::timing::stage("machine code", || {
+        // Each function still standing checks the stack at its entry.
+        super::call_costs::insert_stack_checks(context, module, target.pointer_bytes());
+        if opt == OptLevel::O2 {
+            frames::share_all_slots(module);
+        }
+        machine.write_to_file(module, FileType::Object, path)
+    })
+    .map_err(emit_error)
 }
 
 /// A target machine for `target` at `cpu`'s level (x86-64; ARM builds for
